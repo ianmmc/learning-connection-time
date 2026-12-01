@@ -58,7 +58,7 @@ from infrastructure.acquisition.process_governance import stage7_execute as EX  
 from infrastructure.acquisition.process_governance import stage7_run as R7      # noqa: E402  (Stage 7 council extraction runner — #152)
 from infrastructure.acquisition.process_governance import stage8_sendback as SB8  # noqa: E402  (gate@8 send-back routing — the 8->1/8->6 back-edges, #689)
 from infrastructure.acquisition.stage6_handoff import handoff as HND6       # noqa: E402  (immutable handoff filename helper)
-from infrastructure.acquisition.common import paths                         # noqa: E402  (RAW_CAPTURES — rep inspect)
+from infrastructure.acquisition.common import paths                         # noqa: E402  (RAW_CAPTURES — rep inspect; resolve_handoff_file — #1113)
 from infrastructure.acquisition.stage6_handoff import councils as C6        # noqa: E402  (council registry — gate@6 override options)
 from infrastructure.acquisition.stage6_handoff.models import Handoff        # noqa: E402  (precious handoff index row)
 from infrastructure.acquisition.stage6_handoff.draft_models import DispatchDraft, DispatchDraftDistrict  # noqa: E402  (precious pre-freeze draft dispatch — register for init_precious_schema)
@@ -2283,7 +2283,7 @@ def handoff_detail(handoff_id: str):
             "SELECT COUNT(*) FROM extraction WHERE handoff_hash = :h"), {"h": row["handoff_hash"]}).scalar()
         job = _EXTRACT_JOBS.get(row["handoff_hash"])
     try:
-        doc = R7.load_handoff(row["path"])
+        doc = R7.load_handoff(paths.resolve_handoff_file(row["path"], row["handoff_hash"]) or row["path"])
     except (OSError, ValueError) as e:
         raise HTTPException(404, f"handoff file unreadable: {e}")
     return {**dict(row), "origin": origin, "n_extracted": n_extracted,
@@ -2543,7 +2543,7 @@ async def extract_run(handoff_hash: str, payload: dict):
 
     def _work():
         try:
-            doc = R7.load_handoff(row["path"])
+            doc = R7.load_handoff(paths.resolve_handoff_file(row["path"], handoff_hash) or row["path"])
             summ = R7.run_council_streaming(doc, persist=True, created_by=actor, on_district=_on_district)
             failed = summ.get("failed") or []
             job["summary"] = {"n_districts": len(summ.get("districts", {})),

@@ -75,6 +75,29 @@ def data_root_is_default() -> bool:
     return DATA_ROOT == (REPO_ROOT / "data")
 
 
+def resolve_handoff_file(stored_path=None, handoff_hash: str | None = None, root=None) -> Path | None:
+    """THE one resolver for a frozen Stage-6 handoff file (#1113, REQ-182 discipline).
+
+    `handoff.path` is stored ABSOLUTE and machine-specific, so it goes stale whenever the repo or
+    DATA_ROOT moves (measured 2026-11-30: 0/57 stored paths opened after a drive move, every file
+    still present by basename). Order: the stored BASENAME under `root` (default HANDOFFS_DIR, read
+    at call time) → the stored path verbatim → the newest `handoff_<hash>_*.json` under `root`.
+    Returns None when nothing resolves; the caller decides what a missing receipt means."""
+    root = Path(root) if root else HANDOFFS_DIR
+    if stored_path:
+        local = root / Path(stored_path).name
+        if local.exists():
+            return local
+        p = Path(stored_path)
+        if p.exists():
+            return p
+    if handoff_hash:
+        hits = sorted(root.glob(f"handoff_{handoff_hash}_*.json"))
+        if hits:
+            return hits[-1]
+    return None
+
+
 # --- test-run quarantine for the tracked precious backups (issue #178) ---
 # The four git-tracked precious-state backups are swept into every commit by the pre-commit hook, so a
 # test run that regenerates one (govdb tests drive real server endpoints, whose exporters fire as a

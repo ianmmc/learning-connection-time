@@ -102,3 +102,43 @@ def test_run_twice_rejects_second_while_running(client, monkeypatch):
         assert client.post(f"/api/extract/{HH}/run", json={}).status_code == 409   # already running
     finally:
         release.set()
+
+
+# --- #1113: both handoff readers resolve a STALE stored path (repo / DATA_ROOT moved) ---
+
+@pytest.fixture
+def moved_handoff(client, tmp_path, monkeypatch):
+    """The handoff row keeps its pre-move absolute path; the file exists only under the new root."""
+    from infrastructure.acquisition.common import paths
+    monkeypatch.setattr(paths, "HANDOFFS_DIR", tmp_path)
+    name = f"handoff_{HH}_t.json"
+    (tmp_path / name).write_text('{"handoff_hash": "%s", "districts": []}' % HH)
+    with gdb.session_scope() as con:
+        con.execute(text("UPDATE handoff SET path = :p WHERE handoff_hash = :h"),
+                    {"p": f"/Users/someone/old-checkout/data/acquisition/handoffs/{name}", "h": HH})
+    return client
+
+
+def test_handoff_detail_reads_a_moved_receipt(moved_handoff):
+    r = moved_handoff.get(f"/api/handoffs/handoff_{HH}_t")
+    assert r.status_code == 200, r.text
+    assert r.json()["package"]["handoff_hash"] == HH
+
+
+def test_extract_run_reads_a_moved_receipt(moved_handoff, monkeypatch):
+    from infrastructure.acquisition.process_governance import server
+    seen = {}
+
+    def fake_stream(doc, **kw):
+        seen["doc"] = doc
+        return {"handoff_hash": HH, "districts": {}}
+
+    monkeypatch.setattr(server.R7, "run_council_streaming", fake_stream)
+    assert moved_handoff.post(f"/api/extract/{HH}/run", json={}).status_code == 200
+    for _ in range(50):
+        job = server._EXTRACT_JOBS.get(HH)
+        if job and job["state"] != "running":
+            break
+        time.sleep(0.05)
+    assert server._EXTRACT_JOBS[HH]["state"] == "done", server._EXTRACT_JOBS[HH]
+    assert seen["doc"]["handoff_hash"] == HH

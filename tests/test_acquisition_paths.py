@@ -66,3 +66,48 @@ def test_data_root_env_override_relocates_everything(monkeypatch, tmp_path, fres
     assert p.RAW_CAPTURES == tmp_path / "raw" / "lea-website-captures"
     # config does NOT follow DATA_ROOT
     assert not str(p.CONFIG_DIR).startswith(str(tmp_path))
+
+
+# --- #1113: the one handoff-file resolver tolerates a moved repo / DATA_ROOT ---
+
+def test_resolve_handoff_file_finds_a_moved_receipt_by_basename(tmp_path):
+    from infrastructure.acquisition.common import paths as P
+    f = tmp_path / "handoff_abc123_20260704T000000Z.json"
+    f.write_text("{}")
+    stale = "/Users/someone/old-checkout/data/acquisition/handoffs/" + f.name   # pre-move absolute path
+    assert P.resolve_handoff_file(stale, "abc123", tmp_path) == f
+
+
+def test_resolve_handoff_file_falls_back_to_stored_path_then_hash(tmp_path):
+    from infrastructure.acquisition.common import paths as P
+    elsewhere = tmp_path / "elsewhere"
+    elsewhere.mkdir()
+    root = tmp_path / "root"
+    root.mkdir()
+    verbatim = elsewhere / "handoff_h1_t.json"
+    verbatim.write_text("{}")
+    assert P.resolve_handoff_file(str(verbatim), "h1", root) == verbatim          # stored path verbatim
+    old, new = root / "handoff_h2_20260101T000000Z.json", root / "handoff_h2_20260202T000000Z.json"
+    old.write_text("{}")
+    new.write_text("{}")
+    assert P.resolve_handoff_file("/gone/handoff_h2_x.json", "h2", root) == new   # newest by hash
+    assert P.resolve_handoff_file(None, "h2", root) == new
+    assert P.resolve_handoff_file("/gone/x.json", "nope", root) is None
+    assert P.resolve_handoff_file(None, None, root) is None
+
+
+def test_resolve_handoff_file_default_root_is_read_at_call_time(tmp_path, monkeypatch):
+    from infrastructure.acquisition.common import paths as P
+    f = tmp_path / "handoff_h3_t.json"
+    f.write_text("{}")
+    monkeypatch.setattr(P, "HANDOFFS_DIR", tmp_path)
+    assert P.resolve_handoff_file("/old/machine/handoff_h3_t.json") == f
+
+
+def test_resolve_handoff_file_survives_a_space_in_the_root(tmp_path):
+    from infrastructure.acquisition.common import paths as P
+    root = tmp_path / "Field Museum" / "handoffs"
+    root.mkdir(parents=True)
+    f = root / "handoff_h4_t.json"
+    f.write_text("{}")
+    assert P.resolve_handoff_file(None, "h4", root) == f

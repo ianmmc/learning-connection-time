@@ -72,22 +72,6 @@ _FACTS_SQL = text("""
 """)
 
 
-def _receipt_path(handoff_hash: str, stored_path: str | None, root: Path) -> Path | None:
-    """Resolve a receipt by BASENAME under the canonical handoffs dir, falling back to the stored
-    path. `handoff.path` is absolute and machine-specific — it does not survive a fresh clone or
-    CI, where the same receipt is present at the same basename."""
-    if stored_path:
-        name = Path(stored_path).name
-        local = root / name
-        if local.exists():
-            return local
-        p = Path(stored_path)
-        if p.exists():
-            return p
-    hits = sorted(root.glob(f"handoff_{handoff_hash}_*.json"))
-    return hits[-1] if hits else None
-
-
 def _sent_reps(path: Path, district_id: str) -> set[tuple[str, str]] | None:
     """The (rec_key, file) pairs SENT for one district in one receipt.
 
@@ -148,7 +132,7 @@ def already_extracted_reps(session, district_id: str, *, root=None) -> set[tuple
 
     out: set[tuple[str, str]] = set()
     for handoff_hash, n_errors, stored_path in runs:
-        path = _receipt_path(handoff_hash, stored_path, root)
+        path = paths.resolve_handoff_file(stored_path, handoff_hash, root)
         sent = _sent_reps(path, district_id) if path else None
         if sent is None:
             # Receipt missing or unreadable: the sent-set is unknown, so fall back to the DB's own

@@ -18,7 +18,6 @@ record->capture join that can dangle after a Stage-5 re-ingest (design note §2a
 """
 from __future__ import annotations
 
-import glob
 import json
 from collections import Counter
 
@@ -787,11 +786,11 @@ _HANDOFF_DIR = paths.HANDOFFS_DIR   # ONE spelling (#906) — same constant the 
 def _load_handoff_by_hash(handoff_hash):
     """The immutable handoff doc for a content hash (governance §5). Latest file wins if a hash was
     re-emitted; returns None if no file (an older run whose receipt was pruned)."""
-    hits = sorted(glob.glob(str(_HANDOFF_DIR / f"handoff_{handoff_hash}_*.json")))
-    if not hits:
+    hit = paths.resolve_handoff_file(None, handoff_hash, _HANDOFF_DIR)   # ONE resolver (#1113)
+    if hit is None:
         return None
     try:
-        with open(hits[-1]) as fh:
+        with open(hit) as fh:
             return json.load(fh)
     except (OSError, ValueError):
         return None
