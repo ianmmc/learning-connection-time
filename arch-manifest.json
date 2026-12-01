@@ -24,7 +24,8 @@
     "node": {
       "why": "Stage 3 capture — Python->Node Playwright dispatch (the cross-LANGUAGE edge).",
       "callers": [
-        "infrastructure/acquisition/stage3_capture/headless.py"
+        "infrastructure/acquisition/stage3_capture/headless.py",
+        "infrastructure/scripts/dev/doctor.py"
       ],
       "node_entrypoint": "infrastructure/scraper/capture_discovery.mjs"
     },
@@ -58,7 +59,8 @@
       "why": "LCT-DB side: pipe SQL into the lct_postgres container (the Docker-required rule).",
       "callers": [
         "infrastructure/database/connection.py",
-        "infrastructure/database/snapshot.py"
+        "infrastructure/database/snapshot.py",
+        "infrastructure/scripts/dev/doctor.py"
       ]
     },
     "pg_dump": {
@@ -77,6 +79,12 @@
       "why": "Manual bell-schedule importer: html -> text.",
       "callers": [
         "infrastructure/scripts/enrich/import_manual_bell_schedules.py"
+      ]
+    },
+    "git": {
+      "why": "The project doctor (#1117) reads core.hooksPath, the branch vs upstream, and merged branches — the hook/branch state no test can see.",
+      "callers": [
+        "infrastructure/scripts/dev/doctor.py"
       ]
     }
   },

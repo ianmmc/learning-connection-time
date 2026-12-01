@@ -1,5 +1,21 @@
 # Dev utilities
 
+## `doctor.py` (#1117)
+
+A fast, loud environment health check: PASS/WARN/FAIL per check, exit 1 on any FAIL. It uses **only the
+standard library**, so run it with the system `python3`: it has to work when the venv is the thing that
+is broken.
+
+```bash
+python3 infrastructure/scripts/dev/doctor.py           # grouped, every check
+python3 infrastructure/scripts/dev/doctor.py --quiet   # WARN/FAIL lines + summary only
+```
+
+Project rules are asked of the real code, never re-spelled: `paths.DATA_ROOT` through the venv
+interpreter, `migrate.py status`, `docker compose config`, and Playwright's own `executablePath()`.
+When adding a check, keep it independent: a crashing check is reported as FAIL and never hides the
+others.
+
 ## `mutation_sweep.py` (#204, epic #200)
 
 Mutation testing for the highest-stakes **pure** modules (control-law / stats / state-machine cores).

@@ -143,6 +143,13 @@ details: [DATABASE_SETUP.md → "Two databases"](DATABASE_SETUP.md#two-databases
 
 ### 3. Run Tests
 
+**First, the environment:** `python3 infrastructure/scripts/dev/doctor.py`. It runs in about 5 s and
+uses only the standard library, so the system `python3` can run it even when the venv is broken. It
+checks what the suites cannot see: the venv and editable install, the hooks path, the container's health,
+mounts and volume, migrations, that both DBs are non-empty, the required untracked files, snapshot age,
+the Stage-4 tools, the Playwright browser, and the Claude memory key. It exits 1 on any FAIL; `--quiet`
+prints only WARN/FAIL lines (#1117).
+
 **This section is the baseline authority** — the counts below are the ones to check a working tree
 against. They grow with every merged PR, so treat them as "expect at least"; a DROP is the signal.
 Last verified 2026-10-29 (post-merge of the #931→#942 stack): CI run `40931091521` (Tests workflow,
@@ -151,7 +158,7 @@ Last verified 2026-10-29 (post-merge of the #931→#942 stack): CI run `40931091
 differ for environmental reasons, so the figure that must agree is the TOTAL (passed + skipped).
 
 ```bash
-pytest -q -m "not integration"    # local 2026-11-30 (#1114/#1115): 3005 passed, 1 skipped (total 3006). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
+pytest -q -m "not integration"    # local 2026-11-30 (#1117): 3013 passed, 1 skipped (total 3014). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
 pytest -q -m govdb                # CI job `governance-db`: 381 passed, 29 skipped · local (Docker, both DBs): 418 passed, 0 skipped (total 418)
 pytest tests/test_*_integration.py  # expect 256 pass, 149 skipped, 1 FAIL until #938 refreshes MODEL_WINDOWS (network test, catalog drift)
 cd infrastructure/scraper && npm test   # Node capture layer — expect 106 (CI job `node-tests`: 106 pass)
