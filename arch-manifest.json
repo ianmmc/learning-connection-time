@@ -57,7 +57,8 @@
     "docker": {
       "why": "LCT-DB side: pipe SQL into the lct_postgres container (the Docker-required rule).",
       "callers": [
-        "infrastructure/database/connection.py"
+        "infrastructure/database/connection.py",
+        "infrastructure/database/snapshot.py"
       ]
     },
     "pg_dump": {
