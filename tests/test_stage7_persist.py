@@ -608,3 +608,15 @@ def test_withdraw_sees_this_rounds_facts_under_production_session_semantics():
         s.rollback()
         s.close()
         conn.close()
+
+
+def test_persist_stores_a_data_root_relative_receipt_path(gov_session, tmp_path, monkeypatch):
+    """#1114: a receipt under DATA_ROOT is stored relative, so the row survives a repo/drive move."""
+    gdb.init_precious_schema()
+    monkeypatch.setattr(R7.paths, "DATA_ROOT", tmp_path)   # the writer's OWN paths module object
+    summ = R7.persist_run_session(gov_session, _synthetic_run(), created_by="zz-test",
+                                  receipt_path=str(tmp_path / "acquisition" / "extractions" / "r.json"))
+    eid = summ["districts"][0]["extraction_id"]
+    rp = gov_session.execute(text("SELECT receipt_path FROM extraction WHERE extraction_id = :e"),
+                             {"e": eid}).scalar()
+    assert rp == "acquisition/extractions/r.json"

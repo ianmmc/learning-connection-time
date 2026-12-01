@@ -111,3 +111,46 @@ def test_resolve_handoff_file_survives_a_space_in_the_root(tmp_path):
     f = root / "handoff_h4_t.json"
     f.write_text("{}")
     assert P.resolve_handoff_file(None, "h4", root) == f
+
+
+# --- #1114: what a writer stores is DATA_ROOT-relative, so it survives the next move ---
+
+def test_to_stored_is_data_root_relative_inside_and_verbatim_outside(tmp_path, monkeypatch):
+    from infrastructure.acquisition.common import paths as P
+    monkeypatch.setattr(P, "DATA_ROOT", tmp_path / "data")
+    inside = tmp_path / "data" / "acquisition" / "handoffs" / "handoff_h_t.json"
+    assert P.to_stored(inside) == "acquisition/handoffs/handoff_h_t.json"
+    assert P.to_stored(str(inside)) == "acquisition/handoffs/handoff_h_t.json"
+    assert P.to_stored("/tmp/elsewhere/r.json") == "/tmp/elsewhere/r.json"
+    assert P.to_stored(None) is None
+
+
+def test_a_stored_path_round_trips_across_a_data_root_move(tmp_path, monkeypatch):
+    from infrastructure.acquisition.common import paths as P
+    old_root, new_root = tmp_path / "old drive" / "data", tmp_path / "new drive" / "data"
+    rel = Path("acquisition") / "handoffs" / "handoff_h9_t.json"
+    monkeypatch.setattr(P, "DATA_ROOT", old_root)
+    stored = P.to_stored(old_root / rel)                       # written on the old machine
+    assert not Path(stored).is_absolute()
+    (new_root / rel).parent.mkdir(parents=True)
+    (new_root / rel).write_text("{}")
+    monkeypatch.setattr(P, "DATA_ROOT", new_root)               # read after the move
+    monkeypatch.setattr(P, "HANDOFFS_DIR", tmp_path / "unrelated")   # force the DATA_ROOT-relative branch
+    assert P.resolve_handoff_file(stored) == new_root / rel
+
+
+def test_insert_handoff_row_stores_a_data_root_relative_path(tmp_path, monkeypatch):
+    from infrastructure.acquisition.process_governance import stage6_dispatch as D6
+    monkeypatch.setattr(D6.paths, "DATA_ROOT", tmp_path)   # the writer's OWN paths (fresh_paths re-imports)
+    added = []
+
+    class _Sess:
+        def add(self, obj):
+            added.append(obj)
+
+        def flush(self):
+            pass
+
+    doc = {"handoff_hash": "hh", "created_at": "2026-11-30T00:00:00Z", "districts": [], "councils": {}}
+    D6.insert_handoff_row(_Sess(), doc, tmp_path / "acquisition" / "handoffs" / "handoff_hh_t.json")
+    assert added[0].path == "acquisition/handoffs/handoff_hh_t.json"
