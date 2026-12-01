@@ -1054,7 +1054,7 @@ def persist_run_session(s, results: dict, *, created_by: str = "auto:stage7",
                 "kinds": tel.get("degraded_kinds", {}),
                 "unassessable": tel.get("overflow_unassessable", 0),
             } if (tel.get("degraded_reps") or tel.get("overflow_unassessable")) else {}),
-            receipt_path=receipt_path)
+            receipt_path=paths.to_stored(receipt_path))   # DATA_ROOT-relative (#1114)
         s.add(ex)
         s.flush()   # assign extraction_id
         for f in pd["accepted"]:

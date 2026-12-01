@@ -1,3 +1,8 @@
+# Pinned (#1114): without it the project — and so the data volume name — follows the directory
+# basename, and a clone/move into a differently-named folder silently starts an EMPTY database.
+name: learning-connection-time
+
+
 services:
   postgres:
     image: postgres:16.15-alpine   # pinned to the patch; CI's service container uses the same tag

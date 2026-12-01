@@ -180,7 +180,7 @@ LEA level and 354 districts elsewhere share the gap → plan note section of tha
 `…/2026-11-04-keyless-prek-measure.py`; PROJECT_HISTORY 2026-11-03/04. The level pair stays QUARANTINED
 (#1017, PR #1024). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5; 57 districts
 in `bell_schedules`). Baseline GREEN on main: `lint-imports` **5 kept / 0 broken**, `pytest -q -m "not
-integration"` **2996 passed, 1 skipped**, govdb 417, Node 106; migrations 34/34. #938 (catalog drift) is
+integration"` **3005 passed, 1 skipped**, govdb 418, Node 106; migrations 34/34. #938 (catalog drift) is
 the one red network test.
 
 **Standing findings that change what to do next:**
@@ -267,8 +267,8 @@ A1–A7). METHODOLOGY stays present-state and gains the scopes only at T10.
 **Resume essentials:** `source .venv/bin/activate` (the project `.venv` is the ONE env — the git hooks
 prefer it and the pre-push refuses a stale one, #955) · `pip install -r requirements.txt && pip install
 -e .` · `docker-compose up -d` (Docker Postgres 16.15 — never `brew services`) · verify with
-`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (2996 passed, 1 skipped on main);
-add `pytest -q -m govdb` (417) and `npm test` in `infrastructure/scraper` (106) when touching those
+`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3005 passed, 1 skipped on main);
+add `pytest -q -m govdb` (418) and `npm test` in `infrastructure/scraper` (106) when touching those
 layers. Console: `python3 -m infrastructure.acquisition.process_governance.server` → :8005 (scratch
 servers on **:8015**). Expected counts live in `GETTING_STARTED.md` §3 — their ONE home; §3a carries the
 verified precious-tables `pg_dump` (it runs **inside** the container and must redirect with `>`, never

@@ -552,8 +552,12 @@ docker exec lct_postgres pg_dump -U lct_user learning_connection_time > backup_$
 docker exec lct_postgres pg_dump -U lct_user -t bell_schedules learning_connection_time > bell_schedules_backup.sql
 
 # Restore from backup
-docker exec -i postgres psql -U lct_user learning_connection_time < backup_20251228.sql
+docker exec -i lct_postgres psql -U lct_user learning_connection_time < backup_20251228.sql
 ```
+
+To move BOTH databases to another machine, use `python3 -m infrastructure.database.snapshot` (export /
+verify / import, with row-count verification). See GETTING_STARTED → "Moving the project to another drive
+or machine".
 
 ---
 

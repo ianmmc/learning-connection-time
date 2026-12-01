@@ -151,8 +151,8 @@ Last verified 2026-10-29 (post-merge of the #931→#942 stack): CI run `40931091
 differ for environmental reasons, so the figure that must agree is the TOTAL (passed + skipped).
 
 ```bash
-pytest -q -m "not integration"    # local 2026-11-30 (#1113): 2996 passed, 1 skipped (total 2997). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
-pytest -q -m govdb                # CI job `governance-db`: 381 passed, 29 skipped · local (Docker, both DBs): 417 passed, 0 skipped (total 417)
+pytest -q -m "not integration"    # local 2026-11-30 (#1114/#1115): 3005 passed, 1 skipped (total 3006). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
+pytest -q -m govdb                # CI job `governance-db`: 381 passed, 29 skipped · local (Docker, both DBs): 418 passed, 0 skipped (total 418)
 pytest tests/test_*_integration.py  # expect 256 pass, 149 skipped, 1 FAIL until #938 refreshes MODEL_WINDOWS (network test, catalog drift)
 cd infrastructure/scraper && npm test   # Node capture layer — expect 106 (CI job `node-tests`: 106 pass)
 lint-imports                      # layering contracts — expect "5 kept, 0 broken" (5th: Stage 4 holds no path to the network, #950)
@@ -368,6 +368,26 @@ python3 infrastructure/scripts/rebuild_database.py --dry-run   # preview; drop -
 python3 infrastructure/scripts/reset_database.py --force       # reset (preserves schema)
 # Targeted imports live in infrastructure/database/migrations/ — see DATABASE_SETUP.md.
 ```
+
+### Moving the project to another drive or machine
+
+The repo folder, `data/` (or wherever `LCT_DATA_ROOT` points) and the code are all relocatable. **The
+Postgres data is not.** It lives in the Docker named volume `learning-connection-time_postgres_data`
+inside Docker Desktop's VM on the machine's internal disk. Docker will not carry it: `docker compose up`
+on a new machine creates an empty volume and initialises an empty schema from `schema.sql`. The compose
+project name is pinned (#1114), so moving or renaming the folder on the SAME machine keeps the volume.
+
+```bash
+# old machine: dump both DBs + manifest (per-table row counts, sha256), then restore-verify it
+python3 -m infrastructure.database.snapshot export --verify   # -> data/backups/snapshot-<ts>/
+# carry the folder, plus the gitignored machine-local files (.env, config/secrets.local.json, data/)
+# new machine: venv + `pip install -r requirements.txt && pip install -e .`, `docker compose up -d`, then
+python3 -m infrastructure.database.snapshot import data/backups/snapshot-<ts>   # MATCH per DB, or it fails
+```
+
+`import` refuses a database that already holds rows unless you pass `--replace`, which exports a safety
+snapshot first. Measured 2026-11-30: both DBs (90 tables, ~773k rows) export and restore-verify in about
+18 s, and a fresh `schema.sql`-initialised container imports to a MATCH (#1115).
 
 ---
 

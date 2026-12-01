@@ -75,6 +75,18 @@ def data_root_is_default() -> bool:
     return DATA_ROOT == (REPO_ROOT / "data")
 
 
+def to_stored(path) -> str | None:
+    """THE form a filesystem path takes when it is written to a DB column (#1114): DATA_ROOT-relative
+    POSIX when the path is under DATA_ROOT, so the row survives a repo or LCT_DATA_ROOT move; the
+    path verbatim otherwise (a test tmp dir, an explicit out-of-tree root). None passes through."""
+    if path is None:
+        return None
+    try:
+        return Path(path).resolve().relative_to(DATA_ROOT.resolve()).as_posix()
+    except ValueError:
+        return str(path)
+
+
 def resolve_handoff_file(stored_path=None, handoff_hash: str | None = None, root=None) -> Path | None:
     """THE one resolver for a frozen Stage-6 handoff file (#1113, REQ-182 discipline).
 
@@ -89,6 +101,8 @@ def resolve_handoff_file(stored_path=None, handoff_hash: str | None = None, root
         if local.exists():
             return local
         p = Path(stored_path)
+        if not p.is_absolute():
+            p = DATA_ROOT / p          # a to_stored() value (#1114)
         if p.exists():
             return p
     if handoff_hash:

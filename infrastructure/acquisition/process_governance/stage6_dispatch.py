@@ -530,7 +530,7 @@ def insert_handoff_row(session, doc: dict, path) -> str:
     cost = doc.get("cost") or {}
     session.add(Handoff(
         handoff_id=hid, handoff_hash=doc["handoff_hash"], created_at=doc["created_at"],
-        created_by=doc.get("created_by", "human"), status="dispatched", path=str(path),
+        created_by=doc.get("created_by", "human"), status="dispatched", path=paths.to_stored(path),
         n_districts=len(doc.get("districts", [])), n_reps=cost.get("n_reps", 0),
         total_usd=cost.get("total_usd", 0.0), cost_provenance=cost.get("provenance", "unknown"),
         district_ids=[d["district_id"] for d in doc.get("districts", [])],
