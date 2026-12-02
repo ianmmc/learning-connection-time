@@ -99,8 +99,7 @@ foreign-collision fail-loud) as the ONLY legitimate gates. When an outcome is wr
 and auditable** — a named human takes responsibility; what's barred is the unlogged hand-fix.
 (2026-07-23, Ian.)
 
-**Three batch types (Stage 1):** `first-run`, `follow-up`, and `benchmark` (the 27 curated-GT districts
-injected as `batch_00000` — permanently walled off from Stage-9 writes and funnel/enrichment stats; see
+**Three batch types (Stage 1):** `first-run`, `follow-up`, and `benchmark` (see
 `STAGE1_QUEUE_DESIGN.md` §2h).
 
 **Verified truth = what has cleared gate@8 and been written to `lct_db`** (Ian, 2026-12-02): the
