@@ -103,13 +103,15 @@ and auditable** — a named human takes responsibility; what's barred is the unl
 injected as `batch_00000` — permanently walled off from Stage-9 writes and funnel/enrichment stats; see
 `STAGE1_QUEUE_DESIGN.md` §2h).
 
-**Ground truth, hand-verified (gross, per-school):** `data/benchmark/gt_curation_*/gt_proposals.json` —
-940/943 schools human-verified across `batch_00000`'s 27 districts. Process: council *proposes*, human
-*verifies* (REQ-059). **This set is FIXED — gate@8 approvals do NOT append to it**: Stage 9 writes to the
-LCT production DB, never into the GT corpus, and no code path does otherwise. What grows is the
-**confirmed-fact base** — every gate@8 approval accrues a `stage8_approval` row + a frozen
-closing-argument receipt, and more confirmed facts means more to *learn from and improve with*, realized
-as pipeline-improvement work, not as a GT write (Ian, 2026-07-16). The archived
+**Verified truth = what has cleared gate@8 and been written to `lct_db`** (Ian, 2026-12-02): the
+`bell_schedules` rows, each backed by a `stage8_approval` row + a frozen closing-argument receipt. This
+**confirmed-fact base** is the reference for any accuracy measurement, experiment or benchmark, and it
+grows with every approval — more confirmed facts means more to *learn from and improve with*, realized as
+pipeline-improvement work. **The "27 ground-truth districts" are obsolete as a yardstick.** The curated
+corpus (`data/benchmark/gt_curation_*/gt_proposals.json`, 940/943 schools human-verified across
+`batch_00000`'s 27 districts; council *proposes*, human *verifies*, REQ-059) is a FIXED harness input:
+gate@8 approvals do NOT append to it, and Stage 9 writes to the LCT production DB, never into it. Those 27
+districts reach `lct_db` only by being re-run through the ordinary pipeline (#617/#620). The archived
 `data/archive/gt-benchmark-20260622T152627Z/` is the OLD noisy pre-pipeline output — the motivation for
 the pipeline, NOT a clean baseline; never use it as a yardstick.
 

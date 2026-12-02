@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-11-01T12:00:00Z"
+last_updated: "2026-12-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4434,8 +4434,8 @@ requirements:
     description: "COMMANDMENT #2 — MINIMIZE BAD DATA AT SCALE. Correctness across ~20k districts must come
       from automated guards, not manual inspection (which does not scale — this rules OUT eyeballing every
       district and REQUIRES automation): every datum reaching the LCT tables passes a deterministic
-      plausibility / temporal / consensus gate, and accuracy is MEASURED against the hand-curated
-      batch_00000 ground truth, never assumed."
+      plausibility / temporal / consensus gate, and accuracy is MEASURED against the confirmed-fact base
+      (facts that cleared gate@8 and were written to lct_db), never assumed."
     type: principle
     priority: must
     status: accepted
@@ -4444,15 +4444,17 @@ requirements:
       - "Multi-source blends pass the REQ-026 temporal window (<=3 consecutive start-years)"
       - "Council extraction requires CROSS-FAMILY consensus, not same-family agreement (REQ-056); models read times, deterministic code computes minutes (REQ-054)"
       - "A partial ingest ABORTS rather than committing silently (the #611/#612 NCES coverage-floor assertion class)"
-      - "Accuracy is measured against batch_00000 GT (940/943 hand-verified), never asserted; a regression is a metric test"
+      - "Accuracy is measured against the confirmed-fact base — facts that cleared gate@8 and were written to lct_db, backed by the frozen stage8_approval receipts — never asserted; a regression is a metric test. The hand-curated batch_00000 corpus (940/943 verified) is a fixed harness input, not the accuracy reference"
       - "The residual — does a NEW datum class have a guard at all? — is caught by the periodic sweep"
     enforced_by: [REQ-055, REQ-026, REQ-056, REQ-054, "#611", "#612"]
     verification: mixed
     created: "2026-07-22T00:00:00Z"
-    updated: "2026-07-22T00:00:00Z"
+    updated: "2026-12-02T00:00:00Z"
     notes: "Ian's commandment #2. The commandment that rules OUT manual inspection at scale and therefore
       REQUIRES automation (MEMORY.md project-four-commandments). Residual (a new datum class shipped with no
-      guard) is the sweep's job."
+      guard) is the sweep's job. AMENDED 2026-12-02 (Ian): the accuracy reference is the confirmed-fact
+      base, not the 27-district curated corpus — that framing was obsolete since epic #617 re-ran those
+      districts through the ordinary pipeline (PROJECT_HISTORY 2026-07-25)."
 
   - id: REQ-167
     description: "COMMANDMENT #3 — TIGHT CASH SPEND. Paid API/compute spend is minimized BY DESIGN:

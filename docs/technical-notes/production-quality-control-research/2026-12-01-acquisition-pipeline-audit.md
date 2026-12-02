@@ -442,3 +442,10 @@ script reports `NOTHING MEASURED` until re-run with `--spend`.
   pointed to `openrouter.ai/typesafe`, and `typesafe/jev-1.13` and `jev-1.14` are listed. They are
   absent from the default model list because their output type is "decisions". Jev was then added to the
   bake-off.
+- **2026-12-02 (Ian).** This note treats the 27 curated districts as the accuracy yardstick in three
+  places: section 2 ("accuracy against the hand-verified ground truth was not re-measured"), section 5
+  (P9–P11 "measured against the ground-truth districts") and P12 (re-benchmarking). That framing is
+  obsolete. The verified truth is what has cleared gate@8 and been written to `lct_db` (57 districts,
+  160 band rows on 2026-12-02), backed by the frozen approval receipts. Read each of those passages as
+  "measured against the gate@8-approved facts". The bake-off's BENCH cohort is unaffected: it is only a
+  split of the gate@5 labels by which batch a district first entered through.
