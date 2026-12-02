@@ -1,0 +1,548 @@
+rec_key,url,cohort,tier,human_label,facets,n_models_contra,truncated,jev_p,lqd_p,dsk_verdict,dsk_kind,dsk_quote,oss_verdict,oss_kind,oss_quote,hku_verdict,hku_kind,hku_quote,gem_verdict,gem_kind,gem_quote
+0102370:338b2454b9,https://www.mcpss.com/o/csms/live-feed?page_no=1,BENCH,B,school_start_end_prose,"{""community_calendar"": ""yes"", ""news_feed"": ""yes"", ""other_schedule"": ""yes""}",5,False,0.04,0.012077561776723436,False,other_times_not_school_day,,False,other_times_not_school_day,,False,none,,False,none,
+0102370:570ef76ad3,https://mcpss.edurooms.com/engage/causey-middle/newsletters/the-tiger-times-cms-weekly-newsletter-march-16-2026,BENCH,B,target_absent,"{""sports"": ""yes"", ""community_calendar"": ""yes"", ""news_feed"": ""yes""}",2,False,0.27,0.10650117014833559,False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM",False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM"
+0102370:6b61705745,https://www.mcpss.com/o/btwms/events,BENCH,B,target_absent,"{""board"": ""yes"", ""academic_calendar"": ""yes""}",4,False,0.75,0.7964167642672306,False,other_times_not_school_day,,True,start_end_prose,7:15 AM School begins at 7:20 a.m. ... dismisses at 2:20 p.m.,True,start_end_prose,"All students come back to school on August 10, 2026. 7:15 AM School begins at 7:20 a.m. 2:30 PM School dismisses at 2:20 p.m.",True,start_end_prose,School begins at 7:20 a.m. School dismisses at 2:20 p.m.
+0102370:a4d6bda3a4,https://www.mcpss.com/o/smms/live-feed,BENCH,B,school_start_end_list,"{""needs_vision"": ""yes"", ""news_feed"": ""yes""}",5,False,0.04,0.02414795237186391,False,other_times_not_school_day,,False,other_times_not_school_day,,False,none,,False,none,
+0102370:ae32cb4264,https://mcpss.edurooms.com/engage/causey-middle/newsletters/the-tiger-times-cms-weekly-newsletter-march-2-2026,BENCH,B,target_absent,"{""sports"": ""yes"", ""community_calendar"": ""yes"", ""news_feed"": ""yes""}",2,False,0.11,0.16226368663218507,False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM",False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM"
+0102370:baefe51080,https://mcpss.edurooms.com/engage/causey-middle/newsletters/the-tiger-times-cms-weekly-newsletter-march-23-2026,BENCH,B,target_absent,"{""sports"": ""yes"", ""community_calendar"": ""yes"", ""news_feed"": ""yes""}",2,False,0.24,0.09499243836327356,False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM",False,other_times_not_school_day,,True,start_end_prose,"Tardy bell rings at 7:15AM
+No early dismissals after 1:30PM
+Students must be picked up by 2:40PM"
+0102370:e262f13930,https://www.mcpss.com/o/btwms,BENCH,B,target_absent,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",2,False,0.51,0.4711328303885482,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,Aug 10 School Start/1st Quarter Begins 7:15 AM — 2:30 PM
+0103390:152c757a87,https://nes.tcss.net/our-school/about-northport-elementary,PRIMARY,A,school_start_end_list,{},2,False,0.39,0.9467668254597437,True,start_end_list,"7:30 - 1st Bell, Doors Open
+8:00 - School day begins
+2:35 - Kindergarten Bus Riders
+2:37 - 1st and 2nd Grade Bus Riders
+2:40 - Car Riders & Walkers",False,other_times_not_school_day,,True,start_end_list,"Arrival/Dismissal Times 7:30 - 1st Bell, Doors Open 8:00 - School day begins 2:35 - Kindergarten Bus Riders 2:37 - 1st and 2nd Grade Bus Riders 2:40 - Car Riders & Walkers 2:50 - Extended Day",True,start_end_list,"Arrival/Dismissal Times
+7:30 - 1st Bell, Doors Open
+8:00 - School day begins
+2:35 - Kindergarten Bus Riders
+2:37 - 1st and 2nd Grade Bus Riders
+2:40 - Car Riders & Walkers"
+0200510:d993c30406,https://cms.matsuk12.us/about-us/cms-schedule,BENCH,A,school_bell_table,{},3,False,0.32,0.10650120371791691,False,none,,False,other_times_not_school_day,,True,bell_table,"Rotating Block Days ... Peied P iturch—Pndiunch ... at 10:45-11:55, but 10:45-11:55 10:45-11",True,bell_table,"Rotating Block Days
+
+DA DNESDA RSDA
+Peied [ ituneh—[nduunch Pete’ [ stunch | 2nd anch os EC EE
+in] Tass | Taras a Tm] tase | Ta ae
+ornin) | Gomis gamin) | amin orn) | r0min"
+0200600:3a43ed48d5,https://nph.k12northstar.org/,BENCH,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.7,0.9214505697180045,True,bell_table,"1st :7:30 - 8:26 Extension: Extension: 1st :7:30 - 8:26
+7:30 - 8:05
+2nd: 8:32 - 9:26 and: 8:32 - 9:26",True,bell_table,1st :7:30 - 8:26 ... 6th: 1:06 -2:00,True,bell_table,NPHS CLASS SCHEDULE 2026-2027 ... Bell Schedule ... 1st :7:30 - 8:26 ... 2nd: 8:32 - 9:26 ... 6th: 1:06 -2:00,True,bell_table,1st :7:30 - 8:26 2nd: 8:32 - 9:26 3rd: 9:32 - 10:26 4th: 11:06 - 12:00 5th: 12:06 - 1:00 6th: 1:06 -2:00
+0200600:8f0e8be40e,https://www.k12northstar.org/fs/resource-manager/view/f170452b-bfd1-4d9f-8be9-a2aff72efa47,BENCH,A,target_absent,"{""board"": ""yes""}",4,True,0.63,0.7065193655222187,True,start_end_list,"Stacey Stansell, Principal 7:50-2:20",True,start_end_prose,"Joy Elementary, K-6 ... Principal 8:30-3:00",,,,True,start_end_list,"JOY ELEMENTARY, K-6 LaLaunie Whisenhant, Principal 8:30-3:00"
+0404970:07294d0ab8,https://smith.mpsaz.org/o/smith/events?id=58968993,BENCH,A,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.19,0.883185860397317,True,start_end_list,"School Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"Hours School Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,
+0404970:07b6601b5d,https://fremont.mpsaz.org/o/pomeroy/article/1688915,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.29,0.9197608344391219,True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m. Office Hours Mon - Fri: 7:00 a.m. - 3:00 p.m.",True,start_end_list,"School
+Hours
+Mon, Tue, Thu, Fri:
+7:30 a.m. - 2:00 p.m.
+Wed:
+7:30 a.m. - 12:00
+p.m."
+0404970:0b8e954dcf,https://skyline.mpsaz.org/o/skyline/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.1,0.9331189188244435,True,start_end_prose,"School
+Hours
+Mon, Tue, Thur, Fri
+8:15 a.m. - 3:15 p.m.
+Wed
+8:15 a.m. - 1:15 p.m.",False,other_times_not_school_day,,True,start_end_prose,"School Hours Mon, Tue, Thur, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m.",True,start_end_list,"Mon, Tue, Thur, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m."
+0404970:0d132275a6,https://shepherd.mpsaz.org/o/shepherd/article/2331469,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.13,0.8110006243100443,True,start_end_list,"Mon, Tue, Thu, Fri
+8:35 a.m. - 3:30 p.m.
+
+Wed
+8:35 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_prose,"Schools Hours Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:0e640a74c9,https://lindbergh.mpsaz.org/o/lindbergh/article/3040832,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",3,False,0.04,0.8783302924599063,True,start_end_list,"School Hours
+                                                                           Mon, Tue, Thu, Fri:
+                                                                           7:30 a.m. - 2:00 ",False,other_times_not_school_day,,False,other_times_not_school_day,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m. Office Hours Mon - Fri: 6:45 a.m. - 3:15 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:0e79fec7f1,https://franklindowntown.mpsaz.org/o/franklindowntown/article/2285816,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.43,0.5970120377574472,True,start_end_list,"Schools
+Mon, Tue, Thu, Fri
+8:15 a.m. - 2:45 p.m.
+Wed
+8:15 a.m. - 12:45 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"Schools Mon, Tue, Thu, Fri 8:15 a.m. - 2:45 p.m. Wed 8:15 a.m. - 12:45 p.m. Office Hours Mon - Fri 7:45 a.m. - 3:15 p.m.",True,start_end_list,"Schools Mon, Tue, Thu, Fri 8:15 a.m. - 2:45 p.m. Wed 8:15 a.m. - 12:45 p.m."
+0404970:0e8d8dbd1a,https://franklineast.mpsaz.org/o/franklineast/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.09,0.8056275836554508,True,start_end_prose,"Mon, Tues, Thu, Fri
+8: 15 a.m. - 2:45 p.m.
+Wed
+8: 15 a.m. - 12:45
+p.m.",False,other_times_not_school_day,,True,start_end_prose,"Schools Hours Mon, Tues, Thu, Fri 8: 15 a.m. - 2:45 p.m. Wed 8: 15 a.m. - 12:45 p.m.",True,start_end_list,"Hours: Mon, Tues, Thu, Fri 8: 15 a.m. - 2:45 p.m. Wed 8: 15 a.m. - 12:45 p.m."
+0404970:1a3ae39d04,https://kino.mpsaz.org/o/kino/page/avid,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",4,False,0.04,0.3080651285515185,True,start_end_list,"Schools
+Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4 p.m.
+Wed
+9:15 a.m. - 2 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:1c050793f2,https://taylor.mpsaz.org/o/taylor/events,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.68,0.821403267098112,True,start_end_list,"School
+                                                                   Hours
+              Mon, Tue, Thu, Fri
+              9:15 a.m. - 4 p.m.
+              Wed
+              9:15 a.m. - 2 p.m.",False,other_times_not_school_day,,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m.",False,other_times_not_school_day,
+0404970:23a7d83124,https://mtnview.mpsaz.org/page/graduation-information,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.14,0.9214505952516318,True,start_end_prose,"Mon, Tue, Thu, Fri
+                8:15 a.m. - 3:15 p.m.
+
+                Wed
+                8:15 a.m. - 1:15 p.m.",False,other_times_not_school_day,,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m.",True,start_end_prose,"Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m."
+0404970:27ce38c8d4,https://www.mpsaz.org/salk,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",5,False,0.05,0.459629043414454,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,"Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m. Office Hours Mon - Fri: 6:45 a.m. - 3:00 p.m.",False,other_times_not_school_day,
+0404970:28152fb10b,https://franklindowntown.mpsaz.org/o/franklindowntown/article/2544602,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.33,0.602561620297389,True,start_end_list,"Schools
+Mon, Tue, Thu, Fri
+8:15 a.m. - 2:45 p.m.
+Wed
+8:15 a.m. - 12:45 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,Office Hours Mon - Fri 7:45 a.m. - 3:15 p.m.,True,bell_table,"Mon, Tue, Thu, Fri 8:15 a.m. - 2:45 p.m. Wed 8:15 a.m. - 12:45 p.m."
+0404970:28712bf578,https://pomeroy.mpsaz.org/o/pomeroy/news,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.45,0.8557211905097769,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:29081d0a10,https://kino.mpsaz.org/o/mtnview/article/1895387,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.4,0.8571425648699541,True,start_end_prose,"School Hours
+Mon, Tue, Thu, Fri
+8:15 a.m. - 3:15 p.m.
+Wed
+8:15 a.m. - 1:15 p.m.",True,start_end_prose,"School ... Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m.",False,other_times_not_school_day,,True,district_hub,"School Hours Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m."
+0404970:32247c5e2e,https://shepherd.mpsaz.org/page/parent-information/,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.07,0.28870981436802806,True,start_end_list,"Schools
+Hours
+
+Mon, Tue, Thu, Fri
+8:35 a.m. - 3:30 p.m.
+
+Wed
+8:35 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:3d03364cf2,https://carson.mpsaz.org/o/carson/events,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.05,0.8454405835780562,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,
+0404970:3ec2902755,https://stapley.mpsaz.org/o/stapley/documents/bell-schedule/380128,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",5,False,0.05,0.7563650008727509,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,"Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m. Office Hours Mon - Fri 8 a.m. - 4:30 p.m.",False,other_times_not_school_day,
+0404970:4816e93483,https://poston.mpsaz.org/o/poston/article/3040804,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.04,0.7389223715519618,True,start_end_list,9:15 a.m. - 4:00 p.m.,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m."
+0404970:497b1206e4,https://oconnor.mpsaz.org/o/oconnor/article/3010521,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes"", ""other_schedule"": ""yes""}",2,False,0.3,0.887872390697696,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri:
+7:30 a.m. - 2:00 p.m.
+
+Wed:
+7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:49860942b6,https://poston.mpsaz.org/o/poston/events,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.06,0.7626986296533915,True,start_end_list,"School Hours
+
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+
+Wed
+9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:4b245c9975,https://eagleridgeenrichment.mpsaz.org/page/contact-us,BENCH,B,target_absent,"{""office_building_hours"": ""yes"", ""other_schedule"": ""yes""}",4,False,0.75,0.9331189408404075,True,start_end_prose,"School
+Hours
+Mon
+8:30 a.m. - 2:30 p.m.",False,other_times_not_school_day,,True,start_end_prose,Hours Classes: 8:30am - 2:30pm Monday - Friday Follows MPS School Calendar Office: 7:30am - 3:30pm Monday - Friday,True,start_end_prose,Classes: 8:30am - 2:30pm Monday - Friday
+0404970:50330314d9,https://docs.google.com/document/d/16sqXFSziD4YebS9Sq0vj1hm8CEhA9uk8nDYCME3wCps/edit?usp=sharing,BENCH,B,target_absent,"{""other_schedule"": ""yes""}",3,False,0.83,0.6459092904278857,False,non_regular_day_only,,True,bell_table,8:00-8:55 (55) ... 7th Hour               3:10-4:00 (50),True,bell_table,A Hour                8:00-8:55 (55) 1st Hour                9:15-9:20 (5) Assembly A              9:25-10:05 (40),False,non_regular_day_only,
+0404970:5bb205380f,https://mtnview.mpsaz.org/o/mtnview/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.17,0.7647843965728519,True,start_end_prose,"Mon, Tue, Thu, Fri
+             2700 East Brown                           8:15 a.m. - 3:15 p.m.",False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m.",False,other_times_not_school_day,
+0404970:5d3c35c117,https://kino.mpsaz.org/o/poston/article/1060606,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.09,0.8019817250196205,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:6431913acf,https://stapley.mpsaz.org/o/stapley/news,BENCH,D,school_start_end_list,"{""office_building_hours"": ""yes""}",5,False,0.03,0.027332812063052676,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,"Hours O. S. Stapley Junior Office 480-472-2700 Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Attendance Office Hours Mon - Fri 8 a.m. - 4:30 p.m.",False,other_times_not_school_day,
+0404970:686d1e9494,https://lindbergh.mpsaz.org/o/lindbergh/article/2549419,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.08,0.8770895363978456,True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",True,bell_table,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:6cb970a472,https://eagleridgeenrichment.mpsaz.org/o/eagleridge/page/tuesday-thursday-class-descriptions,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",3,False,0.2,0.6459092904278858,True,start_end_prose,"School
+                                                                   Hours
+                                                                   Mon
+ 8:30 a.m. - 2:30 p.m.",False,other_times_not_school_day,,True,start_end_list,School Hours Mon 8:30 a.m. - 2:30 p.m. Office Hours Mon - Fri: 7:30 a.m. - 3:30 p.m.,False,other_times_not_school_day,
+0404970:79c73d619a,https://fremont.mpsaz.org/o/fremont/events?id=53986071,BENCH,A,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.15,0.6616070354543242,True,start_end_list,"School
+Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,A hour (M-F) 8:05 a.m. - 8:55 a.m.
+0404970:7ef1a064bd,https://poston.mpsaz.org/o/poston/article/1078155,BENCH,A,school_start_end_list,"{""sports"": ""yes"", ""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.12,0.6869850385284013,True,start_end_list,"Mon, Tue, Thu, Fri
+                                                                         9:15 a.m. - 4:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,campus does not open until 8:45am and supervision is not provided for students prior to that time.,True,district_hub,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:7f1abe4f26,https://shepherd.mpsaz.org/page/academics/,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.11,0.5575425353410942,True,start_end_prose,"Mon, Tue, Thu, Fri
+8:35 a.m. - 3:30 p.m.
+
+Wed
+8:35 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"Schools Hours Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m. Office Mon - Fri 8:00 a.m. - 4:00 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:8440bea61a,https://carson.mpsaz.org/o/carson/documents/information/schedules/bell-schedule/307256,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",3,False,0.06,0.8867164275257219,True,start_end_prose,"School Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m.",True,start_end_list,"School Hours ... Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. ... Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:88f88fe51e,https://pomeroy.mpsaz.org/o/pomeroy/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.14,0.8999209937750798,True,start_end_prose,"School Hours
+Mon, Tue, Thu, Fri:
+7:30 a.m. - 2:00 p.m.
+Wed:
+7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:8a7dac99ad,https://docs.google.com/document/d/1lETW8eFwIK9Kdd-h-hVbfkv-gh0S2bXKPO9uUYu9GC0/edit,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.79,0.8393015465638931,True,bell_table,"9:15 - 11:45 Writing
+11:49 - 12:19 LUNCH A/4th period
+12:23 - 12:53 5th period/LUNCH B
+12:57 - 1:55 1st
+1:59 - 2:57 2nd
+3:01 - 4:00 3rd",True,bell_table,"Monday, April 10, 2023
+
+9:15 - 11:45 Writing
+11:49 - 12:19 LUNCH A/4th period
+12:23 - 12:53 5th period/LUNCH B
+12:57 - 1:55 1st
+1:59 - 2:57 2nd
+3:01 - 4:00 3rd",True,bell_table,"Monday, April 10, 2023 Period Times Period Times WTiting...........cceeeees 9:15 - 11:45 WTiting...........cceeeees 9:15 - 11:45",True,bell_table,"Monday, April 10, 2023 9:15 - 11:45 Writing 11:49 - 12:19 LUNCH A/4th period 12:23 - 12:53 5th period/LUNCH B 12:57 - 1:55 1st 1:59 - 2:57 2nd 3:01 - 4:00 3rd"
+0404970:8ab21b559b,https://shepherd.mpsaz.org/o/shepherd/events?id=59003074,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.11,0.7964167070693486,True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m.",False,other_times_not_school_day,,True,start_end_list,"Schools Hours: Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:8d0cab8a04,https://www.mpsaz.org/o/pomeroy/page/grade-levels,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.49,0.9359474662106485,True,start_end_prose,"Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m.",True,start_end_prose,"Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m.  Wed: 7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m. Office Hours Mon - Fri: 7:00 a.m. - 3:00 p.m.",True,start_end_prose,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:a0c68cf26f,https://lindbergh.mpsaz.org/staff,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",3,False,0.15,0.734437685603518,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m. Office Hours Mon - Fri: 6:45 a.m. - 3:15 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:a0c919b819,https://www.mpsaz.org/stapley,BENCH,D,school_start_end_list,"{""board"": ""yes"", ""academic_calendar"": ""yes"", ""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.24,0.1530549226122711,False,other_times_not_school_day,,True,start_end_prose,"Schools Hours        Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m.  Wed 9:15 a.m. - 2 p.m.",False,other_times_not_school_day,"Schools Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m.",True,district_hub,"Schools Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m."
+0404970:a4d79ffcb6,https://eagleridgeenrichment.mpsaz.org/o/eagleridge/article/2549357,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",4,False,0.1,0.8092223929156146,True,start_end_prose,School Hours Mon 8:30 a.m. - 2:30 p.m.,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:aa24518636,https://roosevelt.mpsaz.org/o/eagleridge/events?id=58736110,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",5,False,0.46,0.729904052747277,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,School Hours Mon 8:30 a.m. - 2:30 p.m. Office Hours Mon - Fri: 7:30 a.m. - 3:30 p.m.,False,other_times_not_school_day,
+0404970:ace6a41ea3,https://poston.mpsaz.org/o/poston/article/1177067,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.06,0.7790277980940957,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,
+0404970:b4e29096b4,https://poston.mpsaz.org/o/poston/page/bookstore,BENCH,B,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.15,0.9586813465078765,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:c2d1625b2f,https://careers.mpsaz.org/o/eagleridge/events?id=46628991,BENCH,B,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.2,0.6919348714484813,True,start_end_prose,"School
+Hours
+Mon
+8:30 a.m. - 2:30 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,School Hours Mon 8:30 a.m. - 2:30 p.m. Office Hours Mon - Fri: 7:30 a.m. - 3:30 p.m.,False,other_times_not_school_day,
+0404970:c650b763b1,https://shepherd.mpsaz.org/o/shepherd/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.08,0.6769569923610972,True,start_end_list,"Mon, Tue, Thu, Fri
+              8:35 a.m. - 3:30 p.m.
+              Wed
+              8:35 a.m. - 2:00 p.m.",False,other_times_not_school_day,,True,start_end_list,"Schools Hours Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:d518bf4ab7,https://franklindowntown.mpsaz.org/o/franklindowntown/article/1844669,BENCH,B,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.25,0.43108313535014564,True,start_end_list,"Mon, Tue, Thu, Fri 815 a.m. - 245 p.m. Wed 815 a.m. - 1245 p.m.",False,other_times_not_school_day,,,,,True,bell_table,"Office | Mon, Tue, Thu, Fri | 8:15 a.m. - 2:45 p.m. | Wed | 8:15 a.m. - 12:45 p.m."
+0404970:d8ea955916,https://poston.mpsaz.org/o/poston/article/1188783,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.14,0.8393014989835829,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:dcf0ef0992,https://kino.mpsaz.org/,BENCH,B,school_start_end_list,"{""board"": ""yes"", ""academic_calendar"": ""yes"", ""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.93,0.14004978535404414,True,start_end_prose,"Schools Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"Schools Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m.",True,start_end_list,"Schools Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4 p.m. Wed 9:15 a.m. - 2 p.m."
+0404970:e1a4eaf9cb,https://shepherd.mpsaz.org/page/bookstore/,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.4,0.944991690854386,True,start_end_prose,"Mon, Tue, Thu, Fri
+8:35 a.m. - 3:30 p.m.
+
+Wed
+8:35 a.m. - 2:00 p.m.",True,start_end_list,"8:35 a.m. - 3:30 p.m. Mon, Tue, Thu, Fri",False,other_times_not_school_day,,True,start_end_list,"Mon, Tue, Thu, Fri 8:35 a.m. - 3:30 p.m. Wed 8:35 a.m. - 2:00 p.m."
+0404970:e3b6417b74,https://fremont.mpsaz.org/o/fremont/news,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.12,0.8197010993033061,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. A hour (M-F) 8:05 a.m. - 8:55 a.m. Wed 9:15 a.m. - 2:00 p.m. Office Mon - Fri 8:00 a.m. - 4:15 p.m.",True,start_end_list,"Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. A hour (M-F) 8:05 a.m. - 8:55 a.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:e7d23ed0f0,https://lindbergh.mpsaz.org/o/lindbergh/events,BENCH,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.49,0.8956788822858928,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri:
+7:30 a.m. - 2:00 p.m.
+Wed:
+7:30 a.m. - 12:00 p.m.",False,other_times_not_school_day,,True,start_end_prose,"School Hours: Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri: 7:30 a.m. - 2:00 p.m. Wed: 7:30 a.m. - 12:00 p.m."
+0404970:ec0ae901b7,https://smith.mpsaz.org/page/athletics/,BENCH,B,school_start_end_list,"{""sports"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.06,0.8247697235092257,True,start_end_prose,"School
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m.",True,start_end_list,"Attendance 9:15 a.m. - 4:00 p.m. Mon, Tue, Thu, Fri
+Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"School
+Mon, Tue, Thu, Fri
+9:15 a.m. - 4:00 p.m.
+Wed
+9:15 a.m. - 2:00 p.m."
+0404970:efa7cb519e,https://poston.mpsaz.org/o/poston/events?id=57831067,BENCH,A,school_start_end_list,"{""community_calendar"": ""yes"", ""office_building_hours"": ""yes""}",4,False,0.05,0.790736101482614,True,start_end_prose,"Mon, Tue, Thu, Fri
+             2433 East Adobe                      9:15 a.m. - 4:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+0404970:f1b926f55d,https://poston.mpsaz.org/o/poston/article/1945957,BENCH,A,school_start_end_list,"{""office_building_hours"": ""yes""}",2,False,0.14,0.338393043526009,True,start_end_prose,"School 9:15 a.m. - 4:00
+2433 East Adobe Attendance p.m.
+Street 480-472-2101
+Mesa, Arizona Wed
+85213-6803 Health Office 9:15 a.m. - 2:00
+480-472-2053 p.m.",True,start_end_prose,School 9:15 a.m. - 4:00,False,other_times_not_school_day,,True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0404970:f908f08412,https://mtnview.mpsaz.org/o/mtnview/article/1172328,BENCH,A,school_start_end_list,"{""sports"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.19,0.8978194452860394,True,start_end_list,"School Hours
+Mon, Tue, Thu, Fri
+8:15 a.m. - 3:15 p.m.
+
+Wed
+8:15 a.m. - 1:15 p.m.",True,start_end_prose,"School Hours
+Mountain View High
+Office
+Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m.
+Wed 8:15 a.m. - 1:15 p.m.",False,other_times_not_school_day,,True,bell_table,"School Hours Mon, Tue, Thu, Fri 8:15 a.m. - 3:15 p.m. Wed 8:15 a.m. - 1:15 p.m."
+0404970:fad13c23e0,https://kino.mpsaz.org/o/poston/article/1069523,BENCH,A,school_start_end_list,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.08,0.7849397320951476,True,start_end_prose,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",False,other_times_not_school_day,,False,other_times_not_school_day,"Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m.",True,start_end_list,"School Hours Mon, Tue, Thu, Fri 9:15 a.m. - 4:00 p.m. Wed 9:15 a.m. - 2:00 p.m."
+0503060:634527e288,https://ljhs.bentonvillek12.org/,BENCH,B,target_absent,"{""community_calendar"": ""yes""}",2,False,0.31,0.28870981436802806,False,other_times_not_school_day,,True,start_end_list,August 11 8:35 AM - 3:35 PM First Day of School,False,none,,True,start_end_prose,August 11 8:35 AM - 3:35 PM First Day of School
+0509000:2cded811a6,https://www.lrsd.org/o/phms,BENCH,A,target_absent,"{""news_feed"": ""yes""}",3,False,0.78,0.4141606426834341,False,other_times_not_school_day,,True,start_end_prose,Classes begin daily at 8:42am. Supervision begins at 8:00am and concludes at 4:30pm for students not participating in extracurricular activities.,False,other_times_not_school_day,,True,start_end_prose,Classes begin daily at 8:42am. Supervision begins at 8:00am and concludes at 4:30pm for students not participating in extracurricular activities.
+0509000:33252cf477,https://www.lrsd.org/o/stephens/live-feed?page_no=4,BENCH,B,target_absent,"{""community_calendar"": ""yes"", ""news_feed"": ""yes"", ""other_schedule"": ""yes""}",5,False,0.87,0.7668576238243066,True,start_end_prose,School begins at 7:40 a.m and ends at 2:55 p.m.,True,start_end_prose,School begins at 7:40 a.m and ends at 2:55 p.m.,True,start_end_prose,School begins at 7:40 a.m and ends at 2:55 p.m.,True,start_end_prose,School begins at 7:40 a.m and ends at 2:55 p.m.
+0509000:3bcecdecc1,https://www.lrsd.org/o/chicot/live-feed?page_no=37,BENCH,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.69,0.43108313535014564,True,start_end_prose,"School Day gin = 7:40 am + Memorial Day{No Schoo!) - 27
+
+School Day Ends = 2°55 pe + Last Day of School- 81",True,start_end_prose,School Day gin = 7:40 am ... School Day Ends = 2°55 pe,True,start_end_prose,Schoo! Day gin = 7:40 am + Memorial Day{No Schoo!) - 27 ... School Day Ends = 2°55 pe + Last Day of School- 81,True,start_end_prose,Schoo! Day gin = 7:40 am + School Day Ends = 2°55 pe
+0509000:528bb9d056,https://www.lrsd.org/o/mabelvale-es/live-feed?page_no=5,BENCH,B,target_absent,"{""board"": ""yes"", ""news_feed"": ""yes""}",2,False,0.1,0.1180120694848669,False,none,,False,other_times_not_school_day,,True,start_end_prose,School starts at 7:40 am and the tardy bell rings at 7:45 am. Student drop off time is 7:10am.,True,start_end_prose,School starts at 7:40 am and the tardy bell rings at 7:45 am. Student drop off time is 7:10am.
+0509000:5f06d2f00e,https://www.lrsd.org/o/fair-park,BENCH,B,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",3,False,0.29,0.8329667957416589,False,other_times_not_school_day,,True,start_end_prose,CENTER HOURS: 7:15 a.m. - 2:30 p.m.,True,start_end_prose,"CENTER HOURS: 7:15 a.m. - 2:30 p.m.  REGISTRATION: LRSD Early Childhood Center, 7915 W. Markham St., Little Rock, AR  72205.",True,start_end_prose,CENTER HOURS: 7:15 a.m. - 2:30 p.m.
+0509000:85511ca442,https://www.lrsd.org/o/phms/article/3036206,BENCH,B,target_absent,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",3,False,0.9,0.31301503733108543,False,other_times_not_school_day,,True,start_end_prose,Classes begin daily at 8:42am. Supervision begins at 8:00am and concludes at 4:30pm for students not participating in extracurricular activities.,False,other_times_not_school_day,,True,start_end_prose,Classes begin daily at 8:42am. Supervision begins at 8:00am and concludes at 4:30pm for students not participating in extracurricular activities.
+0509000:97e2324690,https://www.lrsd.org/o/bale/live-feed?page_no=8,BENCH,B,target_absent,"{""news_feed"": ""yes""}",4,False,0.62,0.2150602083531819,True,start_end_prose,School opens at 7:05 a.m. and students are dismissed beginning at 7:35 a.m. Students should be dressed in uniform and ready to learn.,True,start_end_prose,School opens at 7:05 a.m. and students are dismissed beginning at 7:35 a.m.,,,,True,start_end_prose,1. School opens at 7:05 a.m. and students are dismissed beginning at 7:35 a.m.
+0512660:322084c12f,https://young.sdale.org/o/bernice-young-elementary/news?page_no=3,BENCH,B,target_absent,"{""news_feed"": ""yes""}",3,False,0.07,0.2150602083531819,False,other_times_not_school_day,,True,start_end_prose,7:25-7:45 doors open fr arrival ... ‘3:20 Walker Dismissal,True,start_end_list,7:25-7:45 doors open fr arrival 3:10 Bus/Car Dismissal 3:20 Walker Dismissal,True,start_end_list,"7:25-7:45 doors open fr arrival
+‘3410 Bus/Car Dismissal
+‘3:20 Walker Dismissal"
+0512660:343a5984b7,https://hellstern.sdale.org/o/hellstern-middle-school/page/attendance-bell-schedule,BENCH,A,school_bell_table,{},2,False,0.46,0.24363506413552322,True,bell_table,"Bell Schedule Bell Schedule
+7th Grade oth Grade
+M,T.Th F M,T,Th, F
+
+5 52 | [Grease] (7 [se =2| [Doenaroszpiag]
+cr) 935 Lunchliize)inss| HH | © 935 Lunch 8] 11:26] 1:56]",False,other_times_not_school_day,,True,bell_table,"Students are required to be at school before the bell rings at 8:05 a.m. ... Bell Schedule 7th Grade 6th Grade M,T.Th F M,T,Th, F",True,bell_table,"Bell Schedule Bell Schedule 7th Grade oth Grade M,T.Th F M,T,Th, F"
+0512660:38dc49ca26,https://sonora.sdale.org/o/sonora-elementary/page/parking-drop-off,BENCH,A,school_start_end_prose,"{""transportation"": ""yes""}",3,False,0.4,0.7982845465228723,False,other_times_not_school_day,,False,other_times_not_school_day,,,,,True,start_end_prose,Students are tardy at 7:45 a.m. Please do not drop off students before 7:30 AM. ... Car Riders will be dismissed at 3:10 p.m. ... The bell will ring at 3:10 p.m.
+0512660:4f51de272c,https://www.sdale.org/o/bayyari-elementary/live-feed?page_no=31,BENCH,B,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",4,False,0.87,0.7849398511984766,,,,True,start_end_prose,Reminders: School starts at 7:45 am... School ends at 3:00 pm.,True,start_end_prose,"Reminders: School starts at 7:45 am. If you get to school after this time, you must walk your child to the office and check them in.",True,start_end_prose,Doors open at 7:20 Students are tardy at the 7:45 bell and must be checked in the front office. ... School ends at 3:00 pm.
+0512660:870777a871,https://knapp.sdale.org/o/linda-childers-knapp/page/parking-drop-off,BENCH,A,school_start_end_prose,{},3,False,0.11,0.4884423360391291,False,other_times_not_school_day,,True,start_end_prose,The doors will open at 7:30 AM for drop off... Car Riders will be dismissed at 3:00 PM: ... Bus Riders will be dismissed at 3:10 PM.,False,other_times_not_school_day,,True,start_end_list,Car Riders will be dismissed at 3:00 PM... Bus Riders will be dismissed at 3:10 PM: The buses will pick up and drop off on the side of the building. Walkers and bike riders will be dismissed at 3:10
+0512660:9e2a8c64e4,https://www.sdale.org/o/don-tyson-school-of-innovation/page/attendance-bell-schedule,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.9,0.9621930742288878,True,bell_table,"1A/B 8:40 - 10:10
+ITIME 10:15 - 10:55
+2A/B 11:00 - 1:00
+3 A/B 1:05 - 2:25
+4A/B 2:30 - 3:50",True,bell_table,1A/B 8:40 - 10:10 ... 4A/B 2:30 - 3:50,True,bell_table,Daily Schedule 1A/B 8:40 - 10:10 ITIME 10:15 - 10:55 2A/B 11:00 - 1:00 3 A/B 1:05 - 2:25 4A/B 2:30 - 3:50,True,bell_table,Daily Schedule 1A/B 8:40 - 10:10 ITIME 10:15 - 10:55 2A/B 11:00 - 1:00 3 A/B 1:05 - 2:25 4A/B 2:30 - 3:50
+0512660:ec1a02731e,https://www.sdale.org/o/don-tyson-school-of-innovation/article/511806,BENCH,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.99,0.983756763328956,True,start_end_prose,"School start time - 8:45AM
+School end time - 3:45PM",True,start_end_prose,"School start time - 8:45AM
+School end time - 3:45PM",True,start_end_prose,School start time - 8:45AM School end time - 3:45PM,True,start_end_prose,"School start time - 8:45AM
+School end time - 3:45PM"
+0600022:001f60eac2,https://mjh.musdaztecs.com/apps/pages/index.jsp?uREC_ID=248000&type=d&pREC_ID=629221,PRIMARY,A,school_bell_table,"{""needs_vision"": ""yes""}",2,False,0.26,0.15455937032458908,True,bell_table,| BREAK 10:22 |Period 4 | 10:42 | Period 5 | LUNCH | n27 | 12:09 | 12:39,False,other_times_not_school_day,,True,bell_table,Bell Schedule Period 1 Period 2 | Period 3 | Period 1 | Period 2 |perioa 3 Period 4 Period § |LuNcH Period 6 Period} Period 2 Period $ | BREAK 10:22,True,bell_table,Period 4 | 10:42
+0600022:2806017ea0,https://mns.musdaztecs.com/apps/pages/index.jsp?uREC_ID=249984&type=d&pREC_ID=1503580,PRIMARY,A,school_bell_table,{},3,False,0.24,0.3647360340475122,False,none,,False,other_times_not_school_day,,,,,True,bell_table,"Dismissal Kinder-2nd grade 2:20 p.m. Regular Day
+1:30 p.m. Minimum Day
+Dismissal 3rd grade 2:30 p.m. Regular Day
+1:30 p.m. Minimum Day
+
+Dismissal 4th-6th grade 2:40 p.m. Regular Day"
+0602095:9ff95a560b,https://aspirepublicschools.org/wp-content/uploads/2017/06/SCA-bell-schedule-25-26.pdf,PRIMARY,A,school_bell_table,{},3,False,0.91,0.5403710442042756,False,non_regular_day_only,,False,other_times_not_school_day,,True,bell_table,Regular Days Minimum & ELOP Days 8:00 AM 12:30 PM TK/K 9:15-9:35 AM 1 9:40-10:00 AM 23 10:05-10:25 AM 4/5 10:30-10:50 AM,False,non_regular_day_only,
+0626910:20b723b3d2,https://ivcms.mynhusd.org/wp-content/uploads/sites/15/2024/07/IVC-Parent-Newsletter-July-2024.pdf,BENCH,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.46,0.6919348714484815,,,,True,start_end_prose,The gates will open at 8:00 am and the first bell will ring at 8:10am... Thursday and Friday are both regular full day schedules with student being dismissed at 2:44pm.,True,start_end_prose,The gates will open at 8:00 am and the first bell will ring at 8:10am. Wednesday 8/7 is a Minimum Day schedule and students will be dismissed for the day at 11:25am. Thursday and Friday are both regul,False,none,
+0634320:1b6c72ed79,https://lmec.sandiegounified.org/what_s_new,BENCH,B,target_absent,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",4,False,0.62,0.861336635412339,False,other_times_not_school_day,,True,start_end_prose,Regular Hours: 8:00 AM - 2:30 PM.,True,start_end_prose,Regular Hours: 8:00 AM - 2:30 PM. * Wednesday Minimum Days: 8:00 AM ~ 12:00 PM,True,start_end_prose,Regular Hours: 8:00 AM - 2:30 PM.
+0634320:5dfea2ef17,https://dana.sandiegounified.org/online/3__learn_how_your_school_day_is_structured,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.98,0.9910295392991533,True,bell_table,Our school day will begin at 7:40 AM (our normal start time) and end at 2:21 PM.,True,bell_table,Our school day will begin at 7:40 AM (our normal start time) and end at 2:21 PM.,True,bell_table,Students at Dana Middle will participate in a 360 minute school day five days a week. See below for a schedule with bell times: Monday - Friday Course 1 7:40-8:54,True,bell_table,Our school day will begin at 7:40 AM (our normal start time) and end at 2:21 PM.
+0634320:e6341a6c89,https://itd.sandiegounified.org/UserFiles/Servers/Server_27969467/File/IT%20Resources/PowerSchool/PowerSchool%20Handbooks%20and%20Job%20Aids/System%20Administration/Bell_Schedule_and_Calendar_Setup_Job_Aid.pdf,BENCH,A,target_absent,{},5,False,0.8,0.6616070354543242,True,bell_table,"Bell Schedule Details: 26-27 Regular Schedule
+
+08:45 AM 09:42 AM
+09:47 AM 10:44AM
+10:49 AM 11:49 AM
+12:29 PM 01:26 PM
+01:31 PM 02:28 PM
+02:33 PM 03:30 PM
+03:36 PM 04:32 PM",True,bell_table,"Secondary View
+
+Bell Schedule Details: 26-27 Regular Schedule
+
+08:45 AM 09:42 AM
+09:47 AM 10:44 AM
+10:49 AM 11:49 AM
+12:29 PM 01:26 PM
+01:31 PM 02:28 PM
+02:33 PM 03:30 PM
+03:36 PM 04:32 PM",True,bell_table,Bell Schedule Details: 26-27 Regular Schedule 08:45 AM 09:42 AM 09:47 AM 10:44AM 10:49 AM 11:49 AM 12:29 PM 01:26 PM 01:31 PM 02:28 PM 02:33 PM 03:30 PM 03:36 PM 04:32 PM,True,bell_table,"Secondary View
+
+Bell Schedule Details: 26-27 Regular Schedule
+
+08:45 AM 09:42 AM
+09:47 AM 10:44AM
+10:49 AM 11:49 AM
+12:29 PM 01:26 PM
+01:31 PM 02:28 PM
+02:33 PM 03:30 PM
+03:36 PM 04:32 PM"
+0900450:691c283227,https://skane.bridgeportedu.net/our-school/school-hours,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.91,0.9197608084040443,True,start_end_list,"REGULAR SCHOOL HOURS
+AM SESSION - 7:40 AM – 10:20 PM
+
+Please note: Students arriving after 8:00am must be signed in at the main office.  Dismissal begins at 10:10 PM.
+
+PM SESSION - 11:20 AM – 2:00 PM",True,start_end_prose,"REGULAR SCHOOL HOURS
+AM SESSION - 7:40 AM – 10:20 PM
+PM SESSION - 11:20 AM – 2:00 PM",True,start_end_list,REGULAR SCHOOL HOURS AM SESSION - 7:40 AM – 10:20 PM ... PM SESSION - 11:20 AM – 2:00 PM,True,start_end_list,REGULAR SCHOOL HOURS AM SESSION - 7:40 AM – 10:20 PM ... PM SESSION - 11:20 AM – 2:00 PM
+0900450:c791385e8b,https://bma.bridgeportedu.net/our-school/school-hours,BENCH,A,school_bell_table,{},3,False,0.23,0.2982972287454875,False,none,,False,other_times_not_school_day,,True,bell_table,2025-2026 SCHEDULE 7:53-8:36 AM PERIOD 2 | 9:25-9:43 AM PERIOD 4 1:00-2:20 PM,True,bell_table,7:53-8:36 AM PERIOD 2 | WONMBNITLOSIA 9:25-9:43 AM PERIOD 4 1:00-2:20 PM
+0900450:e54d2eed66,https://barnum.bridgeportedu.net/our-school/barnum-school-calendar,BENCH,B,target_absent,"{""academic_calendar"": ""yes""}",5,False,0.98,0.9844793357856287,True,start_end_prose,"Start time: 8:40am
+Dismissal: 3:10pm",True,start_end_prose,"Start time: 8:40am
+Dismissal: 3:10pm",True,start_end_list,"Start time: 8:40am
+Dismissal: 3:10pm
+Half Day Dismissal (no Lighthouse): 12:50pm",True,start_end_prose,"Start time: 8:40am
+Dismissal: 3:10pm"
+0902790:1fcca9286b,https://www.nhps.net/o/davis/page/preschool-program,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",3,False,0.23,0.9771772455069776,False,other_times_not_school_day,,True,start_end_prose,The Pre-K school day runs from 9:10 AM to 3:30 PM.,True,start_end_prose,"The Pre-K school day runs from 9:10 AM to 3:30 PM. Additionally, there is a paid AM and PM program available, which operates from 8:10 to 9:10 AM",True,start_end_prose,The Pre-K school day runs from 9:10 AM to 3:30 PM.
+0902790:25f0a06ca5,https://jdc.nhps.net/o/conte/live-feed?page_no=3,BENCH,A,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",4,False,0.72,0.840854549451033,True,start_end_prose,"Beginning in the 2026-2027 academic year, our PreK program will align its start and end times with the rest of our school: New PreK Hours: Start Time: 9:05 AM End Time: 3:20 PM",True,start_end_list,"New PreK Hours:
+Start Time: 9:05 AM
+End Time: 3:20 PM",False,none,,True,start_end_prose,New PreK Hours: Start Time: 9:05 AM End Time: 3:20 PM
+0902790:73811c687d,https://www.nhps.net/o/esum/page/attendance,BENCH,B,target_absent,{},3,False,0.84,0.5403709565855458,False,other_times_not_school_day,,True,start_end_prose,Students may enter the building at 7:00 a.m. through the security checkpoint for breakfast and are officially dismissed at 2:00 p.m. Early dismissal is at 11:30 a.m.,False,other_times_not_school_day,,True,start_end_prose,Students may enter the building at 7:00 a.m. through the security checkpoint for breakfast and are officially dismissed at 2:00 p.m.
+0902790:a1f678f510,https://rosswoodward.nhps.net/o/rossw/live-feed,BENCH,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.97,0.8074314033929911,True,bell_table,"Schoo! Bell Times [School Bell Times
+IKKing Robinson
+
+IMagnet: An IB World
+
+‘Sehoot 9:00 AM 35 PM [Nathan Hate School _| 7:30 AM 2:15 PM",True,bell_table,Bell Times ... 9:00 AM- 3:45 PM 8:20 AM 3:05 PM ... 7:30 AM 2:15 PM ... 7:20 AM-2:05 PM ... 7:30 AM-2:13 PM,True,bell_table,New Haven Public Schools is pleased to provide the 2026-2027 bell schedule to assist you in preparing for a successful academic year.,True,district_hub,Schoo! Bell Times [School Bell Times IKing Robinson IMagnet: An IB World ‘Sehoot 9:00 AM 35 PM [Nathan Hate School _| 7:30 AM 2:15 PM
+0902790:b7b9f7168f,https://clinton.nhps.net/o/conte/live-feed?page_no=3,BENCH,A,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",4,False,0.67,0.8499180515240111,True,start_end_prose,"Beginning in the 2026-2027 academic year, our PreK program will align its start and end times with the rest of our school: New PreK Hours: Start Time: 9:05 AM End Time: 3:20 PM",False,other_times_not_school_day,,True,start_end_prose,"Beginning in the 2026-2027 academic year, our PreK program will align its start and end times with the rest of our school: New PreK Hours: Start Time: 9:05 AM End Time: 3:20 PM",True,start_end_prose,New PreK Hours: Start Time: 9:05 AM End Time: 3:20 PM
+1200180:2f70c7178a,https://taravella.browardschools.com/,BENCH,B,school_bell_table,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",5,False,0.04,0.011538119901443593,False,other_times_not_school_day,,False,other_times_not_school_day,,False,none,,False,none,
+1200180:3a181f8045,http://bcpsagenda.browardschools.com/agenda/00994/Item%20L-11%20(17629)/SUPP_DOCS/Exhibits/Doc4.pdf,BENCH,A,school_start_end_prose,"{""buried_handbook"": ""yes"", ""out_of_window"": ""yes"", ""office_building_hours"": ""yes"", ""_pages"": ""299-300"", ""_pages_list"": [299, 300]}",4,True,0.1,0.06133574864850685,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,"Tutoring sessions are held three times a week, from 3:30-4:30."
+1200180:5a1f1ab677,https://stonemandouglas.browardschools.com/our-school/school-rules,BENCH,A,school_start_end_prose,{},2,False,0.6,0.7112901856319719,False,none,,False,other_times_not_school_day,,True,start_end_prose,The dismissal time is 2:40 PM. All students are expected to remain in school for the entire school day. Students arriving after 7:40 AM will be considered TARDY to class.,True,start_end_prose,Students arriving after 7:40 AM will be considered TARDY to class. ... The dismissal time is 2:40 PM.
+1200180:85a22b4654,https://millennium.browardschools.com/our-school/school-rules,BENCH,A,school_start_end_prose,{},4,False,0.44,0.7964167642672306,False,none,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,Students arriving after 9:30 AM will be considered TARDY. ... The dismissal time is 4:30 PM.
+1200180:a1dd17161b,https://millennium.browardschools.com/academics/academic-info/mca-e-learning-bell-schedule,BENCH,B,target_absent,"{""out_of_window"": ""yes"", ""other_schedule"": ""yes""}",5,False,0.94,0.982210966027382,True,bell_table,"Virtual E-Learning Regular Bell Schedule
+
+Period 1 - 8:30AM - 9:30AM
+Period 2 - 9:35AM - 10:30AM
+Period 3 - 10:35AM - 11:30AM",True,bell_table,Period 1 - 8:30AM - 9:30AM ... Period 6- 2:00PM - 2:55PM,True,bell_table,Virtual E-Learning Regular Bell Schedule Period 1 - 8:30AM - 9:30AM Period 2 - 9:35AM - 10:30AM Period 3 - 10:35AM - 11:30AM Lunch - 11:30AM - 12:00PM,True,bell_table,Virtual E-Learning Regular Bell Schedule Period 1 - 8:30AM - 9:30AM Period 2 - 9:35AM - 10:30AM Period 3 - 10:35AM - 11:30AM Lunch - 11:30AM - 12:00PM Period 4 - 12:00PM - 12:55PM Period 5 - 1:00PM
+1716950:095e819264,http://www.brookwood167.org/wp-content/uploads/2021/02/BJHS-Feb-2021.pdf,PRIMARY,B,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",5,False,0.82,0.9437774299562128,True,bell_table,30 MIN | 8:30 A.M. | 9:00 A.M. | MORNING MEETING | Social Emotional Learning,True,bell_table,8:30 a.m. - 9:10 a.m. ... 2:00 P.M. - 2:50 P.M. ... 3:10 P.M. | INDEPENDENT READING,True,bell_table,| LIVE HOURS | TIME | CLASS PERIOD | | 30 MIN | 8:30 A.M. | 9:00 A.M. | MORNING MEETING | Social Emotional Learning | | 20 MIN | 9:00 A.M. | 9:50 A.M. | 1ST PERIOD |,True,bell_table,8:30 A.M. 9:00 A.M. MORNING MEETING
+1716950:847e90839d,https://www.brookwood167.org/district-parent-student-information-handbook/,PRIMARY,A,target_other_shape,"{""buried_handbook"": ""yes"", ""_pages"": ""28"", ""_pages_list"": [28]}",5,True,0.05,0.01738954893386745,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,False,none,
+1730540:0fc3605d2a,https://www.northwestern.k12.il.us/vnews/display.v/ART/5fc939e7df213,PRIMARY,A,target_absent,"{""other_schedule"": ""yes""}",2,False,0.59,0.19256859660700892,False,non_regular_day_only,,True,bell_table,"ist Hour 8:10 - 8:42 a.m. =
+2nd Hour 8:45 - 9:38 a.m. =
+4th Hour 9:41 - 10:34 a.m.
+5th Hour 10:37 - 11:30 a.m.",False,non_regular_day_only,"Friday, December 4 is an 11:30 dismissal. ----- You will still need to check in with your teachers but the mantmer times will be different.",False,non_regular_day_only,"Friday, December 4 is an 11:30 dismissal. ... I have attached the bell schedule and if you scroll to second page you will find the 11:30 dismissal class times."
+1730540:ac1cfa8dfb,https://www.northwestern.k12.il.us/vimages/shared/vnews/stories/4f567e2ddd4f1/2025-2028%20Northwestern%20Teacher%20Contract%20.pdf,PRIMARY,A,target_absent,"{""board"": ""yes""}",4,False,0.82,0.7089105361540775,False,other_times_not_school_day,,True,start_end_prose,The teacher’s school day in each attendance center shall begin at 7:45 a.m. in the morning and shall end at 3:15 p.m.,True,start_end_prose,The teacher’s school day in each attendance center shall begin at 7:45 a.m. in the morning and shall end at 3:15 p.m.,True,start_end_prose,The teacher’s school day in each attendance center shall begin at 7:45 a.m. in the morning and shall end at 3:15 p.m.
+1737350:0bc533f850,https://silvercreek.tcusd2.org/o/silver-creek/article/1396551,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",3,False,0.96,0.8038110840607992,False,non_regular_day_only,,True,start_end_prose,6th - 12th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,True,start_end_list,6th - 12th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,False,non_regular_day_only,"TMS/THS Remote Learning/Weather Event Bell Schedule (Times are slightly different from the regular schedule, so please pay close attention.)"
+1737350:1933f4dcfe,https://triadms.tcusd2.org/o/triad-ms/article/1982859,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.61,0.45962904341445415,False,non_regular_day_only,,True,start_end_prose,"E-Learning Schedule for TMS:
+
+6th - 8th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.",False,non_regular_day_only,E-Learning Schedule for TMS: 6th - 8th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,False,non_regular_day_only,
+1737350:4a420ba54f,https://triadms.tcusd2.org/o/triad-ms/article/2043720,PRIMARY,B,target_absent,"{""board"": ""yes"", ""community_calendar"": ""yes"", ""other_schedule"": ""yes""}",2,False,0.58,0.5575425353410942,False,non_regular_day_only,,True,start_end_prose,"E-Learning Schedule for TMS:
+
+6th - 8th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.",False,non_regular_day_only,,False,non_regular_day_only,
+1737350:4c8d299160,https://stjacob.tcusd2.org/o/st-jacob/article/2533193,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.75,0.2189886907216789,False,non_regular_day_only,,True,start_end_prose,Kindergarten- 5th Grades (8:00 AM - 1:00 PM): ... 6th - 12th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,False,non_regular_day_only,,False,non_regular_day_only,
+1737350:790fbb8dde,https://silvercreek.tcusd2.org/o/silver-creek/article/854061,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.98,0.8145188873376464,False,non_regular_day_only,,True,start_end_prose,Kindergarten- 5th Grades (8:00 AM - 1:00 PM): ... 6th - 12th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,False,non_regular_day_only,,False,non_regular_day_only,"TMS/THS Remote Learning/Weather Event Bell Schedule (Times are slightly different from the regular schedule, so please pay close attention.)"
+1737350:7da8c2aa90,https://triadms.tcusd2.org/o/triad-ms/article/2074983,PRIMARY,B,target_absent,"{""sports"": ""yes"", ""community_calendar"": ""yes"", ""other_schedule"": ""yes""}",2,False,0.5,0.4367619855816202,False,non_regular_day_only,,True,start_end_prose,E-Learning Schedule for TMS: 6th - 8th Grades (8:00 AM - 1:00 PM): The normal instructional day will be 8:00 AM to 1:00 PM.,False,non_regular_day_only,,False,non_regular_day_only,
+1906540:d83b5db5ba,https://westwillow.crschools.us/fs/resource-manager/view/48a750a6-51e0-4387-99c9-b063eb6e758a,BENCH,A,school_start_end_prose,"{""buried_handbook"": ""yes"", ""other_schedule"": ""yes"", ""_where"": ""image/PDF"", ""_pages"": ""30"", ""_pages_list"": [30]}",3,True,0.17,0.19256859660700892,False,other_times_not_school_day,,False,other_times_not_school_day,,,,,True,start_end_prose,We will stagger our Specific Dismissal Times: Bus/Van Riders & Champions– 3:45 / 2:15 (early out) Car Riders (families in the car rider line)– 3:50 / 2:20 (early out) Walkers– 3:50 / 2:20 (early out)
+2200283:2daaa30554,https://www.gbaps.org/fs/pages/11344,PRIMARY,B,target_absent,{},2,False,0.63,0.9484877985402825,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,bell_table,"Aldo Leopold Community School 622 Eliza Street Green Bay, WI 54301 Tel: (920) 448-2140 No attendance area (choice only) AM: 8:00 - 11:05"
+2307320:3bb1796402,https://mcmahon.lewistonpublicschools.org/en-US/mcmahon-school-news-feed-777a9638,BENCH,B,target_absent,"{""news_feed"": ""yes"", ""office_building_hours"": ""yes""}",2,False,0.27,0.4538924720299415,True,start_end_prose,Students reporting to school after 8:50 am are considered tardy. ... Instruction takes place until 3:10 pm daily.,False,other_times_not_school_day,,False,none,,True,start_end_prose,Students reporting to school after 8:50 am are considered tardy. ... Car riders and walkers are dismissed to the front lobby at 3:10 pm.
+2506750:069eba864e,https://www.lenoxps.org/page/preschool-program,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",3,False,0.12,0.8831858240020358,False,other_times_not_school_day,,True,start_end_prose,Two preschool classes are currently in operation at Morris Elementary from 8:40 a.m. to 3:10 p.m. daily.,True,start_end_prose,Two preschool classes are currently in operation at Morris Elementary from 8:40 a.m. to 3:10 p.m. daily.,True,start_end_prose,Two preschool classes are currently in operation at Morris Elementary from 8:40 a.m. to 3:10 p.m. daily.
+2513230:b37cf42041,https://www.worcesterschools.org/o/wps/page/preschool,BENCH,B,target_absent,"{""other_schedule"": ""yes""}",3,False,0.14,0.8393014989835829,False,other_times_not_school_day,,True,start_end_prose,"City View Discovery School, 80 Prospect Street (9:05AM – 3:10PM)",True,start_end_list,"Full Day Preschool Programs: City View Discovery School, 80 Prospect Street (9:05AM – 3:10PM) Clark Street Community School, 280 Clark Street (8:25 AM – 2:30 PM)",True,bell_table,Integrated Half Day Preschool Programs Offering AM & PM Sessions: AM hours 7:45AM – 10:15AM / PM hours 11:20 AM – 1:50 PM
+2901000:030138285a,https://ahl.cpsk12.org/about/summer-school,PRIMARY,A,target_absent,{},2,False,0.15,0.5403709565855458,False,non_regular_day_only,,False,other_times_not_school_day,,True,start_end_prose,The morning class session is from 8:55 a.m.-12:10 p.m. The afternoon session includes a lunch shift and is from 12:15 p.m.-4:05 p.m.,True,start_end_prose,The morning class session is from 8:55 a.m.-12:10 p.m. The afternoon session includes a lunch shift and is from 12:15 p.m.-4:05 p.m.
+2905790:251cde802c,https://brashear.k12.mo.us/en-US,PRIMARY,A,target_absent,"{""sports"": ""yes"", ""news_feed"": ""yes""}",2,False,0.4,0.18201369665949257,False,other_times_not_school_day,,True,start_end_list,"First Day of School
+5:30 AM - 1:30 PM",True,start_end_list,AUG 31 School in Session 5:30 AM - 1:30 PM,False,none,
+3200480:231229ef61,https://swope.washoeschools.net/fs/resource-manager/view/8af1fcb0-eecd-401b-957b-a508f24e8cc8,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.76,0.9646368181201901,True,bell_table,"1st Period     7:30 – 8:12
+
+    2nd Period      8:15 – 8:57
+
+     3rd Period     9:00– 9:42
+
+     4th Period    9:45 – 10:27",True,bell_table,"1st Period     7:30 – 8:12
+...
+7th Period    12:33 – 1:15",True,bell_table,1st Period     7:30 – 8:12,True,bell_table,1st Period 7:30 – 8:12 2nd Period 8:15 – 8:57 3rd Period 9:00– 9:42 4th Period 9:45 – 10:27 7/8-5th Period 10:30 – 11:12 6th Lunch 10:30 – 11:00 7th / 8th Lunch 11:12 – 11:42 6th-5th Period 11:03-11:4
+3200480:41d2095b61,https://damonteranch.washoeschools.net/fs/resource-manager/view/fdf62da6-33c2-4f7a-8b20-b7d3d6a30173,BENCH,A,school_bell_table,"{""other_schedule"": ""yes""}",2,False,0.68,0.6968410465142122,False,non_regular_day_only,,True,bell_table,"7:00-7:55         0 Period
+
+ 8:00-9:20         1st Period            4th Period",True,bell_table,"Assembly Bell Schedule Time ""A"" Day ""B"" Day 7:00-7:55 0 Period 0 Period 8:00-9:20 1st Period 4th Period",False,non_regular_day_only,
+3200480:6337bdf7be,https://beasley.washoeschools.net/,BENCH,B,target_absent,"{""community_calendar"": ""yes"", ""news_feed"": ""yes"", ""other_schedule"": ""yes""}",2,False,0.15,0.37010945892505004,False,other_times_not_school_day,,True,start_end_prose,FIRST DAY OF SCHOOL 9:10 AM - 3:15 PM,False,other_times_not_school_day,FIRST DAY OF SCHOOL 9:10 AM - 3:15 PM,True,start_end_prose,FIRST DAY OF SCHOOL 9:10 AM - 3:15 PM
+3200480:8f6fd67c49,https://hug.washoeschools.net/our-school/bell-schedule,BENCH,A,school_bell_table,{},3,False,0.28,0.12043979410175124,True,bell_table,"201 AM
+
+21:52AM
+
+11:27AM | 12:58PM
+
+passing seem 03pm
+
+[athysth 1.03PM | 2:34PM",False,other_times_not_school_day,,True,bell_table,Procter R. Hug High School 2025-2026 Bell Schedules,False,none,
+3501110:2043999c5f,https://www.gmcs.org/o/dnes/live-feed,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.94,0.9669280563847448,True,start_end_prose,Monday — Wednesday School Hours: 7:45 AM — 2:50 PM,True,start_end_prose,Monday — Wednesday School Hours: 7:45 AM — 2:50 PM ... Thursday — Friday School Hours: 8:45 AM — 2:50 PM.,True,start_end_prose,Monday — Wednesday School Hours: 7:45 AM — 2:50 PM. Tardy bell rings at 7:50 AM Thursday — Friday School Hours: 8:45 AM — 2:50 PM.,True,bell_table,"Monday — Wednesday School Hours: 7:45 AM — 2:50 PM
+Tardy bell rings at 7:50 AM
+Del Norte Breakfast Served (TH-F):
+:45 — 9:15 AM (In Classroom)
+Thursday — Friday School Hours: 8:45 AM — 2:50 PM."
+3501110:22f48b3225,https://toe.gmcs.org/o/nms/live-feed?page_no=4,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",4,False,0.8,0.5057796041207762,True,bell_table,[7:57am 9:20AM [9:35AM] 11:25AM | 11:58am | _1:01PM__—|~—204PM__—i| 3:05 PM |,True,bell_table,"NAVAJO MIDDLE SCHOOL ""Home of the Warriors"" 8:00AM | 9:20AM | 9:35 AM 11:28 AM 12:01 PM 1:04 PM 2:07 PM ... 7:30 AM 8:00AM | 9:20AM | 9:35AM 10:48 AM ...",False,non_regular_day_only,NMSSA Testing is NEXT WEEK!! Here is our schedule for Monday 4.21 and Tuesday 4.22,True,bell_table,"NAVAJO MIDDLE SCHOOL ""Home of the Warriors"" 8:00AM | 9:20AM | 9:35 AM 11:28 AM 12:01 PM 1:04 PM 2:07 PM [7:57am 9:20AM [9:35AM] 11:25AM | 11:58am | _1:01PM__—|~—204PM__—i| 3:05 PM |"
+3501110:6dbf62c46e,https://www.gmcs.org/o/gpm/live-feed,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",4,False,0.32,0.6769569923610974,True,bell_table,1st 2nd | 8:00 AM 8:52 AM 0.52 1st 8:00 AM 8:52 AM 0.52,True,bell_table,"1st Lunch 2ndLunch
+1st 2nd | 8:00 AM 8:52 AM ... 2nd 8:55 AM 9:47 AM ... LUNCH 9:50 AM 10:42 AM ... 6th 12:24 PM 1:16 PM ... 2:14PM 3:05 PM",True,bell_table,1st 2nd | 8:00 AM 8:52 AM 0.52 1st 8:00 AM 8:52 AM 0.52 3rd 1st | 8:55 AM 9:47 AM 0.52 2nd 8:55 AM 9:47 AM 0.52,True,bell_table,1st 8:00 AM 8:52 AM 0.52 2nd 8:55 AM 9:47 AM 0.52 3rd 9:50 AM 10:42 AM 0.52 7th(CCR) | 10:45 AM 11:33 AM 0.48 2n Lunch | 11:36AM 12:21 PM 0.45 4th 12:24 PM 1:16 PM 0.52 5th 1:19 PM 2:11 PM 0.52 6th 2:
+3501500:0bec6d12e4,https://www.lcps.net/page/staff-and-student-start-times,PRIMARY,A,target_absent,"{""other_schedule"": ""yes""}",4,False,0.76,0.9543578545371754,False,other_times_not_school_day,,True,start_end_list,"Elementary School 7:45 am - 3:15 pm
+Middle School 8:45 am - 4:15 pm
+High School 8:05 am - 3:35 pm",True,start_end_list,LEVEL SCHEDULE Elementary School 7:45 am - 3:15 pm Middle School 8:45 am - 4:15 pm High School 8:05 am - 3:35 pm,True,district_hub,Elementary School 7:45 am - 3:15 pm Middle School 8:45 am - 4:15 pm High School 8:05 am - 3:35 pm
+3501500:1cf9b136b7,https://vms.lcps.net/o/vves/live-feed?page_no=11,PRIMARY,B,district_hub_by_school,"{""needs_vision"": ""yes"", ""news_feed"": ""yes"", ""_where"": ""image/PDF"", ""_pages"": ""18"", ""_pages_list"": [18]}",3,False,0.24,0.14715664413380095,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,"There will be no change for elementary bell schedules, but middle school will start 20 minutes later (the first bell is now at 9:15 a.m.) and high school will start 10 minutes later (8:35 a.m.).",True,start_end_prose,middle school will start 20 minutes later (the first bell is now at 9:15 a.m.) and high school will start 10 minutes later (8:35 a.m.).
+3501500:24ea4eb8b2,https://mhs.lcps.net/o/vms/live-feed?page_no=11,PRIMARY,B,district_hub_by_school,"{""needs_vision"": ""yes"", ""_where"": ""image/PDF"", ""_pages"": ""21"", ""_pages_list"": [21]}",4,False,0.28,0.14144779178363057,False,none,,False,other_times_not_school_day,,False,none,,True,start_end_prose,middle school will start 20 minutes later (the first bell is now at 9:15 a.m.) and high school will start 10 minutes later (8:35 a.m.).
+3501500:a5c9e7b3ca,https://www.lcps.net/o/sms/live-feed?page_no=11,PRIMARY,B,district_hub_by_school,"{""needs_vision"": ""yes"", ""_where"": ""image/PDF"", ""_pages"": ""12"", ""_pages_list"": [12]}",4,False,0.32,0.14715668840759027,False,none,,False,other_times_not_school_day,,False,none,,True,start_end_prose,but middle school will start 20 minutes later (the first bell is now at 9:15 a.m.) and high school will start 10 minutes later (8:35 a.m.).
+3501500:bf3315525e,https://eastpicacho.lcps.net/live-feed?page_no=11,PRIMARY,B,district_hub_by_school,"{""needs_vision"": ""yes"", ""_where"": ""image/PDF"", ""_pages"": ""19"", ""_pages_list"": [19]}",4,False,0.3,0.15008194847598877,False,none,,False,other_times_not_school_day,,False,none,,True,start_end_prose,"There will be no change for elementary bell schedules, but middle school will start 20 minutes later (the first bell is now at 9:15 a.m.) and high school will start 10 minutes later (8:35 a.m.)."
+3501500:d522ace094,https://www.lcps.net/o/tes/live-feed?page_no=8,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",2,False,0.39,0.5970120377574472,False,other_times_not_school_day,,True,start_end_prose,8:00 AM meet in the cafeteria ... Dismissal 2:40 PM,False,non_regular_day_only,,True,start_end_prose,outside of regular drop-off (7:30-8:00 AM) or pick-up (2:40-2:50 PM) times.
+3502370:22a8c70651,https://gonzales.sfps.info/o/ses/live-feed?page_no=2,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.77,0.6135807421946962,True,start_end_prose,La salida es alas 3:15 de lunes a jueves.,True,start_end_prose,The morning bell will ring at 8:00 am and students can be dropped off as early as 7:40… The exit is at 3:15 Monday‑Thursday. Early dismissal every Friday at 1:05 PM.,True,start_end_prose,La salida es alas 3:15 de lunes a jueves.,True,start_end_prose,The morning bell will ring at 8:00 am and studens can be dropped off as early as 7:40. We will serve breakfast to all students at 8:00 each day. La salida es a las 3:15 de lunes a jueves.
+3502370:59da67dc3b,https://sweeney.sfps.info/o/wge/news?page_no=1,PRIMARY,A,target_absent,"{""news_feed"": ""yes""}",5,False,0.97,0.734437685603518,True,start_end_prose,Wood Gormley's start and end times have changed along with district schools. We will now start school at 8:15 am and end at 3:00 pm.,True,start_end_prose,Wood Gormley's start and end times have changed ... We will now start school at 8:15 am and end at 3:00 pm.,True,start_end_prose,Wood Gormley's start and end times have changed along with district schools. We will now start school at 8:15 am and end at 3:00 pm.,True,start_end_prose,We will now start school at 8:15 am and end at 3:00 pm.
+3502370:dda84615fe,https://sweeney.sfps.info/live-feed?page_no=7,PRIMARY,B,target_absent,"{""news_feed"": ""yes""}",5,False,0.97,0.9278885512056965,True,bell_table,"Bell schedule:
+8:00-3:15 M-Th
+8:00-1:05 Fri.",True,start_end_prose,"Bell schedule:
+8:00-3:15 M-Th
+8:00-1:05 Fri.",True,start_end_prose,Dismissal is at 3:15 pm.Please wait for your child in the designated area in our parent waiting areas. Bell schedule: 8:00-3:15 M-Th 8:00-1:05 Fri.,True,bell_table,Bell schedule: 8:00-3:15 M-Th 8:00-1:05 Fri.
+3502370:e59e69c184,https://nye.sfps.info/o/necc/page/program-hours,PRIMARY,B,target_absent,{},2,False,0.24,0.9352509608089142,False,other_times_not_school_day,,False,other_times_not_school_day,,True,bell_table,Full Day Program Monday-Thursday 7:45 AM - 3:00 PM Friday 7:45 AM - 12:50 PM,True,bell_table,Full Day Program Monday-Thursday 7:45 AM - 3:00 PM Friday 7:45 AM - 12:50 PM
+3609330:bdab485a63,https://www.dryden.k12.ny.us/o/dhs/page/about-us,PRIMARY,A,target_absent,{},3,False,0.45,0.8280859546236765,True,start_end_prose,"Before School until the beginning of homeroom
+          (7:48am)
+             In between periods when students change classes
+             In the cafeteria during lunch (40 minutes)
+             After",True,start_end_prose,Before School until the beginning of homeroom (7:48am) ... After school at 2:19pm,,,,True,start_end_list,Before School until the beginning of homeroom (7:48am) ... After school at 2:19pm
+3800038:08b330937e,https://www.dickinson.k12.nd.us/school-board/files/documents/supporting%20documents/2016-2017/2017-2018-SWCHS-Handbook-REVISED3.pdf,PRIMARY,A,school_bell_table,"{""buried_handbook"": ""yes"", ""_where"": ""image/PDF""}",3,True,0.44,0.7321769185235347,False,none,,False,other_times_not_school_day,,True,bell_table,Class Time Schedule Period 1 8:30-11:26 AM Noon Hour (closed to students) 11:26 – 12:3,True,bell_table,"Class Time Schedule
+
+                                             Class Time Schedule
+                  Period 1                                                     8:30-11:26 AM
+                  Noo"
+3800038:63141082a1,https://www.dickinson.k12.nd.us/schools/dms,PRIMARY,B,school_bell_table,{},4,False,0.04,0.47689701642712806,True,start_end_prose,Hours: 8:24 AM – 3:30 PM,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+3800038:a97e7de385,https://www.dickinson.k12.nd.us/schools/dms/calendar,PRIMARY,B,school_start_end_list,"{""academic_calendar"": ""yes"", ""_where"": ""footer""}",4,False,0.08,0.2566422127425633,True,start_end_prose,Hours: 8:24 AM – 3:30 PM,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,
+3800038:c1a0d26caa,https://www.dickinson.k12.nd.us/schools/dms/news/page/5,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",4,False,0.05,0.511557663960871,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,Hours: 8:24 AM – 3:30 PM,True,start_end_prose,Hours: 8:24 AM – 3:30 PM
+3800038:df6bcfc4b7,https://www.dickinson.k12.nd.us/schools/dms/news/1734852/mrs-mavitys-6th-grade-literacy-students-present-final-project,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes"", ""_where"": ""footer""}",4,False,0.14,0.2793078894491673,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,Hours: 8:24 AM – 3:30 PM,True,start_end_prose,Hours: 8:24 AM – 3:30 PM
+3800038:e06b0e317b,https://www.dickinson.k12.nd.us/schools/dms/about-us/about-our-school,PRIMARY,A,school_start_end_list,"{""_where"": ""footer""}",4,False,0.05,0.6564117217059227,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,Hours: 8:24 AM – 3:30 PM
+3800038:e7544b01cf,https://www.dickinson.k12.nd.us/schools/dms/news,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes"", ""_where"": ""footer""}",3,False,0.05,0.29348063447778117,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,Hours: 8:24 AM — 3:30 PM,True,start_end_prose,Hours: 8:24 AM — 3:30 PM
+3800038:e8832a517f,https://www.dickinson.k12.nd.us/schools/dms/about-us/calendars,PRIMARY,A,target_absent,"{""office_building_hours"": ""yes""}",2,False,0.05,0.3332364056815505,True,start_end_prose,Hours: 8:24 AM – 3:30 PM,False,other_times_not_school_day,,False,other_times_not_school_day,Hours: 8:24 AM – 3:30 PM,True,start_end_prose,Hours: 8:24 AM – 3:30 PM
+3904378:c16fe93a8e,https://lmm.clevelandmetroschools.org/old-homepage,BENCH,A,target_absent,"{""other_schedule"": ""yes""}",2,False,0.23,0.40856249355227486,False,non_regular_day_only,,False,other_times_not_school_day,,True,start_end_prose,Hours of Operation Remote Instruction: 7:35 am - 2:05 pm,True,start_end_prose,"Hours of Operation
+
+Remote Instruction: 7:35 am - 2:05 pm"
+3904705:79e153c53e,http://evgvikings.org/departments/preschool,PRIMARY,A,target_absent,{},2,False,0.08,0.9638396373080724,False,none,,False,other_times_not_school_day,,True,bell_table,Regular School Day A.M. Pre-School: 8:00 a.m. - 10:45 a.m. P.M. Pre-School: 12:00 p.m. - 2:40 p.m.,True,start_end_list,Regular School Day A.M. Pre-School: 8:00 a.m. - 10:45 a.m. P.M. Pre-School: 12:00 p.m. - 2:40 p.m.
+4222350:4b822e153e,https://docs.google.com/document/d/1YGx4d2hBycs_6rc1Dwt0XQH0W1Z5o_9CB3qIMG_6pBk/edit?usp=sharing,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.41,0.6406038892400391,False,non_regular_day_only,,True,bell_table,"| Block 1  | 7:35-8:26 |
+| Homeroom  | 8:30-8:40 |
+| Block 2  | 8:44-9:35 |
+| Block 3  | 9:39-10:30 |
+| Block 4  | 10:34-11:25 |",True,bell_table,| Act 80 Schedule | | | Block 1 | 7:35-8:26 | | Homeroom | 8:30-8:40 | | Block 2 | 8:44-9:35 | | Spartan | N/A | | Block 3 | 9:39-10:30 | | Block 4 | 10:34-11:25 |,False,non_regular_day_only,
+4222860:1da0a99205,https://high.sburg.org/apps/bell_schedules/index.jsp?id=7104,PRIMARY,A,target_absent,{},5,False,0.87,0.9059966961082704,True,bell_table,"7:15 AM
+7:26 AM
+11 min
+MCTI
+7:35 AM
+11:10 AM
+215 min
+Period 6
+11:20 AM
+12:02 PM
+42 min
+Period 7
+12:06 PM
+12:48 PM
+42 min
+Period 8
+12:52 PM
+1:34 PM
+42 min
+Period 9
+1:38 PM
+2:20 PM",True,bell_table,7:15 AM ... 2:20 PM,True,bell_table,Normal AM MCTI Schedule Start Time End Time Length Hm Rm 7:15 AM 7:26 AM 11 min MCTI 7:35 AM 11:10 AM 215 min Period 6 11:20 AM 12:02 PM 42 min,True,bell_table,"Normal AM MCTI Schedule
+Start Time
+End Time
+Length
+Hm Rm
+7:15 AM
+7:26 AM
+11 min
+MCTI
+7:35 AM
+11:10 AM
+215 min
+Period 6
+11:20 AM
+12:02 PM
+42 min
+Period 7
+12:06 PM
+12:48 PM
+42 min
+Period 8
+12:52 PM
+1:34"
+4222860:9707adcffa,https://high.sburg.org/apps/bell_schedules/index.jsp?id=7102,PRIMARY,A,target_absent,"{""other_schedule"": ""yes""}",5,False,0.75,0.9379953105602777,True,bell_table,"Normal PM MCTI Schedule
+Start Time
+End Time
+Length
+Hm Rm
+7:15 AM
+7:26 AM
+11 min
+Period 1
+7:30 AM
+8:12 AM
+42 min",True,bell_table,Start Time ... End Time ... 7:15 AM ... 2:20 PM,True,bell_table,Normal PM MCTI Schedule Start Time End Time Length Hm Rm 7:15 AM 7:26 AM 11 min Period 1 7:30 AM 8:12 AM 42 min Period 2,True,bell_table,Normal PM MCTI Schedule Start Time End Time Length Hm Rm 7:15 AM 7:26 AM 11 min Period 1 7:30 AM 8:12 AM 42 min Period 2 8:16 AM 8:58 AM 42 min Period 3 9:02 AM 9:44 AM 42 min Period 4 9:48 AM 10:30 A
+4700148:00f553bcfc,https://www.scsk12.org/charter/files/2020/CharterApplications/LuceoCollegiateSchooloftheArtsCharterSchool/LuceoCollegiateSchooloftheArtsFullApplication.pdf,BENCH,A,explicit_instructional_time,"{""buried_handbook"": ""yes"", ""academic_calendar"": ""yes"", ""transportation"": ""yes"", ""other_schedule"": ""yes""}",4,True,0.56,0.2610776284480382,False,none,,False,other_times_not_school_day,,False,none,,False,none,
+4700148:1a014e1e50,https://belleforest-es.scsk12.org/parents-students/services,BENCH,A,target_other_shape,"{""transportation"": ""yes""}",3,False,0.39,0.3281194543862174,False,other_times_not_school_day,,True,start_end_list,7:00 a.m. arrival for 7:15 a.m. bell time ... 2:10 p.m. arrival for 2:15 p.m. bell time,,,,False,other_times_not_school_day,
+4700148:1f2d8a6183,https://www.scsk12.org/summer/files/26/2026%20Summer%20Site%20Times.pdf,BENCH,B,target_absent,"{""other_schedule"": ""yes""}",2,False,0.2,0.9030013126019737,False,non_regular_day_only,,True,start_end_list,"2015 Alcy ES                      8:00am - 3:00pm
+
+      10 Barret's Chapel K-8          8:00am - 3:00pm
+
+    2050 Bethel Grove ES              8:00am - 3:00pm
+
+    2057 Brownsville Road ES          9",True,start_end_list,2015 Alcy ES                      8:00am - 3:00pm,False,other_times_not_school_day,
+4700148:fc8fe6da33,https://www.scsk12.org/leaderboard25/?page=issue_details&issue_id=526,BENCH,A,target_absent,"{""news_feed"": ""yes"", ""other_schedule"": ""yes""}",5,False,0.65,0.9108050697522632,True,bell_table,1 A (M/W) 7:15 AM – 8:55 AM 2 B (T/R) 3 A (M/W) 9:00 AM – 10:30 AM 4 B (T/R) 5 A (M/W) 10:35 AM – 12:05 PM6 B (T/R) Planning/Lunch 12:10 – 1:15 PM 7th (M-F) 1:20 – 2:15 PM,True,bell_table,AP Virtual Academy Bell Schedule A Day Bell Time B Days 1 A (M/W) 7:15 AM – 8:55 AM 2 B (T/R) 3 A (M/W) 9:00 AM – 10:30 AM 4 B (T/R) 5 A (M/W) 10:35 AM – 12:05 PM6 B (T/R) Planning/Lunch 12:10 – 1:15 ,True,bell_table,AP Virtual Academy Bell Schedule A Day Bell Time B Days 1 A (M/W) 7:15 AM – 8:55 AM 2 B (T/R) 3 A (M/W) 9:00 AM – 10:30 AM,True,bell_table,Advanced Placement Virtual Academy AP Virtual Academy Bell Schedule A Day Bell Time B Days 1 A (M/W) 7:15 AM – 8:55 AM 2 B (T/R) 3 A (M/W) 9:00 AM – 10:30 AM 4 B (T/R) 5 A (M/W) 10:35 AM – 12:05 PM
+4824000:af06722adb,https://www.huntingtonisd.com/UserFiles/Servers/Server_38309130/File/Students%20Handbooks%20&%20Policies/2025-26%20Student%20Handbook%20updated%201%2012%2026.pdf,PRIMARY,A,school_start_end_prose,"{""buried_handbook"": ""yes"", ""_pages"": ""108"", ""_pages_list"": [108]}",5,True,0.05,0.01947901844912125,False,none,,False,other_times_not_school_day,,False,none,,False,none,
+5103060:0ea79ec9c1,https://www.ms.pecps.k12.va.us/,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",4,False,0.08,0.16864769143765732,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:10ff83e771,https://www.pecps.k12.va.us/page/calendars,PRIMARY,B,district_hub_by_band,{},4,False,0.06,0.23108208925246893,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM School Board Hours: 8:00 AM - 4:30 PM,True,start_end_prose,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:1924c47c0f,https://www.es.pecps.k12.va.us/o/pecms/live-feed,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",4,False,0.17,0.15008194847598877,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:3675f8d615,https://www.ms.pecps.k12.va.us/live-feed?page_no=32,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",3,False,0.33,0.4029879622425526,False,other_times_not_school_day,,True,start_end_prose,"7:45 AM School
+
+Pick Up / Bus Boarding:
+3:10 PM",False,other_times_not_school_day,,True,start_end_list,Bell Schedule: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:456fe5edf6,https://www.pecps.k12.va.us/events?id=53264140,PRIMARY,B,district_hub_by_band,"{""community_calendar"": ""yes""}",4,False,0.1,0.17859683640598178,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM School Board Hours: 8:00 AM - 4:30 PM,True,start_end_prose,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:4609970576,https://www.es.pecps.k12.va.us/,PRIMARY,B,school_start_end_list,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",4,False,0.09,0.2111832026733141,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,"Drop Off / Bus Release: 7:45 AM
+
+
+Pick Up / Bus Boarding: 3:10 PM"
+5103060:57da3dee73,https://www.hs.pecps.k12.va.us/live-feed?page_no=20,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",4,False,0.1,0.3031589534857877,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:6231c0a3a5,https://www.pecps.k12.va.us/,PRIMARY,B,district_hub_by_band,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",4,False,0.11,0.28870981436802806,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM School Board Hours: 8:00 AM - 4:30 PM,True,start_end_prose,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:8817f5dac0,https://www.hs.pecps.k12.va.us/o/pechs/live-feed,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",4,False,0.18,0.21118314390638804,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:92062700fa,https://www.pecps.k12.va.us/live-feed?page_no=4,PRIMARY,B,district_hub_by_band,"{""news_feed"": ""yes""}",4,False,0.23,0.19256859660700892,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_list,Drop Off / Bus Release: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5103060:af055581ed,https://www.es.pecps.k12.va.us/live-feed?page_no=1,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",2,False,0.54,0.3435881987308962,False,other_times_not_school_day,,True,start_end_prose,7:45 AM School ... Pick Up / Bus Boarding: 3:10 PM,False,other_times_not_school_day,,True,start_end_list,"Elementary School
+7:45 AM
+Pick Up / Bus Boarding:
+3:10 PM"
+5103060:b20c529dc0,https://www.hs.pecps.k12.va.us/,PRIMARY,B,school_start_end_list,"{""community_calendar"": ""yes"", ""news_feed"": ""yes""}",4,False,0.07,0.15305496834215504,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,True,start_end_prose,"Drop Off / Bus Release: 7:45 AM
+
+
+Pick Up / Bus Boarding: 3:10 PM"
+5103060:f8403f4e32,https://www.es.pecps.k12.va.us/o/peces/live-feed?page_no=37,PRIMARY,B,school_start_end_list,"{""news_feed"": ""yes""}",2,False,0.55,0.23108208925246893,False,other_times_not_school_day,,True,start_end_prose,"Prince Edward County High
+7:45 AM School
+
+Pick Up / Bus Boarding:
+3:10 PM",False,other_times_not_school_day,,True,start_end_list,Drop Off: 7:45 AM Pick Up / Bus Boarding: 3:10 PM
+5507770:56502ba0ba,https://www.lancastersd.k12.wi.us/schools/middle/parents/LMS_Student_Handbook_2023_2024.pdf,PRIMARY,A,school_bell_table,"{""buried_handbook"": ""yes"", ""_pages"": ""30"", ""_pages_list"": [30]}",5,True,0.21,0.18548111266235362,False,other_times_not_school_day,,False,other_times_not_school_day,,False,other_times_not_school_day,,False,none,
+5508790:a748c4fb11,https://www.marshallschools.org/elc/4k.cfm,PRIMARY,B,target_absent,"{""other_schedule"": ""yes""}",4,False,0.52,0.3332364056815507,False,other_times_not_school_day,,True,start_end_list,8:05-8:15 Soft Start ... 10:45-11:05 Pick Up/Buses,True,bell_table,8:05-8:15 Soft Start 11:30-12:25 Rest Time 8:20-8:45 Morning Meeting 12:35-1:25 Specials 9:30-9:50 Recess 1:25-1:40 Math Centers 9:55-10:20 Bridges Number Corner 2:10-2:50 Play Time 2:50 Closing Circl,True,bell_table,7:50-8:05 Breakfast/Recess/Read Aloud 8:05-8:15 Soft Start 8:20-8:45 Morning Meeting 9:30-9:50 Recess 9:55-10:20 Bridges Number Corner 10:20-10:35 Pack Up/Recess 10:45-11:05 Pick Up/Buses
