@@ -2723,3 +2723,59 @@ are inside).
 Authority: #1040, #1070, #1097–#1111; PRs #1095, #1096; plan note "Pre-K without a school key"
 (+ `2026-11-04-keyless-prek-measure.py`); NCES CCD data notes 2018-19 / 2023-24 / 2024-25;
 `docs/research/edfacts-fs059-excerpts.md`.
+
+### 2026-11-30/12-01 — The project becomes movable: nothing machine-specific in the DB, the database stays in Docker, and a stdlib doctor for the failures the tests cannot see
+
+**Why.** To free internal-disk space, Ian moved the repo to an external drive (`/Volumes/Field Museum/…`;
+the new path contains a space). All three breakages were silent. Every venv console script still named
+the deleted interpreter. `core.hooksPath` was absolute, so the hooks stopped running without any error.
+The Postgres container was still bound to the old folder. Separately, the console could open none of
+the 57 frozen handoffs, because `handoff.path` stores absolute paths (#1113).
+
+**Decisions.**
+- **Stored paths are DATA_ROOT-relative, and legacy rows are tolerated, not rewritten** (#1113, #1114).
+  `paths.to_stored()` is the one form a path takes in a DB column, and `paths.resolve_handoff_file()` is
+  the one resolver (the stored basename, then the stored path, then the newest file for the hash). It
+  replaced three copies that had drifted. Rejected: `UPDATE`-ing the 302 old rows. They are precious
+  state, and rewriting them would be a hand-fix of something the resolver should tolerate. It would also
+  need redoing after the next move.
+- **The Postgres data stays in the Docker named volume** (Ian, 2026-11-30). Rejected: bind-mounting the
+  data folder onto the external drive. Unplugging the drive while Postgres runs can corrupt the
+  database, and Docker Desktop's file sharing to external drives is slow. The consequence is that the
+  database does not travel with the folder. Moving machines means a dump and restore, so
+  `infrastructure.database.snapshot` (#1115) exports both DBs with a per-table row-count manifest and
+  checks it by restoring into throwaway DBs. Measured: MATCH on 90 tables, about 773k rows, in ~18 s,
+  and a fresh `schema.sql` container imports to MATCH.
+- **The compose project name is pinned** (#1114). Unpinned, the volume name follows the folder name.
+  A clone or move into a differently named folder would silently get a new, empty volume, and
+  `schema.sql` would initialise a blank database that looks healthy.
+- **A doctor, separate from the tests** (#1117). It is stdlib-only and run with the system `python3`,
+  because the failure it most needs to report is a broken venv, which stops the test suite from
+  starting at all. It is deliberately not in the git hooks: a broken hooks path is one of the things it
+  detects, and hooks that don't run can't report it. Project rules are asked of the real code
+  (`paths.DATA_ROOT`, `migrate.py status`, `docker compose config`) rather than re-spelled. It checks
+  that the DBs are non-empty, not just reachable, so it also catches the empty-volume trap.
+
+**Outside the repo (git cannot see these, so they are recorded here).** The repo was only half the move:
+Claude Code's memory is keyed by path (20 memories were orphaned until copied), and `~/.claude.json`
+plus Claude Desktop's config named the old path. Because Ian expects to move projects regularly, this
+became a user-level skill, `~/.claude/skills/relocate-project/`. It produces a read-only plan, then:
+- copies with `ditto` and checks the copy with a separate tree comparison (no copier is trusted;
+  openrsync and `cp` are both reported to drop metadata);
+- keeps the original until a separate `finalize` step;
+- rebuilds only broken venvs, on the same `major.minor` Python;
+- makes the hooks path relative and recreates bound containers;
+- merges Claude data into the new path and rewrites config references, backing each file up first.
+
+The shared `/catchup` skill now runs a project's declared doctor before anything else.
+
+**Lessons.**
+- **A move fails silently, in plumbing no test exercises.** Every failure here was outside what the
+  suites can see. The answer is a check that does not depend on the thing it checks.
+- **A recorded interpreter path is a version pin.** `pyvenv.cfg`'s `executable` named Homebrew's
+  exact-version path, which `brew upgrade` deletes, while the venv's own `bin/python` linked to the
+  stable path and kept working. Rebuild logic must resolve "the same `major.minor`", never trust the
+  recorded path, and never silently switch to a different minor version.
+
+Authority: #1113, #1114, #1115, #1117; PRs #1116, #1118 (#1113 landed directly on main as `ee92958`);
+GETTING_STARTED "Moving the project to another drive or machine"; `infrastructure/scripts/dev/README.md`.

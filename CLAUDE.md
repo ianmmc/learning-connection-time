@@ -171,8 +171,12 @@ fires automatically on gate@8 approval — the CLI is the recovery/backfill path
 watchdogs; each script's docstring carries its own check-map, so run the script rather than trusting
 any summary of it.
 
-**Current status (2026-11-04): #1022's school files are LOADED; T6 is next, every design input
-decided.** Main `2cdd722`. T1–T5 merged (grade-band home, Deflate64 reader, CCD catalog + manifest,
+**Current status (2026-12-01): #1022's school files are LOADED; T6 is next, every design input
+decided.** Main `7c734b7`. **The repo now lives on the external drive** (`/Volumes/Field Museum/
+development-2/learning-connection-time`; the path has a space). The move's plumbing is fixed and made
+durable: DATA_ROOT-relative stored paths plus one handoff resolver (#1113/#1114), a pinned compose
+name, DB snapshot export/verify/import (#1115), and the stdlib doctor (#1117). See PROJECT_HISTORY
+2026-11-30/12-01. No core-data change since 11-04. T1–T5 merged (grade-band home, Deflate64 reader, CCD catalog + manifest,
 migration 033, the school importer). Migration **034** applied live (`lea_band_staffing` grade CHECKs).
 `ccd_school_staffing` was **loaded live 2026-11-03** (2024-25 102,178 schools / 2023-24 102,274, 0
 per-school disagreements; lineage ids 11458/11459; backup `data/backups/lct-pre-ccd-load-20261103T212721Z.dump`).
@@ -203,7 +207,7 @@ the one red network test.
   never written (the CCD ingest's constructor omits it), never read. The in-scope school count is
   `nces_school_counts` in each Stage-1 batch receipt, from `school_sampling.school_index()`.
 
-**Next (RESUME HERE — 2026-11-04).** The next chunk is **A, #1022 T6**. The pipeline track (B) is
+**Next (RESUME HERE — 2026-12-01).** The next chunk is **A, #1022 T6**. The pipeline track (B) is
 unchanged from 08-26 (`docs/scratch-paper/2026-08-25-fresh-triage-and-validation-batch-plan.md`, untracked).
 
 **A. #1022 → school-file band teacher scopes (epic #724).** Design of record:
@@ -274,7 +278,9 @@ add `pytest -q -m govdb` (418) and `npm test` in `infrastructure/scraper` (106) 
 layers. Console: `python3 -m infrastructure.acquisition.process_governance.server` → :8005 (scratch
 servers on **:8015**). Expected counts live in `GETTING_STARTED.md` §3 — their ONE home; §3a carries the
 verified precious-tables `pg_dump` (it runs **inside** the container and must redirect with `>`, never
-`-f`); last precious backup `data/backups/precious-20261029T134609Z.sql`, last LCT backup
+`-f`). Newest full backup of BOTH DBs, restore-verified (MATCH, 90 tables):
+`data/backups/snapshot-20261201T050212Z/` (`python3 -m infrastructure.database.snapshot export --verify`
+makes a new one). Older: precious `data/backups/precious-20261029T134609Z.sql`, LCT
 `data/backups/lct-pre-ccd-load-20261103T212721Z.dump` (`pg_dump -Fc`; the last restore-verified one is
 `lct-pre034-20261103T211805Z.dump`; all gitignored). Governance DB import is
 `from infrastructure.acquisition.common import db as gdb` (NOT `gov_db`); every engine URL goes through
