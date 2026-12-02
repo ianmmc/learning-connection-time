@@ -359,6 +359,34 @@ Research findings (web, 2026-12-01):
 CPU benchmark: still running when this note was first committed. Its measured numbers will be
 appended here as a dated bullet; until then, treat every throughput figure for this machine as unmeasured.
 
+**Benchmark, appended 2026-12-01 (measured on the machine, CPU only, on mains power).** Tools:
+onnxruntime 1.23.2 on a standalone CPython 3.11, and the prebuilt llama.cpp `macos-x64` release. Inputs
+were synthetic public-domain text. "Days for 750k" is pure compute for 750,000 documents, one at a time.
+
+| Model and document length | Rate | Days for 750k |
+|---|---|---|
+| `bge-small-en-v1.5` embedding, 512 tokens (its limit) | 7.1 docs/s | 1.2 |
+| `nomic-embed-text-v1.5` int8 embedding, 1,000 tokens | 1.06 docs/s | 8.2 |
+| `nomic-embed-text-v1.5` int8 embedding, 4,000 tokens | 0.144 docs/s | 60 |
+| Gemma 3 1B (Q4), 1,000-token prompt | 152 tokens/s | 57 |
+| Gemma 3 1B (Q4), 4,000-token prompt | 141 tokens/s | 246 |
+| Gemma 3 4B (Q4), 1,000-token prompt | 46 tokens/s | 186 |
+| Gemma 3 4B (Q4), 4,000-token prompt | 44 tokens/s | about 790 |
+
+- The Radeon Pro 560 was not used: the prebuilt llama.cpp release for Intel Macs has no Metal backend. A
+  Metal build was not attempted.
+- Four threads matched or beat eight, and batching did not help.
+- A 4,000-token embedding batch of 8 pushed swap to about 18 GB and was killed.
+- Under seven minutes of sustained load, throughput fell about 11% and then held. macOS reported no
+  thermal warning.
+- The machine went to sleep mid-install (the 1-minute sleep setting), which took SSH down for about
+  15 minutes.
+- Left on the machine: `~/lct-bench` (4.2 GB of models, a Python environment and logs). Nothing was
+  installed system-wide and nothing is listening.
+
+These numbers confirm the assessment below: generative models are impractical on this machine for bulk
+work, and only a small truncating embedding model finishes in days.
+
 Assessment: with no custom models (section 3) and hosted screening of the whole corpus costing a few
 hundred dollars, this pipeline has no workload that needs the machine. It is not on the path of any
 proposal above. If it is put to use for other projects, the setup should be: wipe to Ubuntu Server
