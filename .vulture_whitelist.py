@@ -219,3 +219,8 @@ voter_b_generation_id  # unused variable (infrastructure/acquisition/stage5_filt
 send_file  # unused variable (infrastructure/acquisition/stage5_filter/models.py:126)
 payload_chars  # unused variable (infrastructure/acquisition/stage5_filter/models.py:127)
 calls_json  # unused variable (infrastructure/acquisition/stage5_filter/models.py:129)
+# #1268/#1271: screen_call ORM columns, written through insert(ScreenCall).values(**row) and read in raw SQL.
+call_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:146)
+voter  # unused variable (infrastructure/acquisition/stage5_filter/models.py:151)
+answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:155)
+booked_cost_usd  # unused variable (infrastructure/acquisition/stage5_filter/models.py:159)

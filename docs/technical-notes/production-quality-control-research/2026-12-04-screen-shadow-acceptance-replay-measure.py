@@ -43,7 +43,9 @@ Check-map
       d. newly admitted: screen keep on a record today's rule does not send
   R2  written districts (the baseline population): coverage of the records that supplied accepted facts
       (current verdict / out of the screen's scope / NO current verdict). A district is judged only when
-      every supplying in-scope record has a current verdict.
+      every supplying in-scope record has a current verdict AND at least one supplying record carries one
+      (#1272); a district none of whose supplying records the screen decided is reported, separately, as
+      NOT MEASURABLE — never as keeping its bands.
   R3  on the judged districts, per policy: bands complete before -> not complete after; districts with
       every served band complete before vs after; every district that loses a band, listed with the bands
       and the rejected/held records that carried them.
@@ -182,6 +184,25 @@ def r1(info):
     return cur
 
 
+def judge_districts(written, info):
+    """(judged [(row, supplying rec_keys)], partial [did], unmeasurable [did], status Counter). A district
+    is judged only when no in-scope supplying record lacks a current verdict AND at least one supplying
+    record carries one (#1272) — otherwise nothing measured it and it must not read as keeping its bands."""
+    judged, partial, unmeasurable, cov = [], [], [], Counter()
+    for r in written:
+        sup = sorted({f["rec_key"] for f in r["acc"] if f.get("rec_key")})
+        st = [info.get(rk, {}).get("screen") or ("not_canonical" if rk not in info else "out_of_scope(tier C/D)")
+              for rk in sup]
+        cov.update(x.split(":")[0] for x in st)
+        if any(x in ("stale", "unscreened") for x in st):
+            partial.append(r["did"])
+        elif not any(x in ("keep", "reject", "hold") for x in st):
+            unmeasurable.append(r["did"])
+        else:
+            judged.append((r, sup))
+    return judged, partial, unmeasurable, cov
+
+
 def r2_r3(D, info):
     written = [r for _, r in sorted(D.items()) if r["written"]]
     print("\n== R2: written districts — coverage of the records that supplied accepted facts ==")
@@ -191,16 +212,12 @@ def r2_r3(D, info):
     base_all = sum(UNR.all_complete(r["v"]["base"]["st"]) for r in written)
     print(f"  baseline: written districts={len(written)}; every served band complete={base_all} "
           f"({wilson(base_all, len(written))})")
-    judged, cov = [], Counter()
-    for r in written:
-        sup = sorted({f["rec_key"] for f in r["acc"] if f.get("rec_key")})
-        st = [info.get(rk, {}).get("screen") or ("not_canonical" if rk not in info else "out_of_scope(tier C/D)")
-              for rk in sup]
-        cov.update(s.split(":")[0] for s in st)
-        if not any(s in ("stale", "unscreened") for s in st):
-            judged.append((r, sup))
+    judged, partial, unmeasurable, cov = judge_districts(written, info)
     print(f"  supplying records by screen status: {dict(sorted(cov.items()))}")
-    print(f"  districts judged (every in-scope supplying record has a current verdict)={len(judged)}/{len(written)}")
+    print(f"  districts judged (every in-scope supplying record has a current verdict, at least one does)="
+          f"{len(judged)}/{len(written)}; partial (a supplying record still lacks one)={len(partial)}; "
+          f"NOT MEASURABLE (no supplying record carries a verdict: all out of scope, unscreenable, "
+          f"non-canonical or without a rec_key)={len(unmeasurable)}{' ' + str(unmeasurable) if unmeasurable else ''}")
     print("\n== R3: band completeness with the screen's non-dispatched records removed (stored facts) ==")
     if not judged:
         print(f"  {NOTHING}")

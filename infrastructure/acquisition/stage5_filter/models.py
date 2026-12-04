@@ -9,6 +9,8 @@ These hold HUMAN decisions that must survive re-ingest and never be casually dro
                     pipeline state, so it survives re-ingest but is not git-backed.
   - screen_verdict — the Stage-5 screening council's per-record verdict (P2b #1134). MACHINE output, kept
                     apart from `label` (which stays human-only); paid for, so never dropped on re-ingest.
+  - screen_call   — every paid screen voter call (P2b #1134): a completed one is reused so an answer is
+                    never bought twice (#1271); a failed one is kept for audit only (#1268).
 
 They get models + create_all (vs the regenerable cache tables' drop/rebuild DDL) precisely
 because they're precious/persistent and stable. label/cluster_split/followup_flag are also backed
@@ -97,9 +99,9 @@ class ScreenVerdict(Base):
     """One screening-council verdict for one record's exact sent text (P2b #1134, SHADOW: nothing reads it
     for dispatch yet). Keyed so a verdict is reused only for the same composition, the same prompt and
     the same text: `send_hash` is the sha256 of the payload the voters read (`stage5_screen.send_hash`).
-    `final` follows `hold_on_disagreement`: both voters yes -> keep, both no -> reject, anything else ->
-    hold, with `hold_cause` naming why (disagreement | unparseable | voter_error). Never written into
-    `label`."""
+    `final` follows `hold_on_disagreement` over two COMPLETED voter calls: both yes -> keep, both no ->
+    reject, anything else -> hold, with `hold_cause` naming why (disagreement | unparseable). A failed call
+    never makes a verdict (#1268; it is kept in `screen_call`). Never written into `label`."""
     __tablename__ = "screen_verdict"
     __table_args__ = (
         CheckConstraint("final IN ('keep', 'reject', 'hold')", name="screen_verdict_final"),
@@ -127,4 +129,33 @@ class ScreenVerdict(Base):
     payload_chars: Mapped[int] = mapped_column(Integer)
     cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
     calls_json: Mapped[str] = mapped_column(String)
+    created_at: Mapped[str] = mapped_column(String)
+
+
+class ScreenCall(Base):
+    """One paid screening-council voter call (P2b #1134, SHADOW), written the moment the call returns.
+    `completed` = a reply came back (an answer, or a reply without a parseable yes/no): reused by later
+    runs for the same (rec_key, screen_config_id, prompt_version, send_hash, voter), so a run that halts
+    between the two voters never re-buys the first answer (#1271). A failed call (`completed` false: an
+    error after the client's retries) is kept for audit and spend only; it is never reused (#1268)."""
+    __tablename__ = "screen_call"
+    __table_args__ = (
+        Index("ix_screen_call_key", "rec_key", "screen_config_id", "prompt_version", "send_hash", "voter"),
+    )
+
+    call_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    rec_key: Mapped[str] = mapped_column(String)
+    screen_config_id: Mapped[str] = mapped_column(String)
+    prompt_version: Mapped[str] = mapped_column(String)
+    send_hash: Mapped[str] = mapped_column(String)
+    voter: Mapped[str] = mapped_column(String)
+    district_id: Mapped[str] = mapped_column(String)
+    run_id: Mapped[str] = mapped_column(String)
+    completed: Mapped[bool] = mapped_column(Boolean)
+    answer: Mapped[bool | None] = mapped_column(Boolean)
+    error_kind: Mapped[str | None] = mapped_column(String)
+    provider: Mapped[str | None] = mapped_column(String)
+    generation_id: Mapped[str | None] = mapped_column(String)
+    booked_cost_usd: Mapped[float] = mapped_column(Float, default=0.0, server_default="0")
+    detail_json: Mapped[str] = mapped_column(String)
     created_at: Mapped[str] = mapped_column(String)

@@ -76,6 +76,11 @@ def load_screen_budget() -> Budget:
                   per_run_usd=float(caps["screen_per_run_usd"]))
 
 
+def load_screen_max_consecutive_errors() -> int:
+    """The screen's error breaker (#1268): this many consecutive failed voter calls halt a screen run."""
+    return int(config_loader.load("budget")["caps"]["screen_max_consecutive_voter_errors"])
+
+
 class BudgetGovernor:
     """A running spend accountant against a `Budget`. Seed `run_spent`/`district_spent` from durable
     recorded spend for resume; query `*_would_exceed(est)` before spending; `record()` the actuals

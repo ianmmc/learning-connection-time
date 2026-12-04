@@ -12,7 +12,13 @@ and gate@5 never read `screen_verdict` in this phase; wiring the verdict into re
 Standalone, explicit trigger (this CLI), per district, idempotent: a verdict is keyed
 (rec_key, screen_config_id, prompt_version, send_hash) and a record whose key already has a row is
 skipped with zero calls, so a re-run spends only on records whose sent text changed (or that were never
-screened). Not hung on `ingest_batch`.
+screened). Not hung on `ingest_batch`. Every paid voter call is kept in `screen_call` as it returns: a
+COMPLETED call (a reply came back) is reused by later runs, so a run that halts between the two voters
+never re-buys the first answer (#1271); a FAILED call is kept for audit only, produces no verdict, and the
+record is screened again next run (#1268). After a failed first voter the second is not called; a 429
+halts the run at once (a strictly pinned provider never falls back); N consecutive voter errors halt it
+(`screen_max_consecutive_voter_errors` in budget.json). An interrupted or crashed paid run books the
+interrupted call at its estimate and writes a receipt naming why it halted (#1270).
 
 Before any paid call: the config is validated, the OpenRouter catalog is fetched and every voter must be
 in it (`model_catalog.check_catalog_liveness`, the ONE refusal rule). Unlike Stage 7 the catalog check
@@ -51,7 +57,7 @@ from infrastructure.acquisition.common.timeutil import fs_stamp, utcnow
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.stage5_filter import release as REL
 from infrastructure.acquisition.stage5_filter import screen as S5
-from infrastructure.acquisition.stage5_filter.models import ScreenVerdict
+from infrastructure.acquisition.stage5_filter.models import ScreenCall, ScreenVerdict
 from infrastructure.acquisition.stage6_handoff import councils as C6
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 
@@ -199,14 +205,13 @@ def _voter_detail(model: str, res, booked: float, source: str, payload: str, ent
 
 
 def hold_cause(a: dict, b: dict):
-    """Why a pair of voter results is not an agreement: None when they agree, else
-    'disagreement' (both answered, differently) | 'voter_error' (a call failed) | 'unparseable'."""
+    """Why two COMPLETED voter calls are not an agreement: None when they agree, else 'disagreement'
+    (both answered, differently) or 'unparseable' (a reply carried no yes/no). A failed call never reaches
+    a verdict (#1268): it is recorded in `screen_call` and the record is screened again next run."""
     if a["answer"] is not None and a["answer"] == b["answer"]:
         return None
     if a["answer"] is not None and b["answer"] is not None:
         return "disagreement"
-    if not a["ok"] or not b["ok"]:
-        return "voter_error"
     return "unparseable"
 
 
@@ -224,15 +229,37 @@ def verdict_row(item: dict, did: str, cfg: dict, run_id: str, a: dict, b: dict) 
             "calls_json": json.dumps([a, b], sort_keys=True), "created_at": utcnow()}
 
 
+def call_row(item: dict, did: str, cfg: dict, run_id: str, detail: dict) -> dict:
+    """One voter call for `screen_call`: every paid attempt, completed or not, is kept for audit; only a
+    `completed` one (a reply came back) is reused (#1268, #1271)."""
+    return {"rec_key": item["rec_key"], "screen_config_id": cfg["screen_config_id"],
+            "prompt_version": cfg["prompt_version"], "send_hash": item["send_hash"], "voter": detail["model"],
+            "district_id": did, "run_id": run_id, "completed": bool(detail["ok"]), "answer": detail["answer"],
+            "error_kind": detail["error_kind"], "provider": detail["provider"],
+            "generation_id": detail["generation_id"], "booked_cost_usd": detail["booked_cost_usd"],
+            "detail_json": json.dumps(detail, sort_keys=True), "created_at": utcnow()}
+
+
 def persist_verdict(session, row: dict) -> None:
     """Insert one verdict; a row already holding this key (a concurrent writer) is left as it is."""
     session.execute(insert(ScreenVerdict).values(**row).on_conflict_do_nothing())
 
 
+def persist_call(session, row: dict) -> None:
+    session.execute(insert(ScreenCall).values(**row))
+
+
+def is_rate_limited(res) -> bool:
+    """HTTP 429 after the client's own transient retries (the SDK's message format "Error code: 429")."""
+    return not res.ok and "Error code: 429" in (res.error or "")
+
+
 # ------------------------------------------------------------------ one district
-def plan_district(records: list, ddir: str, existing: set) -> tuple:
+def plan_district(records: list, ddir: str, existing: set, completed: dict = None) -> tuple:
     """(to_screen, counts) over a district's canonical records: tier A/B only; a record with no text pick
-    is not screened (noted by reason); a record whose (rec_key, send_hash) already has a verdict is reused."""
+    is not screened (noted by reason); a record whose (rec_key, send_hash) already has a verdict is reused.
+    `completed` = {(rec_key, send_hash): {voter: detail}} of earlier completed calls, carried on the item
+    so a paid answer is never bought twice (#1271)."""
     todo, counts = [], {"candidates": 0, "reused": 0, "not_screenable": {}}
     for r in records:
         if r.get("tier") not in TIERS:
@@ -248,24 +275,33 @@ def plan_district(records: list, ddir: str, existing: set) -> tuple:
             continue
         send = REL.best_send(r["reps"], r["signals"], {})
         todo.append({"rec_key": r["rec_key"], "payload": payload, "send_hash": sh,
-                     "send_file": send[0]["file"], "truncated": note == "truncated"})
+                     "send_file": send[0]["file"], "truncated": note == "truncated",
+                     "done": dict((completed or {}).get((r["rec_key"], sh)) or {})})
     return todo, counts
 
 
 def new_summary() -> dict:
     return {"screened": 0, "finals": {"keep": 0, "reject": 0, "hold": 0}, "hold_causes": {},
-            "budget_skipped": 0, "spend_usd": 0.0, "halted": None, "district_capped": False}
+            "voter_errors": 0, "reused_calls": 0, "budget_skipped": 0, "spend_usd": 0.0, "halted": None,
+            "district_capped": False}
 
 
 def screen_district(did: str, todo: list, cfg: dict, entries: dict, gov, persist, run_id: str,
-                    call=call_voter, out: dict = None) -> dict:
+                    call=call_voter, out: dict = None, persist_call_row=None, breaker: dict = None) -> dict:
     """Screen `todo` for one district under `gov`, filling `out` (a `new_summary()`, kept by the caller so a
-    halt mid-district still reports what was done). `halted` is set when the whole run must stop (run cap,
-    or a voter the provider no longer serves). BillingAuthError (401/402) propagates: the run halts."""
+    halt mid-district still reports what was done). Each paid call is recorded through `persist_call_row`
+    the moment it returns, so a halt never discards a paid answer (#1271). A failed call writes no verdict
+    and skips the second voter; `breaker` = {"max": N, "consecutive": n} halts the run after N consecutive
+    voter errors, a 429 halts it at once (#1268). `halted` is set when the whole run must stop (run cap,
+    a voter no longer served, rate limit, the breaker). BillingAuthError (401/402) and any interruption
+    propagate after the interrupted call is booked at its estimate (#1270)."""
     out = out if out is not None else new_summary()
+    breaker = breaker if breaker is not None else {"max": 3, "consecutive": 0}
+    persist_call_row = persist_call_row or (lambda row: None)
     pins = cfg.get("pins") or {}
     for i, item in enumerate(todo):
-        ests = {m: call_estimate(m, item["payload"], entries[m], pins.get(m)) for m in cfg["voters"]}
+        pending = [m for m in cfg["voters"] if m not in item["done"]]
+        ests = {m: call_estimate(m, item["payload"], entries[m], pins.get(m)) for m in pending}
         est = sum(e[0] for e in ests.values())
         if gov.run_would_exceed(est):
             out["halted"] = (f"run cap ${gov.budget.per_run_usd:.2f} (spent ${gov.run_spent:.4f}, "
@@ -276,18 +312,46 @@ def screen_district(did: str, todo: list, cfg: dict, entries: dict, gov, persist
             out["district_capped"] = True
             out["budget_skipped"] = len(todo) - i
             return out
-        voters = []
-        for m in cfg["voters"]:
-            res = call(m, item["payload"], entries[m], pins.get(m))
+        out["reused_calls"] += len(cfg["voters"]) - len(pending)
+        voters = dict(item["done"])
+        for m in pending:
+            try:
+                res = call(m, item["payload"], entries[m], pins.get(m))
+            except OR.BillingAuthError:
+                raise                       # refused for the key or balance: never billed (the lab books 0)
+            except BaseException:
+                gov.record(did, ests[m][0])  # interrupted mid-call: it may have been billed (the lab's rule)
+                out["spend_usd"] += ests[m][0]
+                raise
             booked, source = OR.reconcile_cost(res, ests[m][0], None, ests[m][1])
             gov.record(did, booked)
             out["spend_usd"] += booked
+            detail = _voter_detail(m, res, booked, source, item["payload"], entries[m], pins.get(m))
+            persist_call_row(call_row(item, did, cfg, run_id, detail))
+            if res.ok:
+                voters[m] = detail
+                continue
+            out["voter_errors"] += 1
+            breaker["consecutive"] += 1
+            pin = pins.get(m)
             if res.error_kind == "model_unavailable":
                 out["halted"] = f"model_unavailable: {m} ({(res.error or '')[:200]})"
+            elif is_rate_limited(res):
+                out["halted"] = (f"rate_limited: {m} returned 429 after {res.transient_retries} retries"
+                                 + (f"; pinned to {pin['order']} with allow_fallbacks={pin['allow_fallbacks']}, "
+                                    f"so OpenRouter does not fall back to another provider" if pin else "")
+                                 + " — run again later")
+            elif breaker["consecutive"] >= breaker["max"]:
+                out["halted"] = (f"{breaker['consecutive']} consecutive voter errors (max {breaker['max']}); "
+                                 f"last: {m} {res.error_kind}: {(res.error or '')[:200]}")
+            if out["halted"]:
                 out["budget_skipped"] = len(todo) - i
                 return out
-            voters.append(_voter_detail(m, res, booked, source, item["payload"], entries[m], pins.get(m)))
-        row = verdict_row(item, did, cfg, run_id, voters[0], voters[1])
+            break                           # the second voter is not called; no verdict, re-screened next run
+        if len(voters) < len(cfg["voters"]):
+            continue
+        breaker["consecutive"] = 0
+        row = verdict_row(item, did, cfg, run_id, *(voters[m] for m in cfg["voters"]))
         persist(row)
         out["screened"] += 1
         out["finals"][row["final"]] += 1
@@ -306,6 +370,21 @@ def existing_verdicts(session, rec_keys: list, cfg: dict) -> set:
         "SELECT rec_key, send_hash FROM screen_verdict WHERE rec_key = ANY(:k) "
         "AND screen_config_id = :c AND prompt_version = :p"),
         {"k": rec_keys, "c": cfg["screen_config_id"], "p": cfg["prompt_version"]})}
+
+
+def completed_calls(session, rec_keys: list, cfg: dict) -> dict:
+    """{(rec_key, send_hash): {voter: detail}} — the newest COMPLETED call per voter under this composition
+    and prompt (#1271). A failed call is never returned, so it is attempted again."""
+    if not rec_keys or session.execute(text("SELECT to_regclass('screen_call')")).scalar() is None:
+        return {}
+    out = {}
+    for r in session.execute(text(
+            "SELECT DISTINCT ON (rec_key, send_hash, voter) rec_key, send_hash, voter, detail_json "
+            "FROM screen_call WHERE rec_key = ANY(:k) AND screen_config_id = :c AND prompt_version = :p "
+            "AND completed ORDER BY rec_key, send_hash, voter, call_id DESC"),
+            {"k": rec_keys, "c": cfg["screen_config_id"], "p": cfg["prompt_version"]}):
+        out.setdefault((r[0], r[1]), {})[r[2]] = json.loads(r[3])
+    return out
 
 
 def batch_districts(batch_id: str) -> list:
@@ -350,46 +429,57 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
         gdb.init_precious_schema()
     budget = BUD.load_screen_budget()
     gov = BUD.BudgetGovernor(budget)
+    breaker = {"max": BUD.load_screen_max_consecutive_errors(), "consecutive": 0}
     run_id = f"screen-{fs_stamp()}-{cfg['screen_config_id'].rsplit('@', 1)[1]}"
     result = {"stage": 5, "stage_name": "screen", "mode": "shadow", "run_id": run_id, "spend": spend,
               "generated_at": utcnow(), "screen_config_id": cfg["screen_config_id"],
               "prompt_version": cfg["prompt_version"], "decision_rule": cfg["decision_rule"],
               "voters": cfg["voters"], "pins": cfg.get("pins") or {}, "provenance": cfg["provenance"],
               "catalog_check": "checked",
-              "caps": {"screen_per_district_usd": budget.per_district_usd, "screen_per_run_usd": budget.per_run_usd},
+              "caps": {"screen_per_district_usd": budget.per_district_usd, "screen_per_run_usd": budget.per_run_usd,
+                       "screen_max_consecutive_voter_errors": breaker["max"]},
               "districts": {}, "halted": None, "run_spend_usd": 0.0}
     dids = sorted(set(district_ids))
-    ddirs = R7.district_dirs(dids)
 
     def persist(row):
         with gdb.session_scope() as s:
             persist_verdict(s, row)
 
+    def persist_call_row(row):
+        with gdb.session_scope() as s:
+            persist_call(s, row)
+
     with (lock() if spend else _no_lock()):
         try:
+            ddirs = R7.district_dirs(dids)
             for did in dids:
-                with gdb.session_scope() as s:
-                    recs = REL.load_district_records(s, did)
-                    existing = existing_verdicts(s, [r["rec_key"] for r in recs], cfg)
-                todo, counts = plan_district(recs, ddirs.get(did), existing)
-                summ = {**counts, "to_screen": len(todo)}
-                if not spend:
-                    summ["worst_case_estimate_usd"] = round(sum(
-                        call_estimate(m, it["payload"], entries[m], (cfg.get("pins") or {}).get(m))[0]
-                        for it in todo for m in cfg["voters"]), 6)
-                    result["districts"][did] = summ
-                    continue
                 d = new_summary()
                 try:
-                    screen_district(did, todo, cfg, entries, gov, persist, run_id, call=call, out=d)
-                except Exception as e:  # BillingAuthError (401/402) and anything unexpected halt the run
-                    d["halted"] = f"{type(e).__name__}: {e}"
-                    raise
+                    with gdb.session_scope() as s:
+                        recs = REL.load_district_records(s, did)
+                        keys = [r["rec_key"] for r in recs]
+                        existing = existing_verdicts(s, keys, cfg)
+                        done = completed_calls(s, keys, cfg)
+                    todo, counts = plan_district(recs, ddirs.get(did), existing, done)
+                    summ = {**counts, "to_screen": len(todo)}
+                    if not spend:
+                        summ["worst_case_estimate_usd"] = round(sum(
+                            call_estimate(m, it["payload"], entries[m], (cfg.get("pins") or {}).get(m))[0]
+                            for it in todo for m in cfg["voters"] if m not in it["done"]), 6)
+                        result["districts"][did] = summ
+                        continue
+                    result["districts"][did] = summ
+                    screen_district(did, todo, cfg, entries, gov, persist, run_id, call=call, out=d,
+                                    persist_call_row=persist_call_row, breaker=breaker)
                 finally:
-                    result["districts"][did] = {**summ, **{k: v for k, v in d.items() if k != "halted"}}
+                    if spend and did in result["districts"]:
+                        result["districts"][did].update({k: v for k, v in d.items() if k != "halted"})
                     result["halted"] = d["halted"]
                 if d["halted"]:
                     break
+        except BaseException as e:  # any interruption or crash halts the run, says so in the receipt, re-raises
+            result["halted"] = result["halted"] or f"{type(e).__name__}: {e}"
+            raise
         finally:
             result["run_spend_usd"] = round(gov.run_spent, 6)
             if spend:
@@ -408,6 +498,7 @@ def _print(result: dict) -> None:
     for did, d in result["districts"].items():
         tail = (f"est<=${d['worst_case_estimate_usd']:.4f}" if "worst_case_estimate_usd" in d else
                 f"screened={d.get('screened', 0)} finals={d.get('finals')} holds={d.get('hold_causes')} "
+                f"voter_errors={d.get('voter_errors', 0)} reused_calls={d.get('reused_calls', 0)} "
                 f"spend=${d.get('spend_usd', 0.0):.4f}" + (" DISTRICT CAP" if d.get("district_capped") else ""))
         print(f"  {did}: tierAB={d['candidates']} reused={d['reused']} not_screenable={d['not_screenable']} "
               f"to_screen={d['to_screen']} {tail}")

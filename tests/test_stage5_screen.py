@@ -25,7 +25,7 @@ from infrastructure.acquisition.process_governance.council_lab import screen as 
 from infrastructure.acquisition.process_governance.council_lab.runner import Lab
 from infrastructure.acquisition.stage5_filter import release as REL
 from infrastructure.acquisition.stage5_filter import screen as S5
-from infrastructure.acquisition.stage5_filter.models import ScreenVerdict
+from infrastructure.acquisition.stage5_filter.models import ScreenCall, ScreenVerdict
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 
 REPO = Path(__file__).resolve().parents[1]
@@ -60,9 +60,10 @@ def rec(rk, tier="A", reps=None, label=None):
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
-    """The runner with its DB seams in memory: `store` holds the persisted verdict rows, `texts` the
-    on-disk text each record's best_send resolves to, `recs` each district's canonical records."""
-    store, texts = {}, {}
+    """The runner with its DB seams in memory: `store` holds the persisted verdict rows, `calls` every
+    persisted voter call (screen_call), `texts` the on-disk text each record's best_send resolves to,
+    `recs` each district's canonical records."""
+    store, texts, calls = {}, {}, []
     recs = {"D1": [rec("D1:a1"), rec("D1:a2"), rec("D1:b", tier="B"), rec("D1:c", tier="C"),
                    rec("D1:img", reps=[{"source": "capture:png", "filename": "p.png", "file_kind": "image",
                                         "n_chars": None, "n_times": None, "usable": 1}])],
@@ -83,6 +84,15 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(S5S.REL, "load_district_records", lambda _s, did: copy.deepcopy(recs[did]))
     monkeypatch.setattr(S5S, "existing_verdicts", existing)
     monkeypatch.setattr(S5S, "persist_verdict", persist)
+
+    def completed(_s, rks, cfg):
+        out = {}
+        for c in calls:                                   # newest wins, as DISTINCT ON ... call_id DESC
+            if c["completed"] and c["rec_key"] in rks and c["screen_config_id"] == cfg["screen_config_id"]:
+                out.setdefault((c["rec_key"], c["send_hash"]), {})[c["voter"]] = json.loads(c["detail_json"])
+        return out
+    monkeypatch.setattr(S5S, "completed_calls", completed)
+    monkeypatch.setattr(S5S, "persist_call", lambda _s, row: calls.append(row))
     monkeypatch.setattr(S5S.R7, "district_dirs", lambda dids: {d: f"{d}_dir" for d in dids})
     monkeypatch.setattr(S5S.R7, "resolve_content", lambda _dd, rk, _f, _k="text": texts[rk])
     monkeypatch.setattr(S5S.OR, "has_key", lambda: True)
@@ -94,7 +104,7 @@ def env(monkeypatch, tmp_path):
         kw.setdefault("receipt_dir", tmp_path / "receipts")
         kw.setdefault("lock", S5S._no_lock)
         return S5S.run_screen(kw.pop("dids", ["D1", "D2"]), **kw)
-    return {"store": store, "texts": texts, "recs": recs, "run": run, "tmp": tmp_path}
+    return {"store": store, "calls": calls, "texts": texts, "recs": recs, "run": run, "tmp": tmp_path}
 
 
 def serve(monkeypatch, batches):
@@ -181,30 +191,51 @@ def test_lab_and_runner_share_the_same_request_parse_and_decide_functions():
     assert LABGOV.reconcile_cost is OR.reconcile_cost
 
 
-def test_the_runner_puts_the_measured_request_on_the_wire(monkeypatch, tmp_path):
-    """Behaviour, not only identity: through the REAL SDK, what the runner sends for each configured voter
-    (its pin included) is exactly the lab's `request_json` — the definition tests/test_council_lab_review.py
-    pins byte-equal to the 2026-12-01 bake-off request — plus `stream`; and the lab's gated call sends the
-    same bytes."""
+SYSTEM_PROMPT_SHA256 = "f02da9ed6b807efcc3eb0c375a157eec0ffb44b5e24690481408ca4223c57c5f"   # v1-2026-12-01
+RESPONSE_FORMAT = {"type": "json_schema", "json_schema": {"name": "bell_schedule_screen", "strict": True, "schema": {
+    "type": "object",
+    "properties": {"contains_bell_schedule": {"type": "boolean"},
+                   "schedule_kind": {"type": "string", "enum": [
+                       "bell_table", "start_end_list", "start_end_prose", "district_hub",
+                       "instructional_minutes_statement", "non_regular_day_only", "other_times_not_school_day",
+                       "none"]},
+                   "evidence_quote": {"type": "string"}},
+    "required": ["contains_bell_schedule", "schedule_kind", "evidence_quote"],
+    "additionalProperties": False}}}
+EXPECTED_WIRE = {
+    DSK: {"temperature": 0, "max_tokens": 3000, "model": DSK, "response_format": RESPONSE_FORMAT,
+          "provider": {"order": ["Sail Research"], "allow_fallbacks": False, "require_parameters": True},
+          "seed": 20261201, "reasoning": {"effort": "low"}, "usage": {"include": True}, "stream": True},
+    GEM: {"temperature": 0, "max_tokens": 600, "model": GEM, "response_format": RESPONSE_FORMAT,
+          "provider": {"require_parameters": True}, "seed": 20261201, "usage": {"include": True}, "stream": True},
+}
+
+
+@pytest.mark.parametrize("model", [DSK, GEM])
+def test_the_wire_request_is_the_measured_request_literal(monkeypatch, tmp_path, model):
+    """Anchored to LITERALS, not to the function the runner calls (#1273d): through the REAL SDK, the JSON
+    the runner sends for each configured voter (its pin included) is exactly the frozen v1 request; the
+    system prompt is pinned by its sha256 and the user message by its exact wrapper. The lab's gated call
+    sends the same bytes."""
     from infrastructure.acquisition.process_governance.council_lab import cache as CACHE
     from infrastructure.acquisition.process_governance.council_lab.governor import Governor
+    import hashlib
     ok = F.sse(F.chunk('{"contains_bell_schedule": true}', finish_reason="stop",
                        usage={"prompt_tokens": 1, "completion_tokens": 1, "cost": 0.0}), "[DONE]")
     payload = "URL: http://x\n\nSchool hours 8:00 to 3:10"
     cfg = S5S.load_config()
-    for model in cfg["voters"]:
-        pin = cfg["pins"].get(model)
-        OR._client.cache_clear()
-        sent = F.patch_real_stream(monkeypatch, OR, [ok])
-        assert S5S.call_voter(model, payload, ENTRY, pin).ok
-        lab = Lab(governor=Governor(1.0, tmp_path / "l.jsonl", "t", "r"), catalog={model: ENTRY})
-        SCR.call_screen(lab, CACHE.ResponseCache(tmp_path / model.replace("/", "_"), "s"), model, payload, ENTRY, pin)
-        assert len(sent) == 2 and sent[0] == sent[1] == {**SCR.request_json(model, payload, ENTRY, pin), "stream": True}
-    assert sent[0]["provider"] == {"require_parameters": True}                     # gemini: no pin
+    pin = cfg["pins"].get(model)
     OR._client.cache_clear()
     sent = F.patch_real_stream(monkeypatch, OR, [ok])
-    S5S.call_voter(DSK, payload, ENTRY, cfg["pins"][DSK])
-    assert sent[0]["provider"] == {"order": ["Sail Research"], "allow_fallbacks": False, "require_parameters": True}
+    assert S5S.call_voter(model, payload, ENTRY, pin).ok
+    lab = Lab(governor=Governor(1.0, tmp_path / "l.jsonl", "t", "r"), catalog={model: ENTRY})
+    SCR.call_screen(lab, CACHE.ResponseCache(tmp_path / "c", "s"), model, payload, ENTRY, pin)
+    assert len(sent) == 2 and sent[0] == sent[1]
+    body = dict(sent[0])
+    system, user = body.pop("messages")
+    assert body == EXPECTED_WIRE[model]
+    assert system["role"] == "system" and hashlib.sha256(system["content"].encode()).hexdigest() == SYSTEM_PROMPT_SHA256
+    assert user == {"role": "user", "content": "DOCUMENT START\n" + payload + "\nDOCUMENT END"}
 
 
 def test_payload_and_answer_come_from_the_shared_definition():
@@ -268,13 +299,9 @@ def test_report_only_run_makes_no_call_and_writes_nothing(env, monkeypatch):
     (ans(False), ans(True), "hold", "disagreement"),
     (ans(True), junk(), "hold", "unparseable"),
     (junk(), junk(), "hold", "unparseable"),
-    (transient_failure(), ans(True), "hold", "voter_error"),
-    (ans(False), [F.sdk_error(status=400, message="This endpoint's maximum context length is 1 tokens")],
-     "hold", "voter_error"),
 ])
 def test_each_verdict_and_hold_cause(env, monkeypatch, a, b, final, cause):
-    batches = (a if isinstance(a[0], Exception) else [a]) + (b if isinstance(b[0], Exception) else [b])
-    serve(monkeypatch, batches)
+    serve(monkeypatch, [a, b])
     out = env["run"](dids=["D2"])
     (row,) = env["store"].values()
     assert (row["final"], row["hold_cause"]) == (final, cause)
@@ -290,6 +317,7 @@ def test_a_voter_the_provider_no_longer_serves_halts_without_a_verdict(env, monk
     serve(monkeypatch, [ans(True), F.sdk_error(status=404, message="No endpoints found for google/gemini-3.1-flash-lite")])
     out = env["run"]()
     assert env["store"] == {}
+    assert [(c["voter"], c["completed"]) for c in env["calls"]] == [(DSK, True), (GEM, False)]
     assert out["halted"].startswith("model_unavailable: " + GEM)
     assert list(out["districts"]) == ["D1"]                          # D2 never started
     receipt = json.loads(Path(out["receipt"]).read_text())
@@ -303,6 +331,110 @@ def test_billing_auth_halts_the_run_and_still_writes_the_receipt(env, monkeypatc
     (rp,) = (env["tmp"] / "receipts").glob("stage5_screen.*.json")
     receipt = json.loads(rp.read_text())
     assert receipt["halted"].startswith("BillingAuthError") and receipt["districts"]["D1"]["screened"] == 1
+
+
+# ------------------------------------------------------------------ #1268 voter errors, #1271 paid answers kept
+def test_a_failed_first_voter_skips_the_second_and_is_screened_again(env, monkeypatch):
+    sent = serve(monkeypatch, transient_failure())
+    out = env["run"](dids=["D2"])
+    assert [b["model"] for b in sent] == [DSK] * (1 + OR.TRANSIENT_RETRIES)        # Gemini never called
+    assert env["store"] == {} and out["districts"]["D2"]["voter_errors"] == 1 and out["halted"] is None
+    (c,) = env["calls"]
+    assert (c["voter"], c["completed"], c["error_kind"]) == (DSK, False, "transient")   # kept for audit
+    sent = serve(monkeypatch, [ans(True), ans(True)])
+    out = env["run"](dids=["D2"])
+    assert len(sent) == 2 and out["districts"]["D2"]["screened"] == 1                 # not reused: re-screened
+    (row,) = env["store"].values()
+    assert row["final"] == "keep"
+
+
+def test_a_failed_second_voter_writes_no_verdict_and_keeps_the_first_answer(env, monkeypatch):
+    serve(monkeypatch, [ans(True), F.sdk_error(status=400, message="This endpoint's maximum context length is 1 tokens")])
+    env["run"](dids=["D2"])
+    assert env["store"] == {}
+    sent = serve(monkeypatch, [ans(False)])
+    out = env["run"](dids=["D2"])
+    assert [b["model"] for b in sent] == [GEM] and out["districts"]["D2"]["reused_calls"] == 1
+    (row,) = env["store"].values()
+    assert (row["final"], row["hold_cause"], row["voter_a_answer"], row["voter_b_answer"]) == \
+        ("hold", "disagreement", True, False)
+
+
+def test_the_error_breaker_halts_after_n_consecutive_voter_errors(env, monkeypatch):
+    assert BUD.load_screen_max_consecutive_errors() == 3                            # the shipped default
+    sent = serve(monkeypatch, transient_failure() * 3)
+    out = env["run"]()
+    assert out["halted"].startswith("3 consecutive voter errors (max 3)")
+    assert len(sent) == 3 * (1 + OR.TRANSIENT_RETRIES) and list(out["districts"]) == ["D1"]
+    assert out["districts"]["D1"]["voter_errors"] == 3 and env["store"] == {}
+    assert json.loads(Path(out["receipt"]).read_text())["halted"] == out["halted"]
+
+
+def test_a_completed_record_resets_the_breaker(env, monkeypatch):
+    # error, success, error | error: three errors in the run, never three IN A ROW
+    serve(monkeypatch, transient_failure() + [ans(True), ans(True)] + transient_failure() * 2)
+    out = env["run"]()
+    assert out["halted"] is None
+    assert out["districts"]["D1"]["voter_errors"] == 2 and out["districts"]["D2"]["voter_errors"] == 1
+    assert out["districts"]["D1"]["screened"] == 1
+
+
+def test_a_rate_limit_on_the_pinned_voter_halts_at_once_without_fallback(env, monkeypatch):
+    sent = serve(monkeypatch, [F.sdk_error(status=429, message="Rate limit exceeded")] * (1 + OR.TRANSIENT_RETRIES))
+    out = env["run"]()
+    assert out["halted"].startswith(f"rate_limited: {DSK} returned 429")
+    assert "pinned to ['Sail Research'] with allow_fallbacks=False" in out["halted"]
+    assert all(b["model"] == DSK for b in sent)                                      # Gemini never called
+    assert {json.dumps(b["extra_body"]["provider"], sort_keys=True) for b in sent} == \
+        {json.dumps({"order": ["Sail Research"], "allow_fallbacks": False, "require_parameters": True}, sort_keys=True)}
+    assert env["store"] == {} and [c["completed"] for c in env["calls"]] == [False]
+
+
+def test_a_paid_first_answer_survives_a_billing_halt_and_is_not_bought_again(env, monkeypatch):
+    serve(monkeypatch, [ans(True), F.sdk_error(status=402, message="Insufficient credits")])
+    with pytest.raises(OR.BillingAuthError):
+        env["run"](dids=["D2"])
+    assert env["store"] == {} and [(c["voter"], c["completed"]) for c in env["calls"]] == [(DSK, True)]
+    sent = serve(monkeypatch, [ans(True)])
+    out = env["run"](dids=["D2"])
+    assert [b["model"] for b in sent] == [GEM]
+    (row,) = env["store"].values()
+    assert row["final"] == "keep" and out["districts"]["D2"]["reused_calls"] == 1
+
+
+# ------------------------------------------------------------------ #1270 interruption and crashes
+def test_an_interruption_mid_call_books_the_estimate_and_the_receipt_says_so(env, monkeypatch):
+    def call(model, payload, entry, pin=None):
+        if model == GEM:
+            raise KeyboardInterrupt
+        return OR.CallResult(model=model, ok=True, content='{"contains_bell_schedule": true}', cost_usd=0.001,
+                             generation_id="g")
+    with pytest.raises(KeyboardInterrupt):
+        env["run"](dids=["D2"], call=call)
+    (rp,) = (env["tmp"] / "receipts").glob("stage5_screen.*.json")
+    r = json.loads(rp.read_text())
+    payload = S5S.payload_for({**env["recs"]["D2"][0], "ddir": "D2_dir"})[0]
+    gem_est = S5S.call_estimate(GEM, payload, ENTRY)[0]
+    assert r["halted"].startswith("KeyboardInterrupt")
+    assert r["run_spend_usd"] == pytest.approx(0.001 + gem_est, abs=1e-6)
+    assert r["districts"]["D2"]["spend_usd"] == pytest.approx(0.001 + gem_est)
+    assert [(c["voter"], c["completed"]) for c in env["calls"]] == [(DSK, True)]
+
+
+def test_a_crash_while_loading_a_district_writes_a_halted_receipt(env, monkeypatch):
+    real = S5S.REL.load_district_records
+
+    def load(s, did):
+        if did == "D2":
+            raise RuntimeError("db went away")
+        return real(s, did)
+    monkeypatch.setattr(S5S.REL, "load_district_records", load)
+    serve(monkeypatch, [ans(True)] * 6)
+    with pytest.raises(RuntimeError):
+        env["run"]()
+    (rp,) = (env["tmp"] / "receipts").glob("stage5_screen.*.json")
+    r = json.loads(rp.read_text())
+    assert r["halted"] == "RuntimeError: db went away" and r["districts"]["D1"]["screened"] == 3
 
 
 # ------------------------------------------------------------------ spend: caps + booking
@@ -394,27 +526,9 @@ def test_cli_reports_without_spend_and_refuses_cleanly(env, monkeypatch, capsys)
 
 
 # ------------------------------------------------------------------ shadow + storage invariants
-def test_shadow_release_never_reads_screen_verdicts():
-    """P2b changes no dispatch decision: release and the gate@6 candidate SQL do not mention the table,
-    and release_core still refuses a screen verdict (wiring it is P3)."""
-    for f in ("infrastructure/acquisition/stage5_filter/release.py",
-              "infrastructure/acquisition/process_governance/server.py",
-              "infrastructure/acquisition/process_governance/stage6_dispatch.py",
-              "infrastructure/acquisition/common/gate_mode.py"):
-        assert "screen_verdict" not in (REPO / f).read_text(), f
-    with pytest.raises(NotImplementedError):
-        REL.release_core(None, False, "A", None, True, "keep")
-
-
-def test_the_runner_never_writes_label():
-    src = (REPO / "infrastructure/acquisition/process_governance/stage5_screen.py").read_text().lower()
-    for verb in ("insert into label", "update label", "delete from label", "from label"):
-        assert verb not in src
-
-
 def test_every_defaulted_column_has_a_server_default():
-    for col in ScreenVerdict.__table__.columns:
-        if col.default is not None:
+    for col in list(ScreenVerdict.__table__.columns) + list(ScreenCall.__table__.columns):
+        if col.default is not None and not col.primary_key:
             assert col.server_default is not None, col.name
     t = ScreenVerdict.__table__
     assert [c.name for c in t.primary_key.columns] == ["rec_key", "screen_config_id", "prompt_version", "send_hash"]
@@ -426,17 +540,129 @@ def test_the_run_receipt_names_composition_caps_and_counts(env, monkeypatch):
     (rp,) = (env["tmp"] / "receipts").glob("stage5_screen.*.py-*.json")
     r = json.loads(rp.read_text())
     assert r["mode"] == "shadow" and r["voters"] == [DSK, GEM] and r["pins"][DSK]["order"] == ["Sail Research"]
-    assert r["caps"] == {"screen_per_district_usd": 0.25, "screen_per_run_usd": 5.0}
+    assert r["caps"] == {"screen_per_district_usd": 0.25, "screen_per_run_usd": 5.0,
+                         "screen_max_consecutive_voter_errors": 3}
     assert r["provenance"]["lab_run_id"] and r["catalog_check"] == "checked"
     assert r["districts"]["D1"]["screened"] == 3 and r["run_id"] == out["run_id"]
 
 
 # ------------------------------------------------------------------ govdb: TEMP tables only
-def _temp_screen_verdict(sess):
+# Every table these tests write is a connection-scoped TEMP table (a TEMP table of the same name shadows the
+# real one on that connection), so nothing reaches a live governance table, not even inside a rolled-back
+# transaction. Real tables are only read.
+def _temp_model(sess, model):
     from sqlalchemy.dialects import postgresql
-    from sqlalchemy.schema import CreateTable
-    ddl = str(CreateTable(ScreenVerdict.__table__).compile(dialect=postgresql.dialect()))
-    sess.execute(text(ddl.replace("CREATE TABLE", "CREATE TEMP TABLE", 1)))
+    from sqlalchemy.schema import CreateIndex, CreateTable
+    t = model.__table__
+    sess.execute(text(str(CreateTable(t).compile(dialect=postgresql.dialect())).replace(
+        "CREATE TABLE", "CREATE TEMP TABLE", 1)))
+    for ix in t.indexes:
+        sess.execute(text(str(CreateIndex(ix).compile(dialect=postgresql.dialect()))))
+
+
+def _temp_like(sess, *tables):
+    for t in tables:
+        sess.execute(text(f"CREATE TEMP TABLE {t} (LIKE public.{t} INCLUDING DEFAULTS)"))
+
+
+def _seed_record(sess, did, rk, tier, label=None, reps=("text",)):
+    from infrastructure.acquisition.stage5_filter import build_signals as BS
+    shapes = {"text": ("capture:text", "page.txt", "text", 900, 4, 1),
+              "image": ("capture:png", "page.png", "image", None, None, 1)}
+    if not sess.execute(text("SELECT 1 FROM district WHERE district_id = :d"), {"d": did}).first():
+        sess.execute(text("INSERT INTO district (district_id, name, district_dir, labeled_topology, "
+                          "nces_school_count, n_records) VALUES (:d, 'T', :dd, 'per_school', 1, 1)"),
+                     {"d": did, "dd": f"{did}_dir"})
+    sess.execute(BS.INSERT_RECORD, {
+        "rec_key": rk, "district_id": did, "district_dir": f"{did}_dir", "url": f"http://x/{rk}", "hash": rk,
+        "kind": "html", "final_url": None, "content_hash": rk, "duplicate_of": None, "tier": tier,
+        "sort_score": 50.0, "category_hypothesis": "school_bell_table", "signals_json": json.dumps({"n_times": 4}),
+        "intended_schools_json": "[]", "candidate_tools_json": "[]", "is_emergent": 0})
+    for shape in reps:
+        sess.execute(BS.INSERT_REP, BS._rep(rk, *shapes[shape]))
+    if label is not None:
+        sess.execute(text("INSERT INTO label (rec_key, primary_label, status) VALUES (:rk, :pl, 'labeled')"),
+                     {"rk": rk, "pl": label})
+
+
+def _label_snapshot(sess):
+    return tuple(sess.execute(text(
+        "SELECT COUNT(*), md5(coalesce(string_agg(rec_key || '|' || coalesce(primary_label, '') || '|' || "
+        "coalesce(status, '') || '|' || coalesce(facets_json, ''), ',' ORDER BY rec_key), '')) FROM label")).one())
+
+
+@pytest.fixture
+def govdb_env(gov_session, monkeypatch, tmp_path):
+    """The REAL runner against the governance engine, with every table it touches shadowed by TEMP tables
+    on one connection: `run_screen` -> gdb.session_scope yields that session."""
+    @contextlib.contextmanager
+    def _scope():
+        yield gov_session
+    _temp_like(gov_session, "district", "district_target", "record", "representation", "label")
+    _temp_model(gov_session, ScreenVerdict)
+    _temp_model(gov_session, ScreenCall)
+    monkeypatch.setattr(S5S.gdb, "session_scope", _scope)
+    monkeypatch.setattr(S5S.gdb, "init_precious_schema", lambda: None)   # never DDL on the live DB
+    monkeypatch.setattr(S5S.R7, "resolve_content", lambda _dd, rk, _f, _k="text": f"{rk} hours 8:00 to 3:10")
+    monkeypatch.setattr(S5S.OR, "has_key", lambda: True)
+    yield gov_session
+    gov_session.rollback()
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_a_real_run_writes_verdicts_and_calls_and_never_label(govdb_env, monkeypatch, tmp_path):
+    """Acceptance property 4, behaviourally (#1273a/b): the REAL runner, through its real DB writes, on a
+    district whose records carry human labels — the label table (content hash included) is unchanged, the
+    verdicts and every call landed in their own tables, and a second run makes no call."""
+    s = govdb_env
+    _seed_record(s, "SV01", "SV01:a", "A", label="school_bell_table")
+    _seed_record(s, "SV01", "SV01:b", "B", label="target_absent")
+    _seed_record(s, "SV01", "SV01:c", "A")
+    before = _label_snapshot(s)
+    serve(monkeypatch, [ans(True), ans(True), ans(False), ans(False), ans(True), ans(False)])
+    out = S5S.run_screen(["SV01"], spend=True, fetcher=lambda: CATALOG, receipt_dir=tmp_path)
+    assert _label_snapshot(s) == before
+    finals = dict(s.execute(text("SELECT rec_key, final FROM screen_verdict ORDER BY rec_key")).all())
+    assert finals == {"SV01:a": "keep", "SV01:b": "hold", "SV01:c": "reject"}        # order: a, c (tier A), b
+    assert s.execute(text("SELECT COUNT(*) FROM screen_call WHERE completed")).scalar() == 6
+    assert out["districts"]["SV01"]["screened"] == 3
+    sent = serve(monkeypatch, [])
+    out = S5S.run_screen(["SV01"], spend=True, fetcher=lambda: CATALOG, receipt_dir=tmp_path)
+    assert sent == [] and out["districts"]["SV01"]["reused"] == 3 and _label_snapshot(s) == before
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_completed_calls_returns_only_the_newest_completed_call(govdb_env):
+    s = govdb_env
+    cfg = {"screen_config_id": "screen-v1@x", "prompt_version": S5.PROMPT_VERSION}
+    item = {"rec_key": "SV02:a", "send_hash": "h"}
+
+    def put(model, ok, answer):
+        detail = {"model": model, "ok": ok, "answer": answer, "error_kind": None if ok else "transient",
+                  "provider": None, "generation_id": None, "booked_cost_usd": 0.0}
+        S5S.persist_call(s, S5S.call_row(item, "SV02", cfg, "r", detail))
+    put(DSK, True, False)
+    put(DSK, True, True)
+    put(DSK, False, None)                         # a newer FAILED call never displaces a completed one
+    put(GEM, False, None)
+    got = S5S.completed_calls(s, ["SV02:a"], cfg)
+    assert list(got) == [("SV02:a", "h")] and set(got[("SV02:a", "h")]) == {DSK}
+    assert got[("SV02:a", "h")][DSK]["answer"] is True
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_the_table_constraints_hold(govdb_env):
+    from sqlalchemy.exc import IntegrityError
+    s = govdb_env
+    s.execute(text("SAVEPOINT a"))
+    with pytest.raises(IntegrityError):
+        S5S.persist_verdict(s, _row(final="hold", cause=None))
+    s.execute(text("ROLLBACK TO SAVEPOINT a"))
+    with pytest.raises(IntegrityError):
+        S5S.persist_verdict(s, _row(final="maybe", sh="h3"))
 
 
 def _row(rk="T:x", final="keep", cause=None, sh="h1"):
@@ -449,69 +675,116 @@ def _row(rk="T:x", final="keep", cause=None, sh="h1"):
 
 @pytest.mark.govdb
 @pytest.mark.integration
-def test_inserting_a_verdict_leaves_label_unchanged(gov_session):
-    """Acceptance property 4, against the REAL `label` table (read only) — the verdict lands in a TEMP
-    screen_verdict on the same connection."""
-    _temp_screen_verdict(gov_session)
-    before = gov_session.execute(text("SELECT COUNT(*), md5(string_agg(rec_key || coalesce(primary_label, '') "
-                                      "|| coalesce(status, ''), ',' ORDER BY rec_key)) FROM label")).one()
-    S5S.persist_verdict(gov_session, _row())
-    S5S.persist_verdict(gov_session, _row())                         # same key: left as it is
-    S5S.persist_verdict(gov_session, _row(final="hold", cause="disagreement", sh="h2"))
-    after = gov_session.execute(text("SELECT COUNT(*), md5(string_agg(rec_key || coalesce(primary_label, '') "
-                                     "|| coalesce(status, ''), ',' ORDER BY rec_key)) FROM label")).one()
-    assert tuple(before) == tuple(after)
-    assert gov_session.execute(text("SELECT COUNT(*) FROM pg_temp.screen_verdict")).scalar() == 2
-    assert S5S.existing_verdicts(gov_session, ["T:x"], {"screen_config_id": "screen-v1@deadbeef",
-                                                        "prompt_version": S5.PROMPT_VERSION}) == {("T:x", "h1"), ("T:x", "h2")}
-    gov_session.rollback()
+def test_run_lock_refuses_a_second_run_and_is_released(gov_session):
+    """#1273c: the advisory lock is real — a second acquire while held is refused, and it is free again
+    once the first run leaves (no lock left behind)."""
+    with S5S.run_lock():
+        with pytest.raises(S5S.ScreenRefused, match="holds the run lock"):
+            with S5S.run_lock():
+                pass
+    with S5S.run_lock():
+        pass
+    held = gov_session.execute(text("SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND objid = :k"),
+                               {"k": S5S.RUN_LOCK_KEY & 0xFFFFFFFF}).scalar()
+    assert held == 0
 
 
 @pytest.mark.govdb
 @pytest.mark.integration
-def test_the_table_constraints_hold(gov_session):
-    from sqlalchemy.exc import IntegrityError
-    _temp_screen_verdict(gov_session)
-    gov_session.execute(text("SAVEPOINT a"))
-    with pytest.raises(IntegrityError):
-        S5S.persist_verdict(gov_session, _row(final="hold", cause=None))
-    gov_session.execute(text("ROLLBACK TO SAVEPOINT a"))
-    with pytest.raises(IntegrityError):
-        S5S.persist_verdict(gov_session, _row(final="maybe", sh="h3"))
-    gov_session.rollback()
-
-
-@pytest.mark.govdb
-@pytest.mark.integration
-def test_dispatch_outputs_are_identical_with_and_without_verdicts(gov_session, monkeypatch):
-    """The SHADOW guarantee on live data, read-only: `server.handoff_candidates` and `release.decide` over
-    every canonical record give byte-identical output before and after a TEMP screen_verdict holding a
-    reject for every would-be send and a keep for every other record."""
-    from infrastructure.acquisition.process_governance import server as SRV
-
+def test_batch_districts_expands_a_batch_and_refuses_an_abandoned_one(gov_session, monkeypatch):
     @contextlib.contextmanager
     def _scope():
         yield gov_session
-    monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
-    dids = [r[0] for r in gov_session.execute(text("SELECT district_id FROM district ORDER BY district_id"))]
-    if not dids:
-        pytest.skip("no districts in the governance DB")
+    _temp_like(gov_session, "batch", "batch_district")
+    monkeypatch.setattr(S5S.gdb, "session_scope", _scope)
+    def insert(table, vals):
+        filler = {"integer": 0, "bigint": 0, "boolean": False, "double precision": 0.0, "json": "{}", "jsonb": "{}"}
+        for c, typ in gov_session.execute(text(
+                "SELECT column_name, data_type FROM information_schema.columns WHERE table_schema = 'public' "
+                "AND table_name = :t AND is_nullable = 'NO' AND column_default IS NULL"), {"t": table}):
+            vals.setdefault(c, filler.get(typ, "x"))
+        gov_session.execute(text(f"INSERT INTO {table} ({', '.join(vals)}) VALUES ({', '.join(':' + c for c in vals)})"),
+                            vals)
+    for b, status in (("bSV1", "approved"), ("bSV2", "abandoned")):
+        insert("batch", {"batch_id": b, "status": status, "batch_type": "first-run"})
+        for did in ("SV2", "SV1"):
+            insert("batch_district", {"batch_id": b, "district_id": did})
+    assert S5S.batch_districts("bSV1") == ["SV1", "SV2"]
+    with pytest.raises(SystemExit, match="abandoned"):
+        S5S.batch_districts("bSV2")
+    gov_session.rollback()
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_dispatch_outputs_are_identical_with_and_without_verdicts(govdb_env, monkeypatch):
+    """The SHADOW guarantee, behaviourally (#1273b), on seeded records (TEMP-shadowed tables, so it runs on a
+    fresh CI database too): `server.handoff_candidates`, `release.decide` and
+    `stage6_dispatch.district_release_input` give byte-identical output before and after verdicts AND calls
+    that would change every decision if anything read them (a reject for every would-be send, a keep for
+    every other record)."""
+    from infrastructure.acquisition.process_governance import server as SRV
+    from infrastructure.acquisition.process_governance import stage6_dispatch as S6
+    s = govdb_env
+    monkeypatch.setattr(SRV.gdb, "session_scope", lambda: contextlib.nullcontext(s))
+    dids = []
+    for i, (tier, label, reps) in enumerate(
+            (t, lab, r) for t in ("A", "B", "C", "D") for lab in (None, "school_bell_table", "target_absent")
+            for r in (("text",), ("image",))):
+        did = f"SVS{i:03d}"
+        dids.append(did)
+        _seed_record(s, did, f"{did}:r", tier, label=label, reps=reps)
 
     def snapshot():
-        cands = json.dumps(SRV.handoff_candidates(), sort_keys=True, default=str)
-        recs = REL.load_districts_records(gov_session, dids)
-        dec = json.dumps({d: [REL.decide(r) for r in rs] for d, rs in recs.items()}, sort_keys=True, default=str)
-        return cands, dec, recs
+        cands = [r for r in SRV.handoff_candidates() if r["district_id"] in dids]
+        recs = REL.load_districts_records(s, dids)
+        dec = {d: [REL.decide(r) for r in rs] for d, rs in recs.items()}
+        rel = {d: S6.district_release_input(s, d) for d in dids}
+        return json.dumps([cands, dec, rel], sort_keys=True, default=str), recs
 
-    c0, d0, recs = snapshot()
-    _temp_screen_verdict(gov_session)
-    n = 0
+    before, recs = snapshot()
+    assert len(recs) == len(dids) == 24
+    cfg = S5S.load_config()
     for did, rs in recs.items():
         for r in rs:
             final = "reject" if REL.decide(r)["decision"] == "send" else "keep"
-            S5S.persist_verdict(gov_session, {**_row(r["rec_key"], final), "district_id": did})
-            n += 1
-    assert n > 0
-    c1, d1, _ = snapshot()
-    gov_session.rollback()
-    assert c0 == c1 and d0 == d1
+            item = {"rec_key": r["rec_key"], "send_hash": "h"}
+            S5S.persist_verdict(s, {**_row(r["rec_key"], final), "district_id": did,
+                                    "screen_config_id": cfg["screen_config_id"]})
+            for m in cfg["voters"]:
+                S5S.persist_call(s, S5S.call_row(item, did, cfg, "r", {
+                    "model": m, "ok": True, "answer": final == "keep", "error_kind": None, "provider": None,
+                    "generation_id": None, "booked_cost_usd": 0.0}))
+    assert s.execute(text("SELECT COUNT(*) FROM screen_verdict")).scalar() == 24
+    after, _ = snapshot()
+    assert after == before
+
+
+# ------------------------------------------------------------------ #1272 the acceptance replay's judged set
+def _replay():
+    import importlib.util
+    import sys
+    path = REPO / "docs/technical-notes/production-quality-control-research/2026-12-04-screen-shadow-acceptance-replay-measure.py"
+    spec = importlib.util.spec_from_file_location("screen_shadow_replay", path)
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules["screen_shadow_replay"] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def test_the_replay_never_judges_a_district_on_zero_verdicts():
+    M = _replay()
+
+    def acc(*rks):
+        return [{"rec_key": rk} for rk in rks] + [{"rec_key": None}]
+    written = [{"did": "J1", "acc": acc("J1:a", "J1:c")},          # a verdict + an out-of-scope record
+               {"did": "J2", "acc": acc("J2:c", "J2:x")},          # out of scope + non-canonical: nothing decided
+               {"did": "J3", "acc": acc("J3:n")},                  # unscreenable only
+               {"did": "J4", "acc": []},                           # human-added facts only (no rec_key)
+               {"did": "J5", "acc": acc("J5:a", "J5:u")}]          # one record never screened
+    info = {"J1:a": {"screen": "keep"}, "J1:c": {"screen": None}, "J2:c": {"screen": None},
+            "J3:n": {"screen": "not_screenable:not_text(best_send=image)"},
+            "J5:a": {"screen": "reject"}, "J5:u": {"screen": "unscreened"}}
+    judged, partial, unmeasurable, _ = M.judge_districts(written, info)
+    assert [r["did"] for r, _ in judged] == ["J1"]
+    assert partial == ["J5"] and unmeasurable == ["J2", "J3", "J4"]
