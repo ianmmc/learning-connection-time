@@ -32,7 +32,8 @@ HOW CONSENSUS IS RE-RUN. Per rep: `consensus_school_facts(voters_only, None, ctx
 `starts`/`ends` dict and no `reason` are exactly the groups the judge is consulted on (voters not cross-family agreed
 on start AND end, incl. one-voter groups). Their per-model first-row (start,end) are the voter values. The judge's
 outcome for that (band, school) is read from the STORED rep: accepted with method `judge` (judge value accepted),
-unresolved `implausible` (judge row present but outside 240-510), unresolved with no reason on a rep with
+unresolved with a reason (judge row present but refused downstream: `implausible` 240-510,
+`excluded_school_type`, ...; each reason its own state, #1218), unresolved with no reason on a rep with
 judged=True (judge returned no row for that school), or rep judged=False (judge never called). The stored result is
 cross-checked against a full re-run (fidelity line) so drift of the live roster/labels is visible.
 
@@ -47,7 +48,7 @@ Check-map
       the voters-only re-run vs the stored receipt.
   C2  every judge-accepted group: judge pair vs voter A / voter B / both / NEITHER (+ start-only / end-only),
       split text vs image council and by one-voter-only vs two-voter groups.
-  C3  judge-eligible groups the judge did not resolve: judge row absent (silent), judge row implausible, judge not
+  C3  judge-eligible groups the judge did not resolve: judge row absent (silent), judge row refused downstream (per reason), judge not
       called, judge call errored/truncated; what became of them (unresolved at the end of the run; later accepted
       for the same (district, band, school) by another rep/run).
   C4  gate@8 fate of accepted facts by class (council_agree / judge-matches-a-voter / judge-matches-neither):
@@ -210,8 +211,11 @@ def analyze_rep(rep, ctx):
                 g["pair_match"], g["start_match"], g["end_match"] = pm, sm, em
                 g["cls"] = "both_voters" if len(pm) >= 2 else ("one_voter" if pm else "neither")
         elif g["eligible"]:
-            if g["outcome"] == "unresolved:implausible":
-                g["jstate"] = "judge_row_implausible"
+            if g["outcome"].startswith("unresolved:") and g["outcome"] != "unresolved:disagree":
+                # #1218: a reasoned unresolved outcome on an eligible group means the judge's row was
+                # FOUND and then refused downstream (implausible, excluded_school_type, ...) — never
+                # silence. Each reason is its own state.
+                g["jstate"] = "judge_row_" + g["outcome"].split(":", 1)[1]
             elif not judged:
                 g["jstate"] = "judge_not_called"
             else:
@@ -270,9 +274,10 @@ def c1(R):
               f"judge calls errored/truncated={sum(r['info']['judge_bad'] for r in cur)}")
         el = [g for r in cur for g in r["groups"] if g["eligible"]]
         jacc = sum(g["outcome"] == "judge" for g in el)
-        jimp = sum(g.get("jstate") == "judge_row_implausible" for g in el)
+        refused = Counter(g["jstate"] for g in el if str(g.get("jstate")).startswith("judge_row_"))
         print(f"    judge-eligible groups (voters not cross-family agreed, no reason)={len(el)}: judge row returned "
-              f"(accepted {jacc} + implausible {jimp})={jacc + jimp}; judge silent={sum(g.get('jstate') == 'judge_silent' for g in el)}; "
+              f"(accepted {jacc} + refused downstream {dict(sorted(refused.items()))})={jacc + sum(refused.values())}; "
+              f"judge silent={sum(g.get('jstate') == 'judge_silent' for g in el)}; "
               f"judge not called={sum(g.get('jstate') == 'judge_not_called' for g in el)}; "
               f"judge-eligible groups absent from stored result (drift)={sum(r['info']['drift'] for r in cur)}")
         nfid = sum(r["info"]["fid"] for r in cur)
@@ -515,7 +520,8 @@ def c6(S, R):
         nt = sum(1 for r in rs for g in r["groups"]
                  if new_rule_dem(g) or (g["eligible"] and g.get("jstate") == "judge_silent"))
         nt_ext = nt + sum(1 for r in rs for g in r["groups"]
-                          if g["eligible"] and g.get("jstate") in ("judge_row_implausible", "judge_not_called"))
+                          if g["eligible"] and (g.get("jstate") == "judge_not_called"
+                                                or str(g.get("jstate")).startswith("judge_row_")))
         surv = n_acc - sum(1 for r in rs for g in r["groups"] if new_rule_dem(g))
         if n_acc > 0 and nt > 0:
             base[key] = {"n_acc": n_acc, "nt": nt, "zero_after": surv == 0, "reps": rs}
@@ -525,7 +531,7 @@ def c6(S, R):
     print(f"  records (per dispatch) = {len(per_rec)}; already escalate today (0 accepted facts; before the coverage gate) = {zero_now}")
     print(f"  NEW escalations, base trigger (judge-matches-neither accepted + judge-silent groups): {len(base)} records "
           f"({sum(v['zero_after'] for v in base.values())} of them would drop to 0 accepted after demotion)")
-    print(f"  NEW escalations, extended trigger (+ judge-row-implausible + judge-not-called groups): {len(ext)} records")
+    print(f"  NEW escalations, extended trigger (+ judge row refused downstream (implausible / excluded type / ...) + judge-not-called groups): {len(ext)} records")
     # alternates
     alts, sent_hist = {}, defaultdict(set)
     for r in P:
