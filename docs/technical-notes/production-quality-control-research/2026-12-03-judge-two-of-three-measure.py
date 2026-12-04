@@ -212,6 +212,8 @@ def analyze_rep(rep, ctx):
         elif g["eligible"]:
             if g["outcome"] == "unresolved:implausible":
                 g["jstate"] = "judge_row_implausible"
+            elif g["outcome"] == "unresolved:judge_disagrees":
+                g["jstate"] = "judge_disagrees"     # #1214: the judge answered, with two schedules
             elif not judged:
                 g["jstate"] = "judge_not_called"
             else:
@@ -274,6 +276,7 @@ def c1(R):
         print(f"    judge-eligible groups (voters not cross-family agreed, no reason)={len(el)}: judge row returned "
               f"(accepted {jacc} + implausible {jimp})={jacc + jimp}; judge silent={sum(g.get('jstate') == 'judge_silent' for g in el)}; "
               f"judge not called={sum(g.get('jstate') == 'judge_not_called' for g in el)}; "
+              f"judge_disagrees={sum(g.get('jstate') == 'judge_disagrees' for g in el)}; "
               f"judge-eligible groups absent from stored result (drift)={sum(r['info']['drift'] for r in cur)}")
         nfid = sum(r["info"]["fid"] for r in cur)
         print(f"    fidelity (full re-run with live roster/labels == stored receipt): {nfid}/{len(cur)} reps = {pct(nfid, len(cur))}")
