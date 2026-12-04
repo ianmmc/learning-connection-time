@@ -41,7 +41,7 @@ def test_offline_lab_builds_the_same_request_key_as_a_paid_run(monkeypatch):
     seen = []
 
     class _Lab:
-        def call(self, cache, key, model, est, invoke, meta=None):
+        def call(self, cache, key, model, est, invoke, meta=None, **kw):
             seen.append(key)
     content = "data:image/png;base64,AAAA"
     XI.call_extract(_Lab(), None, "g/m", content, catalog["g/m"], "p")
@@ -82,7 +82,7 @@ def test_reconcile_cost_order():
     refused = OR.CallResult(model="m", ok=False, error_kind="context")                 # pre-flight
     assert reconcile_cost(refused, 1.0) == (0.0, "not_billed")
     no_gen = OR.CallResult(model="m", ok=False, error_kind="model_unavailable", latency_ms=5, generation_id=None)
-    assert reconcile_cost(no_gen, 1.0) == (0.0, "no_generation")
+    assert reconcile_cost(no_gen, 1.0) == (0.0, "refused_4xx")                       # #1187: a 4xx refusal
     partial = _res(ok=False, cost_usd=None, content="half", error_kind="other")
     assert reconcile_cost(partial, 1.0, lambda g: 0.003) == (0.003, "generation")
     assert reconcile_cost(partial, 1.0, lambda g: None) == (1.0, "estimate")          # unknown -> conservative
@@ -134,11 +134,13 @@ def test_runner_settles_caches_ok_and_does_not_cache_errors(tmp_path):
 
 
 def test_runner_books_the_estimate_when_the_call_raises(tmp_path):
+    """Any exception books the estimate — except BillingAuthError (never billed, #1196, see the review
+    tests)."""
     lab, g = _lab(tmp_path)
 
     def boom():
-        raise OR.BillingAuthError("402")
-    with pytest.raises(OR.BillingAuthError):
+        raise ConnectionResetError("reset")
+    with pytest.raises(ConnectionResetError):
         lab.call(CACHE.ResponseCache(tmp_path, "x"), "k", "m", 0.03, boom)
     assert g.spent == pytest.approx(0.03)
 
@@ -251,28 +253,28 @@ def _v(v, cost=0.001, model="m"):
             "cost": cost, "latency_ms": 100, "model": model, "provider": "P"}
 
 
-def test_metrics_holds_are_excluded_from_auto_and_resolved_e2e():
+def test_judge_rule_holds_are_excluded_from_auto_and_resolved_e2e():
     rows = [_row("D1:a", "pos"), _row("D1:b", "pos"), _row("D2:c", "neg")]
     comp = ("a/x", "b/y", "c/z")
     V = {"a/x": {"D1:a": _v(True), "D1:b": _v(True), "D2:c": _v(False)},
          "b/y": {"D1:a": _v(True), "D1:b": _v(False), "D2:c": _v(False)},
          "c/z": {"D1:b": {"source": "lab", "ok": True, "content": "garbage", "cost": 0.002, "latency_ms": 50}}}
-    m = SCR.metrics(SCR.outcomes(rows, comp, V))
-    assert m["n"] == 3 and m["hold_rate"]["k"] == 1 and m["recall_auto"] == rate(1, 1)
-    assert m["recall_e2e_human_on_hold"] == rate(2, 2) and m["judge_rate"]["k"] == 1
+    m = SCR.rule_metrics(SCR.rule_outcomes(rows, comp, V, "judge"))
+    assert m["n"] == 3 and m["to_review"]["k"] == 1 and m["recall_auto"] == rate(1, 1)
+    assert m["recall"] == rate(2, 2) and m["third_model_calls"] == 1 and not m["incomplete"]
     assert m["cost_per_1000_records_usd"] == pytest.approx(1000 * (0.006 + 0.002) / 3, abs=1e-3)
 
 
 def test_missing_judge_response_is_unmeasured_not_a_hold():
     rows = [_row("D1:a", "pos")]
     V = {"a/x": {"D1:a": _v(True)}, "b/y": {"D1:a": _v(False)}, "c/z": {}}
-    outs = SCR.outcomes(rows, ("a/x", "b/y", "c/z"), V)
-    assert outs[0]["unmeasured"] and SCR.metrics(outs)["n"] == 0
+    outs = SCR.rule_outcomes(rows, ("a/x", "b/y", "c/z"), V, "judge")
+    assert outs[0]["unmeasured"] and SCR.rule_metrics(outs)["n"] == 0
 
 
 def test_empty_sweep_reports_nothing_measured(tmp_path):
-    m = SCR.metrics([])
-    assert m["n"] == 0 and m["recall_auto"]["p"] is None and wilson(0, 0) == (None, None)
+    m = SCR.rule_metrics([])
+    assert m["n"] == 0 and m["recall"]["p"] is None and wilson(0, 0) == (None, None)
     p = SC.build("screen", "screen-x", {"fingerprint": "f"}, 0, {}, {})
     assert p["verdict"] == NOTHING_MEASURED
     path = SC.write("screen", p, ddir=tmp_path)
@@ -283,7 +285,7 @@ def _args(**kw):
     import argparse
     base = dict(spend=False, cap_usd=None, scope=None, workers=1, pin=None, no_receipt=False,
                 models="a/x,b/y,c/z", judges=None, bar_recall=0.97, bar_spec=0.95, pin_sample=10,
-                report_also=None, sample=None, rules=None, rule_pair=None)
+                report_also=None, sample=None, rules=None, rule_pair=None, rule="hold_on_disagreement")
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -300,7 +302,8 @@ def test_run_screen_offline_end_to_end(tmp_path, monkeypatch):
     out = CLIMOD.run_screen(_args(), rows=rows)
     assert out["verdict"] == "MEASURED" and out["spend"]["mode"] == "offline"
     rec = out["test_scorecards"][0]
-    assert rec["rank"] == "recommended" and rec["n"] == 12 and rec["recall_auto"]["p"] == 1.0
+    assert rec["rank"] == "recommended" and rec["n"] == 12 and rec["recall"]["p"] == 1.0
+    assert rec["rule"] == "hold_on_disagreement" and rec["third"] is None
     assert out["reference"]["fingerprint"] and Path(out["receipt_path"]).exists()
     assert out["rule_comparison"] == []                          # no --rules: nothing compared
 
@@ -318,9 +321,11 @@ def test_run_screen_rule_comparison_on_test(tmp_path, monkeypatch):
                                   rule_pair=["a/x,b/y"]), rows=rows)
     got = {(t["rule"], t["third"]) for t in out["rule_comparison"]}
     assert got == {("judge", "c/z"), ("either_keeps", None), ("any_of_three", "c/z"),
-                   ("disagreement_to_human", None)}
+                   ("hold_on_disagreement", None)}                 # the old name is an alias
     for t in out["rule_comparison"]:
         assert t["n"] == 12 and t["recall"]["p"] == 1.0 and set(t["by_tier"]) == {"A", "B"}
+    from infrastructure.acquisition.process_governance.council_lab.report import print_report
+    print_report(out)                                            # the printer reads the receipt's shape
 
 
 def test_run_screen_with_no_rows_writes_a_nothing_measured_receipt(tmp_path, monkeypatch):
@@ -355,8 +360,9 @@ def test_pin_spec_parsing():
 
 def test_estimates_are_conservative():
     entry = {"pricing": {"prompt": "0.000001", "completion": "0.000002", "image": "0"}}
-    est = CLI.estimate_cost(entry, 1000, 600)
-    assert est == pytest.approx(2 * 1000 * 1e-6 + (600 + OR.MAX_TOKENS_CEILING) * 2e-6)
+    est = CLI.estimate_cost(entry, 1000, 600)           # every attempt + the ceiling retry (#1188)
+    assert est == pytest.approx((1 + OR.TRANSIENT_RETRIES) * (1000e-6 + 600 * 2e-6)
+                                + 1000e-6 + OR.MAX_TOKENS_CEILING * 2e-6)
     import base64
     import struct
     png = b"\x89PNG\r\n\x1a\n" + b"\x00\x00\x00\rIHDR" + struct.pack(">II", 1280, 9000) + b"\x08\x02\x00\x00\x00"
@@ -393,9 +399,9 @@ def test_image_council_consults_the_judge_only_on_unresolved(monkeypatch):
 
 def test_facts_by_record_drops_excluded_and_human_added():
     receipts = {"D1": {"bands": {"elementary": {"schools": [
-        {"fact_id": 1}, {"fact_id": 2, "excluded": True}, {"fact_id": 3, "human_added": True}, {"fact_id": 9}]}}}}
-    sf = {i: {"rec_key": "D1:a", "source_file": "page.txt", "school": f"S{i}", "start_time": "08:00",
-              "end_time": "14:00"} for i in (1, 2, 3)}
+        {"fact_id": i, "school": f"S{i}", "start_time": "08:00", "end_time": "14:00", "rec_key": "D1:a", **x}
+        for i, x in ((1, {}), (2, {"excluded": True}), (3, {"human_added": True}), (9, {}))]}}}}
+    sf = {i: {"rec_key": "D1:a", "source_file": "page.txt"} for i in (1, 2, 3)}       # 9: no fact row
     out = XI._facts_by_record(receipts, sf)
     assert [f["school"] for f in out["D1:a"]] == ["S1"]
 
@@ -414,10 +420,9 @@ def test_1128_replay_passes_productions_consensus_context(tmp_path, monkeypatch)
              "calls": [{"model": "v1", "role": "voter", "facts": []}, {"model": "v2", "role": "voter", "facts": []}]},
             {"rec_key": "0100270:bb", "file": "page.txt", "kind": "text"}]}}))   # #332: no calls
     monkeypatch.setattr(JR.paths, "ACQUISITION", tmp_path / "acq")      # _dump_partial must not touch real data
-    monkeypatch.setattr(R7, "_require_key", lambda: None)
     monkeypatch.setattr(R7, "district_dirs", lambda ids: {"0100270": "dir"})
     monkeypatch.setattr(R7, "resolve_content", lambda *a: "text")
-    monkeypatch.setattr(R7, "_call", lambda *a, **k: OR.CallResult(model="j", ok=True, content="[]"))
+    monkeypatch.setattr(R7, "_call", lambda *a, **k: OR.CallResult(model="j", ok=True, content="[]", cost_usd=0.0))
     monkeypatch.setattr(R7, "consensus_context_for_district",
                         lambda did, labels: {"labels_by_rec": labels, "roster_by_band": {"high": ["Only HS"]},
                                              "roster_recs": {}})
@@ -426,7 +431,9 @@ def test_1128_replay_passes_productions_consensus_context(tmp_path, monkeypatch)
     seen = []
     monkeypatch.setattr(JR.AGG, "consensus_school_facts",
                         lambda rows, judge=None, context=None: seen.append(context) or ([], []))
-    out = JR.replay_judge("zz", root=tmp_path, council_id="low-cost-text",
+    lab = Lab(governor=Governor(1.0, tmp_path / "l.jsonl", "s", "r"), catalog={"qwen/qwen3-235b-a22b-2507": {}})
+    out = JR.replay_judge("zz", root=tmp_path, council_id="low-cost-text", lab=lab,
+                          cache=CACHE.ResponseCache(tmp_path, "judge"),
                           labels={"0100270:aa": "district_hub_by_band"})
     assert out["aggregate"]["reps_replayed"] == 1
     assert seen and all(c is not None and c["roster_by_band"] == {"high": ["Only HS"]} for c in seen)
@@ -454,9 +461,9 @@ def test_image_telemetry_is_receipt_serializable_with_mixed_error_kinds(tmp_path
     ("any_of_three", False, False, False, "reject", True),      # reject only on three no's
     ("any_of_three", False, False, None, "hold", True),
     ("any_of_three", None, True, None, "hold", False),
-    ("disagreement_to_human", True, True, None, "keep", False),
-    ("disagreement_to_human", True, False, None, "human", False),
-    ("disagreement_to_human", None, False, None, "human", False),
+    ("disagreement_to_human", True, True, None, "keep", False),     # alias of hold_on_disagreement
+    ("disagreement_to_human", True, False, None, "hold", False),
+    ("disagreement_to_human", None, False, None, "hold", False),
     ("judge", True, False, False, "reject", True),
     ("judge", True, False, None, "hold", True),
 ])

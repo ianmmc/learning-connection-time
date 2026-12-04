@@ -50,16 +50,9 @@ def validate(cfg: dict) -> None:
             raise ConfigError(
                 f"council '{cid}': model '{m}' is not in the FAMILY catalog — add it to "
                 f"common.model_families.FAMILY (with its family bucket) before using it in a council config")
-    vf = [family_of(v) for v in voters]
-    if vf[0] == vf[1]:
-        raise ConfigError(
-            f"council '{cid}': the two voters must be different families "
-            f"(both are '{vf[0]}': {voters[0]}, {voters[1]})")
-    jf = family_of(judge)
-    if jf in vf:
-        raise ConfigError(
-            f"council '{cid}': the judge must be a third family distinct from both voters "
-            f"(judge '{judge}' is '{jf}', which collides with a voter)")
+    err = diversity_error(voters, judge)
+    if err:
+        raise ConfigError(f"council '{cid}': {err}")
     # Vision guard (GitHub #82): an image-input council read image reps, so EVERY member — both voters
     # and the judge — must be vision-capable. This is the check that would have caught the dead
     # deepseek-v3.2 image judge (text-only → every judge call 404'd) at config-load instead of at run.
@@ -80,6 +73,23 @@ def validate(cfg: dict) -> None:
             raise ConfigError(
                 f"council '{cid}': no usable prompt for model '{m}' (resolved prompt_id={pid!r}); "
                 f"add a `prompts.default` (or per-model entry) naming a known prompt")
+
+
+def diversity_error(voters, judge) -> "str | None":
+    """The REQ-056 family rule, alone: two voters of different families and, when a judge is given, a
+    judge of a third family. None when it holds, else the reason. `validate()` applies it to shipped
+    configs; the Council Lab applies the SAME function to candidate compositions (which are not yet in
+    the curated FAMILY catalog, so they cannot pass the rest of `validate()`)."""
+    vf = [family_of(v) for v in voters]
+    if vf[0] == vf[1]:
+        return (f"the two voters must be different families "
+                f"(both are '{vf[0]}': {voters[0]}, {voters[1]})")
+    if judge:
+        jf = family_of(judge)
+        if jf in vf:
+            return (f"the judge must be a third family distinct from both voters "
+                    f"(judge '{judge}' is '{jf}', which collides with a voter)")
+    return None
 
 
 PROVENANCE_KEYS = ("lab_run_id", "reference_fingerprint")

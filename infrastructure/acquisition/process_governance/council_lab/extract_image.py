@@ -1,10 +1,12 @@
 """Council Lab task `extract-image`: score image-council members against VERIFIED truth.
 
-Verified truth = the gate@8-approved facts that Stage 9 wrote to `lct_db`: the latest `approved`
-`stage8_approval` receipt per district whose approval Stage 9 stamped `incorporated` (the governance-side
-ledger of the LCT write — written only AFTER the LCT commit, so it never claims a row that is not there;
-this package may not import the LCT database layer). Facts a human excluded or added are not council
-facts and are left out.
+Verified truth = the gate@8-approved facts that Stage 9 wrote to `lct_db`. Per district the NEWEST
+`stage8_approval` row (append-only; its newest row of any disposition is the live decision, #1190) must be
+`approved` AND stamped `incorporated` by Stage 9 (the governance-side ledger of the LCT write — written
+only AFTER the LCT commit, so it never claims a row that is not there; this package may not import the
+LCT database layer). Each truth fact is the receipt's own school entry — its override-effective
+start/end (#1184); `school_fact` supplies only the `source_file`. Facts a human excluded or added are
+not council facts and are left out; a fact with no `rec_key` cannot be tied to a record and is skipped.
 
 Unit = one record with approved facts, read as the IMAGE production would send for it
 (`release._best_image` over the record's image representations — the rendered page screenshot first).
@@ -18,7 +20,9 @@ once through production `stage7_run._call` (the image council's prompt); each ca
 alone AND as the image council with the fixed voter — production consensus with production's per-rep
 context, the configured judge consulted only when that pair leaves schools unresolved (the judge reads
 the same image, so its one response is shared by every pairing). A truth fact is recovered when an
-extracted fact matches its (start, end) within ±15 min (`aggregate.TOL`), one-to-one.
+extracted fact matches its (start, end) within ±15 min (`aggregate.TOL`), one-to-one. Solo rows pass
+through the same per-row gate consensus applies (`aggregate.normalize_row`: known band, parseable times,
+12-hour end normalised), so solo and council recall are scored on the same rows (#1191).
 """
 from __future__ import annotations
 
@@ -46,8 +50,28 @@ SEED = 20261203
 
 
 # ------------------------------------------------------------------ the reference set
+APPROVALS_SQL = ("SELECT district_id, approval_id, disposition, created_at, receipt_json FROM stage8_approval "
+                 "ORDER BY district_id, created_at DESC, approval_id DESC")
+INCORPORATED_SQL = ("SELECT district_id, fingerprints_json FROM state_event "
+                    "WHERE stage = 9 AND checkpoint = 'incorporated'")
+REPRESENTATION_SQL = ("SELECT rec_key, filename, file_kind, source FROM representation "
+                      "WHERE rec_key = ANY(:k) ORDER BY rec_key, filename")     # #1199: deterministic pick
+
+
+def live_approvals(rows, incorporated: set) -> dict:
+    """{district_id: (approval_id, receipt)} — per district the NEWEST row (rows in any order; newest by
+    created_at, then approval_id) must be `approved` and its (district, approval_id) incorporated."""
+    newest = {}
+    for did, aid, disp, created, receipt in rows:
+        cur = newest.get(did)
+        if cur is None or (str(created), aid) > (str(cur[3]), cur[1]):
+            newest[did] = (did, aid, disp, created, receipt)
+    return {did: (aid, receipt) for did, (_d, aid, disp, _c, receipt) in sorted(newest.items())
+            if disp == "approved" and (did, aid) in incorporated}
+
+
 def _facts_by_record(receipts: dict, sf: dict) -> dict:
-    """{rec_key: [truth fact]} — receipt schools that are council facts (not excluded, not human-added)."""
+    """{rec_key: [truth fact]} from the frozen receipt's school entries (override-effective times)."""
     out = defaultdict(list)
     for did, rc in receipts.items():
         for band, bd in (rc.get("bands") or {}).items():
@@ -57,37 +81,33 @@ def _facts_by_record(receipts: dict, sf: dict) -> dict:
                 f = sf.get(s.get("fact_id"))
                 if f is None:
                     continue
-                out[f["rec_key"]].append({"district_id": did, "band": band, "school": f["school"],
-                                          "start": f["start_time"], "end": f["end_time"],
-                                          "source_file": f["source_file"], "fact_id": s.get("fact_id")})
+                rk = s.get("rec_key") or f.get("rec_key")
+                if not rk:
+                    continue                                         # #1198: cannot be tied to a record
+                out[rk].append({"district_id": did, "band": band, "school": s.get("school"),
+                                "start": s.get("start_time"), "end": s.get("end_time"),
+                                "source_file": f.get("source_file"), "fact_id": s.get("fact_id")})
     return out
 
 
 def load_reference() -> list:
     """READ-ONLY. [{rec_key, district_id, ddir, file, truth}] — see the module docstring."""
     with gdb.get_engine().connect() as c:
-        approvals = c.execute(text(
-            "SELECT DISTINCT ON (district_id) district_id, approval_id, receipt_json FROM stage8_approval "
-            "WHERE disposition = 'approved' ORDER BY district_id, created_at DESC")).all()
         incorporated = set()
-        for did, fj in c.execute(text(
-                "SELECT district_id, fingerprints_json FROM state_event "
-                "WHERE stage = 9 AND checkpoint = 'incorporated'")):
+        for did, fj in c.execute(text(INCORPORATED_SQL)):
             try:
-                incorporated.add((did, (json.loads(fj or "{}") or {}).get("approval_id")))
+                fp = fj if isinstance(fj, dict) else (json.loads(fj or "{}") or {})
             except (TypeError, ValueError):
                 continue
-        receipts = {d: (json.loads(rj) if isinstance(rj, str) else rj)
-                    for d, a, rj in approvals if (d, a) in incorporated}
-        sf = {r.fact_id: {"rec_key": r.rec_key, "source_file": r.source_file, "school": r.school,
-                          "start_time": r.start_time, "end_time": r.end_time}
-              for r in c.execute(text("SELECT fact_id, rec_key, source_file, school, start_time, end_time "
-                                      "FROM school_fact WHERE district_id = ANY(:d)"), {"d": list(receipts)})}
+            incorporated.add((did, fp.get("approval_id")))
+        live = live_approvals(c.execute(text(APPROVALS_SQL)).all(), incorporated)
+        receipts = {d: (json.loads(rj) if isinstance(rj, str) else rj) for d, (_a, rj) in live.items()}
+        sf = {r.fact_id: {"rec_key": r.rec_key, "source_file": r.source_file}
+              for r in c.execute(text("SELECT fact_id, rec_key, source_file FROM school_fact "
+                                      "WHERE district_id = ANY(:d)"), {"d": list(receipts)})}
         facts = _facts_by_record(receipts, sf)
         reps = defaultdict(list)
-        for rk, fn, kind, src in c.execute(text(
-                "SELECT rec_key, filename, file_kind, source FROM representation WHERE rec_key = ANY(:k)"),
-                {"k": list(facts)}):
+        for rk, fn, kind, src in c.execute(text(REPRESENTATION_SQL), {"k": list(facts)}):
             if kind == KIND and fn:
                 reps[rk].append({"filename": fn, "file_kind": kind, "source": src})
     ddirs = R7.district_dirs({rk.split(":", 1)[0] for rk in facts})
@@ -141,6 +161,20 @@ def match(truth: list, extracted: list, tol: int = AGG.TOL) -> dict:
     return {"per_truth": per, "unmatched_extracted": len(ext) - len(used)}
 
 
+def solo_facts(rows: list) -> list:
+    """One reader's parsed rows as scoreable facts, after the SAME per-row gate consensus applies
+    (`aggregate.normalize_row`) — so solo recall and council recall compare like with like (#1191)."""
+    out = []
+    for r in rows or []:
+        nr = AGG.normalize_row(r)
+        if nr is None:
+            continue
+        b, s_, e = nr
+        out.append({"band": b, "school": r.get("school_name"),
+                    "start": f"{s_ // 60:02d}:{s_ % 60:02d}", "end": f"{e // 60:02d}:{e % 60:02d}"})
+    return out
+
+
 def call_extract(lab, cache, model: str, content: str, entry: dict, prompt_id: str, pin: dict = None):
     """One image extraction through the lab gate -> production `stage7_run._call` (the image council's
     prompt, production max_tokens sizing), with an optional provider pin and the lab seed."""
@@ -149,10 +183,11 @@ def call_extract(lab, cache, model: str, content: str, entry: dict, prompt_id: s
                         allow_fallbacks=(pin or {}).get("allow_fallbacks", True),
                         seed=SEED if CLI.supports(entry, "seed") else None)
     key = extract_key(model, prompt_id, KIND, mt, content, extra or None)
-    est = CLI.estimate_cost(entry, CLI.estimate_prompt_tokens(content), mt, images=1)
-    return lab.call(cache, key, model, est,
+    pt = CLI.estimate_prompt_tokens(content)
+    return lab.call(cache, key, model, CLI.estimate_cost(entry, pt, mt, images=1),
                     lambda: R7._call(model, prompt_id, KIND, content, extra_body=extra or None),
-                    {"task": TASK, "pin": pin})
+                    {"task": TASK, "pin": pin},
+                    attempt_est=CLI.estimate_attempt_cost(entry, pt, mt, images=1))
 
 
 def rows_of(rec) -> "list | None":

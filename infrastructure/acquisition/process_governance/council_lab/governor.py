@@ -8,8 +8,11 @@ pre-estimate would exceed the cap. After the call the reservation is settled to 
   * OpenRouter's `usage.cost` from the stream (the billed amount) when present;
   * else, for a call that reached the provider, the generation record (`GET /generation?id=`);
   * else the pre-estimate itself (conservative — an unknown cost is never booked as zero);
-  * a pre-flight refusal that never reached the provider (`CallResult.was_billed` False), or a failed
-    call that never produced a generation (no generation id, no content, no tokens), books 0.
+  * a pre-flight refusal that never reached the provider (`CallResult.was_billed` False), or an HTTP
+    4xx the provider refused before any chunk, books 0; a timeout / connection failure before the
+    first chunk books the estimate (it may still be billed, #1187);
+  * reported usage after transient re-attempts adds one attempt's estimate per re-attempt (#1188).
+Over-booking a call that was in fact free is the smaller error; the ledger never books BELOW spend.
 
 The 2026-12-02 sieve run saw OpenRouter's key-usage delta run $1.37 ABOVE its ledger because error
 calls were settled at $0. Here an errored call that reached the provider is reconciled like any other.
@@ -18,6 +21,7 @@ A run also snapshots the key's cumulative usage before and after, so the receipt
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 from pathlib import Path
@@ -65,15 +69,36 @@ class Governor:
         return self.spent - self.spent_at_start
 
 
-def reconcile_cost(res, est: float, generation_cost: Optional[Callable] = None) -> tuple:
-    """(cost, source) for one `openrouter.CallResult` — see the module docstring for the order."""
+# An HTTP 4xx that the SDK raised before any chunk: the request was refused, never generated, never
+# billed (404 no endpoints, 400 context, 429 rate limit). The SDK's message format is "Error code: NNN".
+_REFUSED_4XX = re.compile(r"Error code: 4\d\d\b")
+
+
+def _refused_before_generation(res) -> bool:
+    if res.ok or res.generation_id or res.content or res.prompt_tokens or res.completion_tokens:
+        return False
+    return res.error_kind in ("model_unavailable", "context") or bool(_REFUSED_4XX.search(res.error or ""))
+
+
+def reconcile_cost(res, est: float, generation_cost: Optional[Callable] = None,
+                   attempt_est: Optional[float] = None) -> tuple:
+    """(cost, source) for one `openrouter.CallResult` — never BELOW what may have been billed:
+      * `usage.cost` when reported; if the client re-attempted after transient errors (#1188), each
+        re-attempt's billing is unknown (a failed attempt reports no usage), so `transient_retries` x
+        one attempt's estimate is added ("usage+retries");
+      * a pre-flight refusal (`was_billed` False) or an HTTP 4xx refused before any chunk -> 0 (#1187);
+      * else the generation record, when there is an id;
+      * else the full pre-estimate — including a timeout / connection failure before the first chunk,
+        which the provider may still bill (#1187)."""
     if res.cost_usd is not None:
+        if res.transient_retries:
+            per = attempt_est if attempt_est is not None else est
+            return float(res.cost_usd) + res.transient_retries * per, "usage+retries"
         return float(res.cost_usd), "usage"
     if not res.was_billed:
         return 0.0, "not_billed"
-    if not res.ok and not res.generation_id and not res.content \
-            and not res.prompt_tokens and not res.completion_tokens:
-        return 0.0, "no_generation"      # refused before any chunk (4xx/connect): nothing was generated
+    if _refused_before_generation(res):
+        return 0.0, "refused_4xx"
     if res.generation_id and generation_cost is not None:
         try:
             c = generation_cost(res.generation_id)

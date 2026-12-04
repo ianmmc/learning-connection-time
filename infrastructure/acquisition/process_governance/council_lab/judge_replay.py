@@ -27,6 +27,7 @@ from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.stage6_handoff import councils as C6
 from infrastructure.acquisition.stage6_handoff import prompts as P
+from infrastructure.acquisition.stage7_extract import openrouter as OR
 from infrastructure.acquisition.stage7_extract import parse as PARSE
 from infrastructure.acquisition.stage7_extract import validate as VALID
 from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
@@ -77,11 +78,13 @@ def live_labels() -> dict:
         return dict(s.execute(_sql("SELECT rec_key, primary_label FROM label")).fetchall())
 
 
-def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str = "image",
+def replay_judge(handoff_hash: str, *, lab, cache, judge_model: str = None, council_id: str = "image",
                  root=None, gt_path: str = None, limit: int = None, labels: dict = None) -> dict:
     """Replay `judge_model` (default: the council's configured judge) on every escalated rep in
     `handoff_hash`'s receipts. Returns per-rep stats + an aggregate + baseline-vs-candidate GT
-    scorecards. Makes one paid judge call per escalated rep (up to `limit`).
+    scorecards. One judge call per escalated rep (up to `limit`), each through the lab gate (#1192):
+    `lab.call` -> cache -> governor (hard cap, ledger). An offline `lab` (no governor) reads the cache
+    only; an escalation whose judge response is not cached is counted `not_cached`, never bought.
 
     #1128: consensus runs with production's per-rep context (`stage7_run.consensus_context_for_district`
     + `_rep_consensus_context`: band grain from the label, the Stage-1 roster) — without it a replay can
@@ -90,7 +93,7 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
     cfg = C6.get(council_id)
     judge_model = judge_model or cfg["judge"]
     prompt_id = P.select_prompt_id(cfg, judge_model)
-    R7._require_key()
+    entry = (lab.catalog or {}).get(judge_model, {})
 
     docs = load_receipts(handoff_hash, root)
     # #142 (the #82 shape, again): a CLI-passed --judge candidate never passes councils.validate()'s
@@ -108,7 +111,7 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
     labels = live_labels() if labels is None else labels
 
     per_rep, base_districts, cand_districts = [], {}, {}
-    replayed = 0
+    replayed = not_cached = 0
     for pd in docs:
         did = pd["district_id"]
         ddir = ddirs.get(did)
@@ -124,22 +127,26 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
                 continue
             # escalation: replay the candidate judge on the SAME on-disk rep the voters read
             content = R7.resolve_content(ddir, rep["rec_key"], rep["file"], rep["kind"])
-            jres = R7._call(judge_model, prompt_id, rep["kind"], content)
-            jfacts = PARSE.parse_schedules(jres.content) if jres.ok else []
+            jres = _judge_call(lab, cache, judge_model, prompt_id, rep["kind"], content, entry)
+            if jres is None or jres.get("refused"):
+                not_cached += 1
+                cand_acc.extend(_tag([dict(f) for f in b_acc], rep))
+                continue
+            jfacts = PARSE.parse_schedules(jres.get("content") or "") if jres.get("ok") else []
             c_acc, c_unres = AGG.consensus_school_facts(voter_rows, {judge_model: jfacts}, context=rep_ctx)
             cand_acc.extend(_tag([dict(f) for f in c_acc], rep))
             replayed += 1
             resolved = len(b_unres) - len(c_unres)
             per_rep.append({
                 "district": did, "rec_key": rep["rec_key"], "file": rep["file"],
-                "judge_ok": jres.ok, "judge_error": jres.error,
-                "cost_usd": jres.cost_usd or 0.0, "n_judge_facts": len(jfacts),
+                "judge_ok": bool(jres.get("ok")), "judge_error": jres.get("error"),
+                "cost_usd": jres.get("cost") or 0.0, "n_judge_facts": len(jfacts),
                 "n_prior_unresolved": len(b_unres), "n_resolved": resolved,
                 "n_still_unresolved": len(c_unres)})
             # Per-rep progress + incremental persistence (a big VL judge is ~25-40s/call; a buffered run
             # is invisible + unrecoverable if interrupted). Flush so it streams; dump partials to disk.
             print(f"  [rep {replayed}] {did} {rep['file'][:20]:20s} "
-                  f"{'ok' if jres.ok else 'ERR'} ${jres.cost_usd or 0.0:.4f} "
+                  f"{'ok' if jres.get('ok') else 'ERR'} ${jres.get('cost') or 0.0:.4f} "
                   f"resolved {resolved}/{len(b_unres)}  (facts={len(jfacts)})", flush=True)
             _dump_partial(handoff_hash, judge_model, per_rep)
         base_districts[did] = {"district_id": did, "name": pd.get("name", ""), "accepted": base_acc,
@@ -149,7 +156,7 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
 
     ok = sum(1 for r in per_rep if r["judge_ok"])
     agg = {
-        "reps_replayed": len(per_rep),
+        "reps_replayed": len(per_rep), "not_cached": not_cached,
         "judge_calls_ok": ok, "judge_calls_err": len(per_rep) - ok,
         "prior_unresolved": sum(r["n_prior_unresolved"] for r in per_rep),
         "resolved": sum(r["n_resolved"] for r in per_rep),
@@ -161,6 +168,20 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
         out["gt_baseline"] = VALID.score_run({"districts": base_districts}, gt)
         out["gt_candidate"] = VALID.score_run({"districts": cand_districts}, gt)
     return out
+
+
+def _judge_call(lab, cache, model, prompt_id, kind, content, entry):
+    """One judge call through the lab gate, keyed like the extraction cache (model, prompt, kind,
+    max_tokens, content)."""
+    from infrastructure.acquisition.process_governance.council_lab import client as CLI
+    from infrastructure.acquisition.process_governance.council_lab.cache import extract_key
+    mt = OR.size_max_tokens(R7._content_n_times(kind, content))
+    pt = CLI.estimate_prompt_tokens(content)
+    images = 1 if kind == "image" else 0
+    return lab.call(cache, extract_key(model, prompt_id, kind, mt, content), model,
+                    CLI.estimate_cost(entry, pt, mt, images=images),
+                    lambda: R7._call(model, prompt_id, kind, content), {"task": "judge-replay"},
+                    attempt_est=CLI.estimate_attempt_cost(entry, pt, mt, images=images))
 
 
 def _dump_partial(handoff_hash: str, judge_model: str, per_rep: list) -> None:
@@ -206,7 +227,15 @@ def main(argv=None):
     ap.add_argument("--council", default="image")
     ap.add_argument("--gt", help="path to gt_proposals.json (default: newest gt_curation)")
     ap.add_argument("--limit", type=int, help="cap the number of judge calls (cheap sanity run)")
+    ap.add_argument("--spend", action="store_true", help="make missing paid judge calls (default: cache only)")
+    ap.add_argument("--cap-usd", type=float, help="hard cap on this scope's ledger total (required with --spend)")
+    ap.add_argument("--scope", help="budget scope name (default: judge-replay)")
     a = ap.parse_args(argv)
+    if a.spend and a.cap_usd is None:
+        raise SystemExit("--spend requires --cap-usd (the hard cap for this scope)")
+    from infrastructure.acquisition.process_governance.council_lab import cache as CACHE
+    from infrastructure.acquisition.process_governance.council_lab.cli import _lab
+    lab, _gov, _cat = _lab(a, "judge-replay", f"judge-replay-{a.handoff_hash}")
     gt_path = a.gt
     if gt_path is None:
         from infrastructure.acquisition.process_governance.stage7_run import default_gt_path
@@ -214,8 +243,8 @@ def main(argv=None):
             gt_path = default_gt_path()
         except Exception:
             gt_path = None
-    out = replay_judge(a.handoff_hash, judge_model=a.judge, council_id=a.council,
-                       gt_path=gt_path, limit=a.limit)
+    out = replay_judge(a.handoff_hash, lab=lab, cache=CACHE.ResponseCache(CACHE.ROOT, "judge-replay"),
+                       judge_model=a.judge, council_id=a.council, gt_path=gt_path, limit=a.limit)
     _print(out)
 
 

@@ -1,24 +1,29 @@
 """Council Lab command line.
 
-  python -m infrastructure.acquisition.process_governance.council_lab screen [...]
+  python -m infrastructure.acquisition.process_governance.council_lab screen [--rule R] [...]
   python -m infrastructure.acquisition.process_governance.council_lab extract-image [...]
   python -m infrastructure.acquisition.process_governance.council_lab judge-replay <handoff_hash> [...]
-  (a bare `<handoff_hash>` first argument still runs the judge replay, as the single module did)
+  (a command line that does not START with a task name still runs the judge replay, as the single
+  module did — `<hash> --limit 1` and `--limit 1 <hash>` alike)
 
-Default = OFFLINE: cache only, zero spend, every table reproduced from cached responses. `--spend`
-requires `--cap-usd` (a hard cap on the ledger total of `--scope`, cumulative across runs) and routes
-every paid call through the one governor. DB access is read-only. `extract-text` is reserved (not built).
+Default = OFFLINE: cache only, zero spend, every table reproduced from cached responses (no key is
+needed). `--spend` requires `--cap-usd` (a hard cap on the ledger total of `--scope`, cumulative across
+runs) and routes every paid call through the one governor. DB access is read-only. `extract-text` is
+reserved (not built).
+
+The screen's decision rule defaults to `hold_on_disagreement` (the owner's choice, 2026-12-04): agreement
+stands, any non-agreement is a HOLD for a person, no judge. `--rules` additionally compares rules on TEST.
 """
 from __future__ import annotations
 
 import argparse
 import random
 import sys
+import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
 from infrastructure.acquisition.common import paths
-
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.process_governance.council_lab import cache as CACHE
 from infrastructure.acquisition.process_governance.council_lab import client as CLI
@@ -32,6 +37,7 @@ from infrastructure.acquisition.stage6_handoff import councils as C6
 
 TASKS = ("screen", "extract-image", "extract-text", "judge-replay")
 BAKEOFF_PRIOR = "stage5-bakeoff"   # DATA_ROOT/cache/<this>/llm — the v1 screen responses (read-only)
+THIRD_RULES = ("judge", "any_of_three")
 
 
 def _lab(args, task: str, rid: str):
@@ -57,7 +63,7 @@ def _lab(args, task: str, rid: str):
 
 def _spend_block(gov, lab, usage_before) -> dict:
     if gov is None:
-        return {"mode": "offline", "paid_calls": 0, **lab.stats}
+        return {"mode": "offline", **lab.stats}
     usage_after = CLI.key_usage()
     delta = (usage_after - usage_before) if None not in (usage_after, usage_before) else None
     return {"mode": "spend", "scope": gov.scope, "cap_usd": gov.cap, "ledger": str(CACHE.LEDGER),
@@ -79,17 +85,68 @@ def _parallel(jobs, workers: int):
 
 def _parse_pins(specs) -> dict:
     """['model=ProvA,ProvB'] -> {model: {'order': [...], 'allow_fallbacks': False}} ('+' suffix on the
-    provider list allows fallbacks)."""
+    provider list allows fallbacks). A spec without '=' or without a provider is refused (#1189)."""
     out = {}
     for s in specs or []:
-        model, _, provs = s.partition("=")
-        fallbacks = provs.endswith("+")
-        out[model] = {"order": [p for p in provs.rstrip("+").split(",") if p], "allow_fallbacks": fallbacks}
+        model, eq, provs = s.partition("=")
+        order = [p for p in provs.rstrip("+").split(",") if p]
+        if not eq or not model or not order:
+            raise SystemExit(f"--pin {s!r}: expected MODEL=Provider[,Provider][+]")
+        out[model] = {"order": order, "allow_fallbacks": provs.endswith("+")}
     return out
+
+
+def _validate_screen_specs(args, pool: list) -> dict:
+    """Every model named by --pin / --report-also / --rule-pair / --rules is checked against the pool and
+    the family rule BEFORE the first fetch (#1189): a bad spec costs nothing and loses no receipt."""
+    def known(m, flag):
+        if m not in pool:
+            raise SystemExit(f"{flag}: {m!r} is not in the model pool {pool}")
+    pins = _parse_pins(args.pin)
+    for m in pins:
+        known(m, "--pin")
+    for spec in args.report_also or []:
+        parts = spec.split(",")
+        if len(parts) != 3:
+            raise SystemExit(f"--report-also {spec!r}: expected VOTER_A,VOTER_B,JUDGE")
+        for m in parts:
+            known(m, "--report-also")
+        err = C6.diversity_error(parts[:2], parts[2])
+        if err:
+            raise SystemExit(f"--report-also {spec!r}: {err}")
+    for spec in args.rule_pair or []:
+        parts = spec.split(",")
+        if len(parts) != 2:
+            raise SystemExit(f"--rule-pair {spec!r}: expected VOTER_A,VOTER_B")
+        for m in parts:
+            known(m, "--rule-pair")
+        err = C6.diversity_error(parts, None)
+        if err:
+            raise SystemExit(f"--rule-pair {spec!r}: {err}")
+    rules = []
+    for r in [args.rule] + [x for x in (args.rules or "").split(",") if x]:
+        try:
+            rules.append(SCR.canonical_rule(r))
+        except ValueError as e:
+            raise SystemExit(str(e))
+    return {"pins": pins, "primary_rule": rules[0], "rules": list(dict.fromkeys(rules[1:]))}
+
+
+def _comps(rule: str, models: list, judges: list) -> list:
+    """Compositions for `rule`: triples (third family) when the rule consults a third model, else pairs."""
+    if rule in THIRD_RULES:
+        return SCR.compositions(models, judges)
+    return sorted((a, b, None) for a in models for b in models
+                  if a < b and C6.diversity_error([a, b], None) is None)
 
 
 # ------------------------------------------------------------------ screen
 def run_screen(args, rows=None) -> dict:
+    voters = args.models.split(",") if args.models else list(SCR.DEFAULT_MODELS)
+    judges = args.judges.split(",") if args.judges else voters
+    models = sorted(set(voters) | set(judges))
+    specs = _validate_screen_specs(args, models)
+    rule = specs["primary_rule"]
     rows = rows if rows is not None else SCR.load_reference()
     if getattr(args, "sample", None):
         rows = random.Random(SCR.SPLIT_SEED).sample(rows, min(args.sample, len(rows)))
@@ -100,9 +157,6 @@ def run_screen(args, rows=None) -> dict:
     usage_before = CLI.key_usage() if gov else None
     cache = CACHE.ResponseCache(CACHE.ROOT, "screen", priors=[
         (paths.DATA_ROOT / "cache" / BAKEOFF_PRIOR / "llm", SCR.normalize_bakeoff)])
-    voters = args.models.split(",") if args.models else list(SCR.DEFAULT_MODELS)
-    judges = args.judges.split(",") if args.judges else voters
-    models = sorted(set(voters) | set(judges))
 
     def fetch(model, rs, pin=None):
         entry = catalog.get(model, {})
@@ -111,47 +165,51 @@ def run_screen(args, rows=None) -> dict:
         return {r["rec_key"]: v for r, v in zip(rs, res)}
 
     verdicts = {m: fetch(m, usable) for m in voters}
-    for j in judges:                                   # a judge is only asked where voters disagree
+    # #1186: a model that is only ever a THIRD model is fetched exactly where some rule in use consults it
+    # (the judge on non-agreement; any_of_three on a double no) — never assumed from another rule's need.
+    rules_in_use = [rule] + specs["rules"]
+    for j in judges:
         if j in verdicts:
             continue
         need = [r for r in usable if any(
-            SCR.verdict_of(verdicts[a].get(r["rec_key"])) != SCR.verdict_of(verdicts[b].get(r["rec_key"]))
-            or SCR.verdict_of(verdicts[a].get(r["rec_key"])) is None
+            SCR.third_needed(rl, SCR.verdict_of(verdicts[a].get(r["rec_key"])),
+                             SCR.verdict_of(verdicts[b].get(r["rec_key"])))
+            for rl in rules_in_use if rl in THIRD_RULES
             for a, b, jj in SCR.compositions(voters, [j]) if jj == j)]
         verdicts[j] = fetch(j, need)
 
     dev = [r for r in usable if r["split"] == "dev"]
     test = [r for r in usable if r["split"] == "test"]
-    comps = SCR.compositions(voters, judges)
     dev_table = []
-    for c in comps:
-        mm = SCR.metrics(SCR.outcomes(dev, c, verdicts))
-        dev_table.append({"voters": list(c[:2]), "judge": c[2], **mm})
+    for c in _comps(rule, voters, judges):
+        mm = SCR.rule_metrics(SCR.rule_outcomes(dev, c, verdicts, rule), with_residuals=False)
+        dev_table.append({"voters": list(c[:2]), "third": c[2], **mm})
     measured = [t for t in dev_table if t["n"]]
     measured.sort(key=lambda t: SCR.rank_key(t, args.bar_recall, args.bar_spec))
-    # Under 2-of-3 the final verdict is the MAJORITY of the three models whoever judges, so the runner-up
-    # is the best composition over a DIFFERENT model set (else it would repeat the recommendation).
     chosen = measured[:1]
-    if measured:
-        best_set = set(measured[0]["voters"]) | {measured[0]["judge"]}
-        chosen += [t for t in measured if set(t["voters"]) | {t["judge"]} != best_set][:1]
+    if measured and rule in THIRD_RULES:
+        # with a third model the final verdict depends on the model SET; the runner-up uses another set
+        best = set(measured[0]["voters"]) | {measured[0]["third"]}
+        chosen += [t for t in measured if set(t["voters"]) | {t["third"]} != best][:1]
+    else:
+        chosen = measured[:2]
     ranked = [("recommended" if i == 0 else "runner_up", t) for i, t in enumerate(chosen)]
     for spec in args.report_also or []:
         a, b, j = spec.split(",")
-        ranked.append(("comparator", {"voters": [a, b], "judge": j}))
+        ranked.append(("comparator", {"voters": [a, b], "third": j if rule in THIRD_RULES else None}))
     test_cards = []
     for label, t in ranked:
-        c = (t["voters"][0], t["voters"][1], t["judge"])
-        outs = SCR.outcomes(test, c, verdicts)
-        mm = SCR.metrics(outs)
-        test_cards.append({"rank": label, "voters": list(c[:2]),
-                           "judge": c[2], **mm,
-                           "meets_planning_bar": bool(mm["n"]) and (mm["recall_auto"]["p"] or 0) >= args.bar_recall
-                           and (mm["specificity_auto"]["p"] or 0) >= args.bar_spec,
+        c = (t["voters"][0], t["voters"][1], t["third"])
+        outs = SCR.rule_outcomes(test, c, verdicts, rule)
+        mm = SCR.rule_metrics(outs)
+        test_cards.append({"rank": label, "rule": rule, "voters": list(c[:2]), "third": c[2], **mm,
+                           "meets_planning_bar": bool(mm["n"]) and not mm["incomplete"]
+                           and (mm["recall"]["p"] or 0) >= args.bar_recall
+                           and (mm["specificity"]["p"] or 0) >= args.bar_spec,
                            "by_tier": SCR.strata(outs, "tier"), "by_cms": SCR.strata(outs, "cms"),
                            "by_page_type": SCR.strata(outs, "page_type")})
     pins = []
-    for model, pin in _parse_pins(args.pin).items():
+    for model, pin in specs["pins"].items():
         sample = random.Random(SCR.SPLIT_SEED).sample(dev, min(args.pin_sample, len(dev)))
         pv = fetch(model, sample, pin)
         both = [(verdicts[model].get(r["rec_key"]), pv.get(r["rec_key"])) for r in sample]
@@ -168,14 +226,14 @@ def run_screen(args, rows=None) -> dict:
                      # unknown offline (no catalog loaded): None, not a false "no"
                      "seed_sent": (bool(SCR.settings_for(model)["seed"]
                                         and CLI.supports(catalog.get(model, {}), "seed")) if catalog else None)})
-    rules_cmp = _rule_comparison(args, test, verdicts, models)
+    rules_cmp = _rule_comparison(args, specs["rules"], test, verdicts, models)
     n_measured = sum(t["n"] for t in test_cards) + sum(t["n"] for t in rules_cmp)
-    body = {"prompt_version": SCR.PROMPT_VERSION,
-            "rule_comparison": rules_cmp,
-            "planning_bar": {"recall": args.bar_recall, "specificity": args.bar_spec},
-            "decision_rule": "2-of-3: voters agree -> stands; else judge; judge silent/unparseable -> HOLD",
-            "selection": "DEV ranking: meets both bars (auto-decided) > lowest hold rate > fewest errors > cost",
-            "dev_compositions": dev_table, "test_scorecards": test_cards,
+    body = {"prompt_version": SCR.PROMPT_VERSION, "decision_rule": rule,
+            "rule_definitions": SCR.decide_rule.__doc__,
+            "planning_bar": {"recall": args.bar_recall, "specificity": args.bar_spec,
+                             "basis": "end to end: every HOLD / review record resolved correctly by a person"},
+            "selection": "DEV ranking: complete rows > meets both bars > smallest review share > fewest errors > cost",
+            "dev_compositions": dev_table, "test_scorecards": test_cards, "rule_comparison": rules_cmp,
             "model_telemetry": {"dev": [SCR.model_telemetry(dev, m, verdicts) for m in models],
                                 "test": [SCR.model_telemetry(test, m, verdicts) for m in models]},
             "pin_experiments": pins}
@@ -191,22 +249,22 @@ def run_screen(args, rows=None) -> dict:
     return payload
 
 
-def _rule_comparison(args, test, verdicts, models) -> list:
+def _rule_comparison(args, rules: list, test, verdicts, models) -> list:
     """`--rules` x `--rule-pair` on TEST: each decision rule per voter pair; rules that use a third model
-    are scored once per third-family model in the pool. Every row is also cut by tier."""
-    rules = [r for r in (args.rules or "").split(",") if r]
+    are scored once per third-family model in the pool. Every row is also cut by tier; a row with an
+    unmeasured record is marked `incomplete` (#1186)."""
     if not rules:
         return []
-    fam = C6.family_of
     pairs = [tuple(p.split(",")) for p in args.rule_pair] if args.rule_pair else \
-        sorted({tuple(c[:2]) for c in SCR.compositions(models)})
+        sorted({(a, b) for a, b, _ in _comps("hold_on_disagreement", models, models)})
     out = []
     for a, b in pairs:
-        thirds = [m for m in models if m not in (a, b) and fam(m) not in (fam(a), fam(b))]
+        thirds = [m for m in models if m not in (a, b) and C6.diversity_error([a, b], m) is None]
         for rule in rules:
-            for j in (thirds if rule in ("judge", "any_of_three") else [None]):
+            for j in (thirds if rule in THIRD_RULES else [None]):
                 outs = SCR.rule_outcomes(test, (a, b, j), verdicts, rule)
-                by_tier = {t: SCR.rule_metrics([o for o in outs if o["rec"].get("tier") == t], with_residuals=False)
+                by_tier = {t: SCR.rule_metrics([o for o in outs if str(o["rec"].get("tier")) == t],
+                                               with_residuals=False)
                            for t in sorted({str(r.get("tier")) for r in test})}
                 out.append({"rule": rule, "voters": [a, b], "third": j, **SCR.rule_metrics(outs),
                             "by_tier": by_tier})
@@ -230,6 +288,7 @@ def run_extract_image(args, units=None) -> dict:
     anchor = args.anchor
     judge = args.judge or cfg["judge"]
     cands = args.candidates.split(",")
+    _check_family(cands, anchor, judge)
     if gov is not None:
         _check_candidates(cands, anchor, judge, catalog)
     cache = CACHE.ResponseCache(CACHE.ROOT, "extract", priors=[
@@ -239,6 +298,7 @@ def run_extract_image(args, units=None) -> dict:
     ctxs = {d: (R7.consensus_context_for_district(d, labels) if labels is not None else None)
             for d in sorted({u["district_id"] for u in pool})}
     pins = _parse_pins(args.pin)
+    jlock = threading.Lock()
 
     def one(u):
         try:
@@ -250,15 +310,16 @@ def run_extract_image(args, units=None) -> dict:
         jbox = {}
 
         def get_judge():
-            if "rec" not in jbox:
-                jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
-                                              XI.prompt_id_for(cfg, judge), pins.get(judge))
+            with jlock:
+                if "rec" not in jbox:
+                    jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
+                                                  XI.prompt_id_for(cfg, judge), pins.get(judge))
             return jbox["rec"]
         rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
         solo, councils = {}, {}
         for m in cands + [anchor]:
             rows = XI.rows_of(calls[m])
-            solo[m] = XI.match(u["truth"], rows) if rows is not None else None
+            solo[m] = XI.match(u["truth"], XI.solo_facts(rows)) if rows is not None else None
         for c in cands:
             cr = XI.council(c, anchor, judge, calls, rep_ctx, get_judge)
             if cr["measured"]:
@@ -272,7 +333,7 @@ def run_extract_image(args, units=None) -> dict:
         if "rec" in jbox:
             calls[judge] = jbox["rec"]
             jr = XI.rows_of(jbox["rec"])
-            solo[judge] = XI.match(u["truth"], jr) if jr is not None else None
+            solo[judge] = XI.match(u["truth"], XI.solo_facts(jr)) if jr is not None else None
         return {"rec_key": u["rec_key"], "file": u["file"], "n_truth": len(u["truth"]),
                 "calls": calls, "solo": solo, "council": councils}
 
@@ -281,13 +342,15 @@ def run_extract_image(args, units=None) -> dict:
     results = [r for r in results if not r.get("error")]
     arms = XI.summarize(results, cands, anchor, judge)
     n_measured = sum(1 for r in results if any((r["council"].get(c) or {}).get("measured") for c in cands))
-    reference = {"name": "gate@8-approved, Stage-9-incorporated facts; record read as production's best image",
+    reference = {"name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their "
+                         "override-effective times; record read as production's best image",
                  "fingerprint": ref_fp, "n_records_total": len(units), "n_records_run": len(pool),
                  "n_truth_facts_run": sum(len(u["truth"]) for u in pool), "split": args.split,
                  "split_seed": SCR.SPLIT_SEED, "dev_fraction": SCR.DEV_FRACTION,
                  "image_file_kinds": dict(Counter(u["file"].split("_")[0] for u in pool))}
     body = {"council": "image", "fixed_voter": anchor, "judge": judge, "candidates": cands,
             "prompt_id": pid, "seed": XI.SEED, "tolerance_min": XI.AGG.TOL, "arms": arms,
+            "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
             "unreadable": [e["rec_key"] for e in errors],
             "per_record": [{"rec_key": r["rec_key"], "file": r["file"], "n_truth": r["n_truth"],
                             "solo": {m: (s["per_truth"] if s else None) for m, s in r["solo"].items()},
@@ -298,18 +361,25 @@ def run_extract_image(args, units=None) -> dict:
     return payload
 
 
+def _check_family(cands, anchor, judge) -> None:
+    """The production REQ-056 family rule (`councils.diversity_error`, the function `validate()` uses) on
+    every candidate council (candidate + fixed voter, judge). Zero spend; runs offline too."""
+    for c in cands:
+        err = C6.diversity_error([c, anchor], judge)
+        if err:
+            raise SystemExit(f"candidate {c}: {err}")
+
+
 def _check_candidates(cands, anchor, judge, catalog) -> None:
-    """Pre-flight, zero spend: every member live in the catalog and image-capable; every candidate a
-    family distinct from the fixed voter and the judge (the councils.validate() family rule)."""
-    fam = C6.family_of
+    """Pre-flight before spending: the family rule, then every member live in the catalog and taking
+    image input. Vision is read from the catalog's `input_modalities` — the evidence the curated
+    `VISION_CAPABLE` allowlist is built from; a candidate cannot be on the allowlist before it is measured."""
+    _check_family(cands, anchor, judge)
     for m in cands + [anchor, judge]:
         if m not in catalog:
             raise SystemExit(f"{m} is not in the live OpenRouter catalog")
         if "image" not in ((catalog[m].get("architecture") or {}).get("input_modalities") or []):
             raise SystemExit(f"{m} does not take image input (catalog input_modalities)")
-    for c in cands:
-        if fam(c) in (fam(anchor), fam(judge)):
-            raise SystemExit(f"candidate {c} ({fam(c)}) collides with the fixed voter/judge families")
 
 
 def _live_labels() -> dict:
@@ -327,24 +397,20 @@ def _common(ap):
     ap.add_argument("--no-receipt", action="store_true")
 
 
-def main(argv=None):
-    argv = list(sys.argv[1:] if argv is None else argv)
-    if argv and argv[0] not in TASKS and not argv[0].startswith("-"):
-        argv = ["judge-replay"] + argv                     # the single module's CLI shape
-    if argv and argv[0] == "judge-replay":
-        from infrastructure.acquisition.process_governance.council_lab.judge_replay import main as jr_main
-        return jr_main(argv[1:])
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="Council Lab")
     sub = ap.add_subparsers(dest="task", required=True)
     s = sub.add_parser("screen")
     _common(s)
+    s.add_argument("--rule", default=SCR.DEFAULT_RULE,
+                   help=f"the screen's decision rule (default {SCR.DEFAULT_RULE}); one of {', '.join(SCR.RULES)}")
     s.add_argument("--models", help="voter pool (default: the four v1 bake-off models)")
-    s.add_argument("--judges", help="judge pool (default: the voter pool)")
+    s.add_argument("--judges", help="third-model pool for rules that use one (default: the voter pool)")
     s.add_argument("--bar-recall", type=float, default=0.97)
     s.add_argument("--bar-spec", type=float, default=0.95)
     s.add_argument("--pin-sample", type=int, default=200)
     s.add_argument("--sample", type=int, help="seeded sample of the reference rows (a pilot)")
-    s.add_argument("--rules", help=f"compare decision rules on TEST: comma list of {','.join(SCR.RULES)}")
+    s.add_argument("--rules", help=f"also compare decision rules on TEST: comma list of {','.join(SCR.RULES)}")
     s.add_argument("--rule-pair", action="append", help="VOTER_A,VOTER_B for --rules (default: every pair)")
     s.add_argument("--report-also", action="append",
                    help="VOTER_A,VOTER_B,JUDGE also scored on TEST as a comparator (not selected on DEV)")
@@ -357,10 +423,23 @@ def main(argv=None):
     x.add_argument("--limit", type=int)
     x.add_argument("--no-context", action="store_true", help="consensus without production context (diagnostic)")
     sub.add_parser("extract-text", help="reserved: the text-council re-benchmark (not built in P1)")
-    a = ap.parse_args(argv)
-    if a.task == "extract-text":
-        raise SystemExit("extract-text is not built yet (P1 scope: screen + extract-image)")
-    out = run_screen(a) if a.task == "screen" else run_extract_image(a)
-    from infrastructure.acquisition.process_governance.council_lab.report import print_report
-    print_report(out)
-    return out
+    sub.add_parser("judge-replay", help="re-run a candidate judge over a persisted run's escalations")
+    return ap
+
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "judge-replay":
+        argv = argv[1:]
+    elif argv and argv[0] not in TASKS and argv not in (["-h"], ["--help"]):
+        pass                                  # #1200: no leading task name -> the old judge-replay CLI
+    else:
+        a = build_parser().parse_args(argv)
+        if a.task == "extract-text":
+            raise SystemExit("extract-text is not built yet (P1 scope: screen + extract-image)")
+        out = run_screen(a) if a.task == "screen" else run_extract_image(a)
+        from infrastructure.acquisition.process_governance.council_lab.report import print_report
+        print_report(out)
+        return out
+    from infrastructure.acquisition.process_governance.council_lab import judge_replay as JR
+    return JR.main(argv)

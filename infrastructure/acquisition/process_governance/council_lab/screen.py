@@ -1,13 +1,16 @@
 """Council Lab task `screen`: does this document state a school's regular-day bell schedule (yes/no)?
 
-The council (plan note 2026-12-03, "Council rule"): two cross-family voters read exactly the text
-`release.best_send` would send; a third-family judge is consulted ONLY when the voters do not agree. A
-result stands only on 2-of-3 agreement. A judge that returns no parseable yes/no, errors, or is not
-reached = no agreement = HOLD (always a human spot-check), never a keep or a reject.
+Two cross-family voters read exactly the text `release.best_send` would send. The DEFAULT decision rule
+is `hold_on_disagreement` (the owner's choice, 2026-12-04): both yes -> keep, both no -> reject, any
+disagreement or unparseable answer -> HOLD for a person; no judge. Alternatives, measurable with
+`--rules`: `judge` (the plan note's 2-of-3 council rule: a third-family judge only on non-agreement, a
+silent judge = HOLD), `either_keeps`, `any_of_three` — see `decide_rule`.
 
-The prompt is the 2026-12-01 bake-off's frozen `v1-2026-12-01` (system prompt, strict JSON schema, and
-per-model request settings — copied VERBATIM; tests pin the copy to the bake-off script), so a response
-in that cache answers exactly the request this task would send and is reused at zero cost.
+The request is the 2026-12-01 bake-off's frozen `v1-2026-12-01` (system prompt, strict JSON schema, and
+per-model request settings). This module is its ONE live definition (#1194); the dated bake-off script is
+historical evidence, pinned by tests to produce the identical request JSON per model, so a response in
+its cache answers exactly the request this task would send — and a cached response is reused only when
+its recorded parameter set equals the one this task sends now (#1185).
 
 Reference set: human gate@5 labels over canonical, non-benchmark, tier A/B records (positive =
 `release.TARGET_LABELS`; negative = any other human label; `unsure` dropped), split by district with a
@@ -78,24 +81,27 @@ Use schedule_kind = other_times_not_school_day when the clock times present are 
 A document that contains a regular-day schedule together with other material is POSITIVE. The school year of the schedule does not matter.
 evidence_quote: copy up to 200 characters verbatim from the document that best supports a positive verdict (e.g. the line with the start/end times); use an empty string when the verdict is negative.
 Reply with the JSON object only."""
-# The bake-off's per-model request settings (its MODELS), carried over unchanged. A model not listed
-# gets DEFAULT_SETTINGS.
+# The bake-off's per-model request settings (its MODELS), carried over unchanged — every field, so the
+# request is the same request (#1185): `temperature`/`seed`/`logprobs` are sent only when the setting is
+# on AND the model supports the parameter. A model not listed gets DEFAULT_SETTINGS.
 MODEL_SETTINGS = {
     "deepseek/deepseek-v4.1-flash-1017": {"temperature": True, "seed": True, "max_tokens": 3000,
-                                          "extra": {"reasoning": {"effort": "low"}}},
-    "openai/gpt-oss-120b": {"temperature": True, "seed": True, "max_tokens": 3000,
+                                          "logprobs": False, "extra": {"reasoning": {"effort": "low"}}},
+    "openai/gpt-oss-120b": {"temperature": True, "seed": True, "max_tokens": 3000, "logprobs": True,
                             "extra": {"reasoning": {"effort": "low"}}},
-    "anthropic/claude-haiku-5.5": {"temperature": False, "seed": False, "max_tokens": 600, "extra": {}},
-    "google/gemini-3.1-flash-lite": {"temperature": True, "seed": True, "max_tokens": 600, "extra": {}},
+    "anthropic/claude-haiku-5.5": {"temperature": False, "seed": False, "max_tokens": 600, "logprobs": False,
+                                   "extra": {}},
+    "google/gemini-3.1-flash-lite": {"temperature": True, "seed": True, "max_tokens": 600, "logprobs": False,
+                                     "extra": {}},
 }
-DEFAULT_SETTINGS = {"temperature": True, "seed": True, "max_tokens": 3000, "extra": {}}
+DEFAULT_SETTINGS = {"temperature": True, "seed": True, "max_tokens": 3000, "logprobs": False, "extra": {}}
 DEFAULT_MODELS = tuple(MODEL_SETTINGS)
 # Lab candidates beyond the bake-off's four (same prompt; settings chosen like the bake-off's for a
 # reasoning model: low effort + 3000-token headroom). Kept apart so MODEL_SETTINGS stays the v1 copy.
 # qwen3.7-flash, measured 2026-12-03: every call 404'd "No endpoints found that can handle the requested
 # parameters" (no provider serves the strict-schema + require_parameters v1 request) at $0.
 LAB_MODEL_SETTINGS = {
-    "qwen/qwen3.7-flash": {"temperature": True, "seed": True, "max_tokens": 3000,
+    "qwen/qwen3.7-flash": {"temperature": True, "seed": True, "max_tokens": 3000, "logprobs": False,
                            "extra": {"reasoning": {"effort": "low"}}},
 }
 MIN_STRATUM_N = 20          # a tier / CMS / page-type cell is reported only at or above this n
@@ -107,10 +113,13 @@ def settings_for(model: str) -> dict:
 
 # ------------------------------------------------------------------ the request
 def build_request(model: str, payload: str, entry: dict, pin: dict = None):
-    """(request_body, extra_body, max_tokens, temperature) for one screen call through
-    `openrouter.call`. The frozen v1 settings: strict JSON schema, `require_parameters`, temperature 0
-    and seed 20261201 where the model supports them, the model's extra fields (reasoning effort).
-    `pin` = {'order': [...], 'allow_fallbacks': bool} adds a provider pin (a lab variant)."""
+    """(request_body, extra_body, max_tokens, temperature|None) for one screen call through
+    `openrouter.call` — the frozen v1 request: strict JSON schema, `require_parameters`, and each
+    optional parameter (temperature 0, seed 20261201, logprobs, the model's extra fields) only when the
+    model's frozen setting asks for it AND the catalog says the model supports it. temperature None =
+    not sent (#1185). `pin` = {'order': [...], 'allow_fallbacks': bool} adds a provider pin (a lab variant).
+    THE live definition of the screen request (#1194); the dated 2026-12-01 bake-off script is historical
+    evidence, pinned to this by tests/test_council_lab_review.py (identical request JSON per model)."""
     cfg = settings_for(model)
     body = {"model": model,
             "messages": [{"role": "system", "content": SYSTEM_PROMPT},
@@ -118,6 +127,8 @@ def build_request(model: str, payload: str, entry: dict, pin: dict = None):
             "response_format": {"type": "json_schema",
                                 "json_schema": {"name": "bell_schedule_screen", "strict": True,
                                                 "schema": SCHEMA}}}
+    if cfg.get("logprobs") and CLI.supports(entry, "logprobs") and CLI.supports(entry, "top_logprobs"):
+        body["logprobs"], body["top_logprobs"] = True, 5
     extra = CLI.routing(provider_order=(pin or {}).get("order"),
                         allow_fallbacks=(pin or {}).get("allow_fallbacks", True),
                         require_parameters=True,
@@ -125,7 +136,22 @@ def build_request(model: str, payload: str, entry: dict, pin: dict = None):
     for k, v in cfg["extra"].items():
         if CLI.supports(entry, k):
             extra[k] = v
-    return body, extra, cfg["max_tokens"], 0.0
+    temp = 0 if cfg["temperature"] and CLI.supports(entry, "temperature") else None
+    return body, extra, cfg["max_tokens"], temp
+
+
+def request_json(model: str, payload: str, entry: dict, pin: dict = None) -> dict:
+    """The JSON body `openrouter.call` sends for this request, minus `stream` (how the client layers
+    temperature, max_tokens, the body and `extra_body` + usage telemetry)."""
+    body, extra, mt, temp = build_request(model, payload, entry, pin)
+    return {**({"temperature": temp} if temp is not None else {}), "max_tokens": mt, **body,
+            **extra, "usage": {"include": True}}
+
+
+def sent_params(model: str, payload: str, entry: dict, pin: dict = None) -> list:
+    """The request's parameter NAMES (everything but the messages) — the bake-off cache recorded the
+    same list as `sent_params`, so a cached response is reused only for the same parameter set."""
+    return sorted(k for k in request_json(model, payload, entry, pin) if k != "messages")
 
 
 def parse_content(content):
@@ -165,7 +191,7 @@ def normalize_bakeoff(r: dict) -> dict:
             "content": r.get("raw"), "provider": r.get("provider"), "generation_id": None,
             "cost": r.get("cost") or 0.0, "cost_source": "prior:usage", "latency_ms": r.get("latency_ms"),
             "finish_reason": r.get("finish_reason"), "prompt_tokens": r.get("prompt_tokens"),
-            "completion_tokens": r.get("completion_tokens")}
+            "completion_tokens": r.get("completion_tokens"), "sent_params": r.get("sent_params")}
 
 
 # ------------------------------------------------------------------ the council rule
@@ -184,7 +210,25 @@ def decide(v1, v2, judge=None) -> dict:
     return {"final": "hold", "path": "no_two_of_three", "judge": j, "judge_called": judge is not None}
 
 
-RULES = ("judge", "either_keeps", "any_of_three", "disagreement_to_human")
+RULES = ("hold_on_disagreement", "judge", "either_keeps", "any_of_three")
+# The owner's choice for the screen (2026-12-04): agreement stands, ANY non-agreement (including an
+# unparseable voter) is a HOLD for a person; no judge. It is exactly the earlier "disagreement to human".
+DEFAULT_RULE = "hold_on_disagreement"
+_RULE_ALIASES = {"disagreement_to_human": "hold_on_disagreement"}
+
+
+def canonical_rule(rule: str) -> str:
+    r = _RULE_ALIASES.get(rule, rule)
+    if r not in RULES:
+        raise ValueError(f"unknown rule {rule!r}; one of {RULES}")
+    return r
+
+
+def third_needed(rule: str, v1, v2) -> bool:
+    """Does `rule` consult the third model for these two voter answers? (what to fetch, #1186)"""
+    asked = []
+    decide_rule(rule, v1, v2, lambda: asked.append(1))
+    return bool(asked)
 
 
 def decide_rule(rule: str, v1, v2, third=None) -> dict:
@@ -195,15 +239,15 @@ def decide_rule(rule: str, v1, v2, third=None) -> dict:
                              an unparseable voter holds
       any_of_three           as either_keeps, but a double no consults the third model; reject only on
                              three no's; an unparseable answer anywhere it is needed holds
-      disagreement_to_human  agreement stands; any non-agreement goes to a human (the reference design)"""
+      hold_on_disagreement   both yes -> keep, both no -> reject, anything else -> HOLD; no third model
+                             (alias: disagreement_to_human)"""
+    rule = canonical_rule(rule)
     if rule == "judge":
         return decide(v1, v2, third)
-    if rule == "disagreement_to_human":
+    if rule == "hold_on_disagreement":
         if v1 is not None and v1 == v2:
             return {"final": "keep" if v1 else "reject", "path": "voters_agree", "judge_called": False}
-        return {"final": "human", "path": "disagreement", "judge_called": False}
-    if rule not in ("either_keeps", "any_of_three"):
-        raise ValueError(f"unknown rule {rule!r}; one of {RULES}")
+        return {"final": "hold", "path": "disagreement", "judge_called": False}
     if v1 is None or v2 is None:
         return {"final": "hold", "path": "unparseable_voter", "judge_called": False}
     if v1 or v2:
@@ -233,7 +277,10 @@ def rule_outcomes(rows, comp, verdicts, rule: str) -> list:
             out.append({"rec": r, "unmeasured": True})
             continue
         calls = [ra, rb] + ([rj] if d["judge_called"] else [])
-        out.append({"rec": r, "unmeasured": False, **d, "cost": sum(c.get("cost") or 0.0 for c in calls)})
+        lat = max(ra.get("latency_ms") or 0, rb.get("latency_ms") or 0) + \
+            ((rj.get("latency_ms") or 0) if d["judge_called"] else 0)
+        out.append({"rec": r, "unmeasured": False, **d, "cost": sum(c.get("cost") or 0.0 for c in calls),
+                    "latency_ms": lat})
     return out
 
 
@@ -250,6 +297,9 @@ def rule_metrics(outs, with_residuals: bool = True) -> dict:
     fk = [o for o in neg if o["final"] == "keep"]
     out = {
         "n": len(m), "n_pos": len(pos), "n_neg": len(neg), "n_unmeasured": len(outs) - len(m),
+        # a rule row is COMPLETE only when every record was measured (#1186): an unmeasured record is one
+        # whose needed response was never requested, and dropping it biases the rates
+        "incomplete": len(outs) != len(m),
         "recall": rate(len(pos) - len(fr), len(pos)), "specificity": rate(len(neg) - len(fk), len(neg)),
         "recall_auto": rate(sum(1 for o in pos if o["final"] == "keep"),
                             sum(1 for o in pos if o["final"] not in review)),
@@ -259,6 +309,9 @@ def rule_metrics(outs, with_residuals: bool = True) -> dict:
         "auto_rejected": rate(sum(1 for o in m if o["final"] == "reject"), len(m)),
         "to_review": rate(sum(1 for o in m if o["final"] in review), len(m)),
         "third_model_calls": sum(1 for o in m if o["judge_called"]),
+        "third_model_rate": rate(sum(1 for o in m if o["judge_called"]), len(m)),
+        "latency_ms": {"p50": percentile([o["latency_ms"] for o in m], 50),
+                       "p90": percentile([o["latency_ms"] for o in m], 90)},
         "false_rejects": len(fr), "false_keeps": len(fk),
         "cost_per_1000_records_usd": round(1000 * sum(o["cost"] for o in m) / len(m), 4) if m else None,
     }
@@ -347,69 +400,8 @@ def reference_items(rows) -> list:
 
 
 # ------------------------------------------------------------------ scoring
-def outcomes(rows, comp, verdicts) -> list:
-    """Per-record council outcome for comp=(a, b, judge). `verdicts[model][rec_key]` = record|None.
-    A record whose VOTER verdict records are missing (never measured) is marked unmeasured; a missing
-    judge record when the judge is needed is also unmeasured (not a HOLD — nothing was asked)."""
-    a, b, j = comp
-    out = []
-    for r in rows:
-        rk = r["rec_key"]
-        ra, rb = verdicts[a].get(rk), verdicts[b].get(rk)
-        if ra is None or rb is None or ra.get("refused") or rb.get("refused"):
-            out.append({"rec": r, "unmeasured": True})
-            continue
-        rj = verdicts[j].get(rk)
-        d = decide(verdict_of(ra), verdict_of(rb), lambda: verdict_of(rj))
-        if d["judge_called"] and (rj is None or rj.get("refused")):
-            out.append({"rec": r, "unmeasured": True})
-            continue
-        calls = [ra, rb] + ([rj] if d["judge_called"] else [])
-        lat = max(ra.get("latency_ms") or 0, rb.get("latency_ms") or 0) + \
-            ((rj.get("latency_ms") or 0) if d["judge_called"] else 0)
-        out.append({"rec": r, "unmeasured": False, **d, "cost": sum(c.get("cost") or 0.0 for c in calls),
-                    "latency_ms": lat, "providers": {c.get("model"): c.get("provider") for c in calls}})
-    return out
-
-
-def metrics(outs) -> dict:
-    """Recall / specificity on the AUTO-decided records (holds excluded) and end to end with a human
-    resolving every hold correctly; hold and judge rates; cost per 1,000 records; council latency."""
-    m = [o for o in outs if not o["unmeasured"]]
-    pos = [o for o in m if o["rec"]["cls"] == "pos"]
-    neg = [o for o in m if o["rec"]["cls"] == "neg"]
-    kp = sum(1 for o in pos if o["final"] == "keep")
-    rn = sum(1 for o in neg if o["final"] == "reject")
-    hp = sum(1 for o in pos if o["final"] == "hold")
-    hn = sum(1 for o in neg if o["final"] == "hold")
-    return {
-        "n": len(m), "n_pos": len(pos), "n_neg": len(neg),
-        "n_unmeasured": len(outs) - len(m),
-        "recall_auto": rate(kp, len(pos) - hp), "specificity_auto": rate(rn, len(neg) - hn),
-        "recall_e2e_human_on_hold": rate(kp + hp, len(pos)),
-        "specificity_e2e_human_on_hold": rate(rn + hn, len(neg)),
-        "false_rejects": len(pos) - kp - hp, "false_keeps": len(neg) - rn - hn,
-        "errors_by_path": dict(Counter(
-            f"{o['path']}:{'false_reject' if o['rec']['cls'] == 'pos' else 'false_keep'}" for o in m
-            if (o["rec"]["cls"] == "pos" and o["final"] == "reject")
-            or (o["rec"]["cls"] == "neg" and o["final"] == "keep"))),
-        # comparator (the 2026-12-02 sieve's figure): the PAIR alone, a human on every non-agreement
-        "pair_human_on_disagreement": {
-            "recall": rate(sum(1 for o in pos if o["path"] != "voters_agree" or o["final"] == "keep"), len(pos)),
-            "specificity": rate(sum(1 for o in neg if o["path"] != "voters_agree" or o["final"] == "reject"),
-                                len(neg)),
-            "human_rate": rate(sum(1 for o in m if o["path"] != "voters_agree"), len(m))},
-        "hold_rate": rate(hp + hn, len(m)),
-        "judge_rate": rate(sum(1 for o in m if o["judge_called"]), len(m)),
-        "judge_decided": sum(1 for o in m if o["path"] == "judge_decided"),
-        "cost_per_1000_records_usd": round(1000 * sum(o["cost"] for o in m) / len(m), 4) if m else None,
-        "council_latency_ms": {"p50": percentile([o["latency_ms"] for o in m], 50),
-                               "p90": percentile([o["latency_ms"] for o in m], 90)},
-    }
-
-
 def strata(outs, key: str) -> dict:
-    """metrics() per value of rec[key], cells with n >= MIN_STRATUM_N only (smaller cells counted)."""
+    """rule_metrics() per value of rec[key], cells with n >= MIN_STRATUM_N only (smaller cells counted)."""
     by = defaultdict(list)
     for o in outs:
         by[str(o["rec"].get(key))].append(o)
@@ -417,9 +409,9 @@ def strata(outs, key: str) -> dict:
     for v, os_ in sorted(by.items()):
         n = sum(1 for o in os_ if not o["unmeasured"])
         if n >= MIN_STRATUM_N:
-            mm = metrics(os_)
-            cells[v] = {k: mm[k] for k in ("n", "n_pos", "n_neg", "recall_auto", "specificity_auto",
-                                           "hold_rate", "false_rejects", "false_keeps")}
+            mm = rule_metrics(os_, with_residuals=False)
+            cells[v] = {k: mm[k] for k in ("n", "n_pos", "n_neg", "recall", "specificity", "recall_auto",
+                                           "specificity_auto", "to_review", "false_rejects", "false_keeps")}
         else:
             small[v] = n
     return {"cells": cells, "below_min_n": dict(small), "min_n": MIN_STRATUM_N}
@@ -445,20 +437,32 @@ def model_telemetry(rows, model, verdicts) -> dict:
 
 
 def rank_key(mm: dict, bar_recall: float, bar_spec: float):
-    """DEV selection order: meets both bars (auto-decided point estimates) first, then lowest hold
-    rate, then fewest false keeps + rejects, then cost."""
-    ra, sa = mm["recall_auto"]["p"] or 0, mm["specificity_auto"]["p"] or 0
-    return (not (ra >= bar_recall and sa >= bar_spec), mm["hold_rate"]["p"] or 0,
+    """DEV selection order: complete rows only (an incomplete row's rates are biased), meeting both bars
+    end to end (review resolved correctly) first, then the smallest share sent to review, then fewest
+    false keeps + rejects, then cost."""
+    r, sp = mm["recall"]["p"] or 0, mm["specificity"]["p"] or 0
+    return (mm["incomplete"], not (r >= bar_recall and sp >= bar_spec), mm["to_review"]["p"] or 0,
             mm["false_rejects"] + mm["false_keeps"], mm["cost_per_1000_records_usd"] or 0)
 
 
 def call_screen(lab, cache, model: str, payload: str, entry: dict, pin: dict = None):
-    """One screen call through the lab gate (cache -> governor -> production `openrouter.call`)."""
+    """One screen call through the lab gate (cache -> governor -> production `openrouter.call`). A cached
+    response is reused only when it was produced by the same parameter set (#1185): every record carries
+    `sent_params` (the bake-off recorded the same list); a lab record from before that field existed is
+    reused and counted as `params_unrecorded`."""
     from infrastructure.acquisition.process_governance.council_lab.cache import screen_key
     variant = {"pin": pin} if pin else None
     key = screen_key(model, PROMPT_VERSION, payload, variant)
     body, extra, mt, temp = build_request(model, payload, entry, pin)
-    est = CLI.estimate_cost(entry, CLI.estimate_prompt_tokens(payload), mt)
-    return lab.call(cache, key, model, est,
+    sent = sent_params(model, payload, entry, pin)
+    prompt_tokens = CLI.estimate_prompt_tokens(payload)
+
+    def accept(rec):
+        if rec.get("sent_params") is None:
+            lab.count("params_unrecorded")
+            return True
+        return sorted(rec["sent_params"]) == sent
+    return lab.call(cache, key, model, CLI.estimate_cost(entry, prompt_tokens, mt),
                     lambda: OR.call(body, max_tokens=mt, temperature=temp, extra_body=extra),
-                    {"task": TASK, "pin": pin})
+                    {"task": TASK, "pin": pin, "sent_params": sent},
+                    attempt_est=CLI.estimate_attempt_cost(entry, prompt_tokens, mt), accept=accept)

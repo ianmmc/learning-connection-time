@@ -1,6 +1,7 @@
 """Council Lab (#80, P1 #1132) — measured council composition, never guessed.
 
-Tasks: `screen` (Stage-5 yes/no screen: pair + judge, 2-of-3) and `extract-image` (image-council
+Tasks: `screen` (Stage-5 yes/no screen: a cross-family pair, default rule `hold_on_disagreement`;
+judge / either-keeps / any-of-three measurable) and `extract-image` (image-council
 members scored against gate@8-approved facts); `extract-text` is a reserved seam; `judge-replay` is the
 first experiment (re-run a candidate judge over a persisted run's escalations).
 

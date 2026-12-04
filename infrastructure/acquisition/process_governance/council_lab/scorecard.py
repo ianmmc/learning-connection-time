@@ -31,5 +31,10 @@ def build(task: str, rid: str, reference: dict, n_measured: int, body: dict, spe
 
 
 def write(task: str, payload: dict, ddir: Path = None) -> Path:
-    return RCPT.write_receipt(RECEIPT_OWNER, "", f"council_lab_{task.replace('-', '_')}", payload,
-                              ddir=ddir if ddir is not None else RECEIPT_DIR)
+    """One literal basename per task, so the arch-manifest audit-receipt check sees each producer (#1193)."""
+    d = ddir if ddir is not None else RECEIPT_DIR
+    if task == "screen":
+        return RCPT.write_receipt(RECEIPT_OWNER, "", "council_lab_screen", payload, ddir=d)
+    if task == "extract-image":
+        return RCPT.write_receipt(RECEIPT_OWNER, "", "council_lab_extract_image", payload, ddir=d)
+    raise ValueError(f"no scorecard receipt basename for task {task!r}")

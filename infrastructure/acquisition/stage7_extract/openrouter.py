@@ -283,7 +283,7 @@ def _accumulate(prior: "CallResult", latest: "CallResult") -> "CallResult":
 
 
 def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT,
-         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: float = DEFAULT_TEMPERATURE,
+         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: Optional[float] = DEFAULT_TEMPERATURE,
          extra_body: Optional[dict] = None) -> CallResult:
     """Execute one OpenRouter chat completion over an SSE STREAM. `request_body` is a
     `stage6_handoff.requests` body ({model, messages}); temperature/max_tokens/usage-telemetry/
@@ -294,6 +294,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     the ceiling is still retried ONCE at `MAX_TOKENS_CEILING` to recover the dropped tail (#169).
     `extra_body` (#1132, Council Lab only — Stage 7 never passes it, so its request is unchanged) adds
     OpenRouter body fields such as `provider` routing and `seed`; usage telemetry stays forced on.
+    `temperature=None` omits the field (a lab request frozen without it, #1185); Stage 7 never passes None.
     Returns a `CallResult`; raises `BillingAuthError` on 401/402."""
     import openai
 
@@ -318,7 +319,8 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     client = _client(key, timeout)
 
     def _stream_once(mt: int) -> CallResult:
-        body = {"temperature": temperature, "max_tokens": mt, **request_body,
+        body = {**({"temperature": temperature} if temperature is not None else {}), "max_tokens": mt,
+                **request_body,
                 "stream": True, "extra_body": {**(extra_body or {}), "usage": {"include": True}}}
         t0 = time.monotonic()
         parts: list = []

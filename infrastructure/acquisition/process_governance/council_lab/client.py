@@ -118,8 +118,15 @@ def estimate_prompt_tokens(content) -> int:
     return int(len(content or "") / TEXT_CHARS_PER_TOKEN_EST) + 3000
 
 
-def estimate_cost(entry: dict, prompt_tokens: int, max_tokens: int, *, images: int = 0) -> float:
-    """Worst-case cost of ONE `openrouter.call`: the first attempt at `max_tokens` plus its #169
-    truncation retry at the ceiling (the prompt is billed twice); per-image fees doubled likewise."""
+def estimate_attempt_cost(entry: dict, prompt_tokens: int, max_tokens: int, *, images: int = 0) -> float:
+    """Worst-case cost of ONE attempt: the prompt plus `max_tokens` of output (plus image fees)."""
     pin, pout, pimg = prices(entry)
-    return 2 * prompt_tokens * pin + (max_tokens + OR.MAX_TOKENS_CEILING) * pout + 2 * images * pimg
+    return prompt_tokens * pin + max_tokens * pout + images * pimg
+
+
+def estimate_cost(entry: dict, prompt_tokens: int, max_tokens: int, *, images: int = 0) -> float:
+    """Worst-case cost of ONE `openrouter.call` (#1188): the first attempt and its up-to
+    `TRANSIENT_RETRIES` re-attempts, each at `max_tokens`, plus the #169 truncation retry at the ceiling."""
+    one = estimate_attempt_cost(entry, prompt_tokens, max_tokens, images=images)
+    return (1 + OR.TRANSIENT_RETRIES) * one + estimate_attempt_cost(
+        entry, prompt_tokens, OR.MAX_TOKENS_CEILING, images=images)

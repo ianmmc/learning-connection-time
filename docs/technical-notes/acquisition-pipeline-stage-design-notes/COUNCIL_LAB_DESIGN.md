@@ -19,7 +19,7 @@ SINCE.** The Council Lab crystallized from the Stage 6/7 build as a distinct, cr
 first imagined as a Stage-6 module — STAGE6 §2a — but its scope now spans Stage 4 reader-routing, Stage 6
 councils/routing/cost, Stage 7 prompts/judge/extraction quality, and the Stage-8-grown GT yardstick).
 BUILT today: the config-as-data it produces (council configs + validator, the bootstrap cost model, the
-prompt registry) and the **judge-replay harness** (`council_lab.py`, the #82 first workload) + the
+prompt registry) and the **judge-replay harness** (`council_lab/judge_replay.py`, the #82 first workload) + the
 Stage-7 GT scorer it reuses. The harness has now RUN for real: the Qwen-VL image-judge swap was measured
 end-to-end (§0 "First result") and #82 closed on the evidence. **Not yet built:** the append-only run
 **ledger**, the **cost benchmark** (`cost_benchmark`, §3), clean-data **composition** re-benchmarking
@@ -65,7 +65,10 @@ survey ahead of #80's composition work — see §7 References.
   `a2bc80c004ca-image` (vision probe, 23). `batch_type=='benchmark'` — never Stage-9-written.
 
 **BUILT (P1, #1132, 2026-12-03) — the lab is a package, `process_governance/council_lab/`:** tasks
-`screen` (Stage-5 yes/no; pair + judge under the 2-of-3 rule, a silent judge = HOLD) and `extract-image`
+`screen` (Stage-5 yes/no; decision rule `--rule`, default `hold_on_disagreement` — the owner's choice,
+2026-12-04: both yes keeps, both no rejects, any disagreement or unparseable answer is a HOLD for a
+person, no judge; `judge` (2-of-3), `either_keeps` and `any_of_three` are measurable alternatives via
+`--rules`) and `extract-image`
 (image-council members scored per school, (start,end) ±15 min, against gate@8-approved, Stage-9-incorporated
 facts); `extract-text` is a reserved seam. Every paid call goes through ONE governor (`governor.py`: hard
 `--cap-usd` per `--scope`, cumulative JSONL ledger at `data/cache/council-lab/ledger.jsonl`, conservative
@@ -76,7 +79,10 @@ id; the production client sends no attribution headers (#1182). Each run writes 
 `common/receipts.py::write_receipt`) with a reference-set fingerprint and `NOTHING MEASURED` on an empty
 sweep; its run id is what a council config's optional `provenance` block cites (`councils.validate()`).
 The judge replay below lives on as `council_lab/judge_replay.py` (now with production's consensus
-context, #1128, and the missing-`calls` guard, #332).
+context, #1128, the missing-`calls` guard, #332, and — like every lab task — its judge calls going
+through the governor and cache: offline by default, `--spend --cap-usd` to buy, #1192). The screen
+request has ONE live definition (`council_lab/screen.py`); the dated 2026-12-01 bake-off script is
+historical evidence, pinned to it by a test that its request JSON is identical per model (#1194).
 
 **BUILT — the judge-replay harness (originally `process_governance/council_lab.py`, the #82 first workload):**
 - `replay_judge(handoff_hash, *, judge_model, council_id, gt_path, limit)` — replays a candidate judge on

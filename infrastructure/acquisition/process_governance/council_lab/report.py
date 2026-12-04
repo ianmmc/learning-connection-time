@@ -24,33 +24,33 @@ def print_report(out: dict) -> None:
           f"{sp.get('paid_calls')}  refused {sp.get('refused_for_budget', sp.get('refused'))}  "
           f"key usage delta {sp.get('key_usage_delta')}")
     if out["task"] == "screen":
-        print("\n   DEV compositions (auto-decided recall/specificity, hold rate, $/1k):")
+        print(f"\n   rule: {out['decision_rule']}   DEV compositions (e2e recall/specificity, review share, $/1k):")
         for t in out["dev_compositions"]:
-            print(f"   {_short(t['voters'][0]):28s} + {_short(t['voters'][1]):28s} | judge {_short(t['judge']):28s}"
-                  f" R {_r(t['recall_auto'])}  S {_r(t['specificity_auto'])}  hold {_r(t['hold_rate'])}"
-                  f"  ${t['cost_per_1000_records_usd']}")
+            third = f" | third {_short(t['third']):24s}" if t.get("third") else ""
+            print(f"   {_short(t['voters'][0]):28s} + {_short(t['voters'][1]):28s}{third}"
+                  f" R {_r(t['recall'])}  S {_r(t['specificity'])}  review {_r(t['to_review'])}"
+                  f"  ${t['cost_per_1000_records_usd']}{'  INCOMPLETE' if t['incomplete'] else ''}")
         for t in out["test_scorecards"]:
-            print(f"\n   TEST {t['rank']}: {t['voters']} judge {t['judge']}  "
-                  f"(n={t['n']}: {t['n_pos']} pos / {t['n_neg']} neg)")
-            for k in ("recall_auto", "specificity_auto", "recall_e2e_human_on_hold",
-                      "specificity_e2e_human_on_hold", "hold_rate", "judge_rate"):
-                print(f"     {k:32s} {_r(t[k])}")
+            third = f" third {t['third']}" if t.get("third") else ""
+            print(f"\n   TEST {t['rank']} [{t['rule']}]: {t['voters']}{third}  "
+                  f"(n={t['n']}: {t['n_pos']} pos / {t['n_neg']} neg; unmeasured {t['n_unmeasured']})")
+            for k in ("recall", "specificity", "recall_auto", "specificity_auto", "auto_kept", "auto_rejected",
+                      "to_review", "third_model_rate"):
+                print(f"     {k:20s} {_r(t[k])}")
             print(f"     false rejects {t['false_rejects']}  false keeps {t['false_keeps']}  "
-                  f"$/1k {t['cost_per_1000_records_usd']}  latency {t['council_latency_ms']}  "
-                  f"meets bar: {t['meets_planning_bar']}")
-            ph = t["pair_human_on_disagreement"]
-            print(f"     errors by path {t['errors_by_path']}")
-            print(f"     comparator — pair, human on disagreement: R {_r(ph['recall'])}  S {_r(ph['specificity'])}"
-                  f"  human {_r(ph['human_rate'])}")
+                  f"$/1k {t['cost_per_1000_records_usd']}  latency {t['latency_ms']}  "
+                  f"meets bar: {t['meets_planning_bar']}  residual FR {t['residual_false_rejects']}")
             for sk in ("by_tier", "by_cms", "by_page_type"):
                 for v, c in t[sk]["cells"].items():
-                    print(f"       {sk[3:]:9s} {v:28s} n={c['n']:4d} R {_r(c['recall_auto'])} "
-                          f"S {_r(c['specificity_auto'])} hold {_r(c['hold_rate'])}")
+                    print(f"       {sk[3:]:9s} {v:28s} n={c['n']:4d} R {_r(c['recall'])} "
+                          f"S {_r(c['specificity'])} review {_r(c['to_review'])}")
         if out.get("rule_comparison"):
             print("\n   TEST decision rules (recall/specificity e2e: review resolved correctly; kept/rejected/review shares):")
         for t in out.get("rule_comparison") or []:
             third = f" third {_short(t['third'])}" if t["third"] else ""
-            print(f"   {t['rule']:22s} {_short(t['voters'][0])} + {_short(t['voters'][1])}{third}")
+            flag = "  INCOMPLETE" if t["incomplete"] else ""
+            print(f"   {t['rule']:22s} {_short(t['voters'][0])} + {_short(t['voters'][1])}{third}  "
+                  f"n={t['n']} unmeasured={t['n_unmeasured']}{flag}")
             print(f"      R {_r(t['recall'])}  S {_r(t['specificity'])}  kept {_r(t['auto_kept'])}  "
                   f"rejected {_r(t['auto_rejected'])}  review {_r(t['to_review'])}")
             print(f"      FR {t['false_rejects']} FK {t['false_keeps']}  $/1k {t['cost_per_1000_records_usd']}  "

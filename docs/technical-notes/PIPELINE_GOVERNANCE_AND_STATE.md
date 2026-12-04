@@ -55,7 +55,7 @@ back-edges are BUILT too (#689, same day). Still unbuilt: gate@8 auto mode.**
 (results) — **1/5/8 structural (permanent), 6/7 supervision (first to relax) — §11i.** §8, §9, and §9a
 below are **historical** — fully executed planning/sequencing docs kept in place because their section
 numbers (`governance §9a`, etc.) are cross-referenced elsewhere; see the banners on each. **Council Lab
-BUILT, first experiment MEASURED (2026-07-04)** — the judge-replay harness (`council_lab.py`) validated the
+BUILT, first experiment MEASURED (2026-07-04)** — the judge-replay harness (then `council_lab.py`, now `council_lab/judge_replay.py`) validated the
 Qwen-VL image-judge swap (#82, closed); see `COUNCIL_LAB_DESIGN.md`.
 
 **The "whittle down open issues" hygiene campaign is fully CLOSED (2026-07-09/10):** Batch 5 (#168 a
@@ -1564,7 +1564,7 @@ reframe and the batch_00002-forcing-function plan (the batch-of-record advances 
   loop in one sitting (#122) — exercised repeatedly in pieces against real districts during epic #163's
   shakedown, which is what surfaced most of what it then fixed.
 - **Council Lab BUILT, first experiment MEASURED (2026-07-04)** — its own note now,
-  `COUNCIL_LAB_DESIGN.md`: the judge-replay harness (`council_lab.py`) validated the image
+  `COUNCIL_LAB_DESIGN.md`: the judge-replay harness (now `council_lab/judge_replay.py`) validated the image
   council's Qwen-VL judge swap (#82, closed — the prior DeepSeek V3.2 judge was non-vision-capable and
   404'd on every image call). Remaining backlog (tracked: #80/#81): `cost_benchmark` — measured token
   rates + live OpenRouter pricing; composition re-benchmark.
