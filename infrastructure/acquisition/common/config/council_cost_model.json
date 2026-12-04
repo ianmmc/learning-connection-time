@@ -16,6 +16,8 @@
     "deepseek/deepseek-v3.2":                    {"per_call_usd": 0.00102, "source": "extraction-benchmark-update4 (old inputs; flat)"},
     "google/gemini-2.5-flash":                   {"per_call_usd": 0.00168, "source": "extraction-benchmark-update4 (old inputs; flat)"},
     "mistralai/mistral-large-2512":              {"per_call_usd": 0.00265, "source": "extraction-benchmark-update4 (old inputs; flat)"},
-    "qwen/qwen3-vl-235b-a22b-instruct":          {"per_call_usd": 0.00085, "source": "RESEARCH ESTIMATE (compass artifact: $0.20/$0.88 per Mtok @ ~2800 in/330 out); the #82 stand-in vision judge, PENDING Council Lab measurement — NOT a measured rate"}
+    "qwen/qwen3-vl-235b-a22b-instruct":          {"per_call_usd": 0.00085, "source": "RESEARCH ESTIMATE (compass artifact: $0.20/$0.88 per Mtok @ ~2800 in/330 out); the #82 stand-in vision judge, PENDING Council Lab measurement — NOT a measured rate"},
+    "qwen/qwen3.8-flash":                        {"per_call_usd": 0.00141, "source": "Council Lab image-designs-20261204T091457Z-3d86ee8e, solo reader on 159 TEST image records (measured, image input; flat)"},
+    "openai/gpt-6-luna":                         {"per_call_usd": 0.00113, "source": "Council Lab image-designs-20261204T091457Z-3d86ee8e, solo reader on 159 TEST image records (measured, image input; flat)"}
   }
 }

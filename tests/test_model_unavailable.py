@@ -221,12 +221,13 @@ def test_freeze_itself_never_fetches_and_the_hoisted_check_refuses(monkeypatch):
     is the caller's, run BEFORE the session opens."""
     real = C6.load_configs()
     used = real["image"]
-    members = set(used["voters"] + [used["judge"]]) - {GEM}
+    gone = used["voters"][0]
+    members = set(used["voters"] + [used["judge"]]) - {gone}
     calls = []
     monkeypatch.setattr(MC, "fetch_catalog_ids", lambda: calls.append(1) or members)
     HND.freeze(_pkg(), real, {})
     assert calls == []
-    with pytest.raises(MC.ModelAbsentError, match="google/gemini-2.5-flash"):
+    with pytest.raises(MC.ModelAbsentError, match=re.escape(gone)):
         HND.check_liveness(_pkg(), real)
 
 
