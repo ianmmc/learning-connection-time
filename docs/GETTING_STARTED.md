@@ -200,7 +200,7 @@ rebuilds every derived signal table corpus-wide.
 docker exec lct_postgres pg_dump -U lct_user -d governance \
   -t label -t cluster_split -t followup_flag -t handoff \
   -t stage8_approval -t band_exclusion -t human_added_fact \
-  -t slot_assignment -t gate_mode -t saved_view \
+  -t slot_assignment -t gate_mode -t saved_view -t screen_verdict \
   > data/backups/precious-$(date -u +%Y%m%dT%H%M%SZ).sql
 ```
 

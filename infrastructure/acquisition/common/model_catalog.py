@@ -36,6 +36,46 @@ def fetch_catalog_ids() -> set:
     return {v for m in data for v in (m.get("id"), m.get("canonical_slug")) if v}
 
 
+def fetch_catalog_entries(timeout: int = 60) -> dict:
+    """{model_id: catalog entry (pricing, architecture, supported_parameters)} — the same public list,
+    unauthenticated, no identifying headers. Raises on any failure."""
+    with urllib.request.urlopen(CATALOG_URL, timeout=timeout) as r:
+        return {m["id"]: m for m in json.load(r)["data"] if m.get("id")}
+
+
+def supports(entry: dict, param: str) -> bool:
+    """Does the catalog entry list `param` among the model's supported request parameters?"""
+    return param in set((entry or {}).get("supported_parameters") or [])
+
+
+def prices(entry: dict) -> tuple:
+    """(USD per prompt token, USD per completion token, USD per image) from a catalog entry."""
+    p = (entry or {}).get("pricing") or {}
+
+    def f(k):
+        try:
+            return max(0.0, float(p.get(k) or 0))
+        except (TypeError, ValueError):
+            return 0.0
+    return f("prompt"), f("completion"), f("image")
+
+
+def routing(*, provider_order=None, allow_fallbacks: bool = True, require_parameters: bool = False,
+            seed=None) -> dict:
+    """An OpenRouter `extra_body`: provider routing (`order` pins the provider sequence;
+    `allow_fallbacks=False` makes the pin strict) and an optional `seed`. {} = production routing."""
+    prov = {}
+    if provider_order:
+        prov["order"] = list(provider_order)
+        prov["allow_fallbacks"] = bool(allow_fallbacks)
+    if require_parameters:
+        prov["require_parameters"] = True
+    eb = {"provider": prov} if prov else {}
+    if seed is not None:
+        eb["seed"] = int(seed)
+    return eb
+
+
 def load_catalog(fetcher=None) -> dict:
     """Fetch the catalog ONCE, up front — callers do this BEFORE opening a governance session (#1160),
     then pass the result to `check_catalog_liveness`. {'ids': set | None, 'status': 'checked' |

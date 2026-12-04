@@ -9,14 +9,18 @@
     "description": {"type": "string"},
     "governance": {"type": "string"},
     "provenance": {"type": "string"},
+    "screen_caps_note": {"type": "string"},
     "caps": {
       "type": "object",
-      "required": ["per_district_usd", "per_district_total_usd", "per_run_usd", "max_request_rounds"],
+      "required": ["per_district_usd", "per_district_total_usd", "per_run_usd", "max_request_rounds",
+                   "screen_per_district_usd", "screen_per_run_usd"],
       "properties": {
         "per_district_usd": {"type": ["number", "null"], "exclusiveMinimum": 0},
         "per_district_total_usd": {"type": ["number", "null"], "exclusiveMinimum": 0},
         "per_run_usd": {"type": ["number", "null"], "exclusiveMinimum": 0},
-        "max_request_rounds": {"type": ["integer", "null"], "minimum": 0}
+        "max_request_rounds": {"type": ["integer", "null"], "minimum": 0},
+        "screen_per_district_usd": {"type": "number", "exclusiveMinimum": 0},
+        "screen_per_run_usd": {"type": "number", "exclusiveMinimum": 0}
       },
       "additionalProperties": false
     }

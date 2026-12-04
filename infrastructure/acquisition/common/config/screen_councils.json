@@ -1,0 +1,27 @@
+{
+  "knob": "screen_councils",
+  "description": "Stage-5 SCREENING council compositions (P2b #1134) — two cross-family voters asked one yes/no question (the prompt `v1-2026-12-01` defined in stage5_filter/screen.py) on exactly the text release.best_send would send. Decision rule `hold_on_disagreement`: both yes -> keep, both no -> reject, anything else -> HOLD for a person; NO judge. Read and validated by process_governance/stage5_screen.py (validate_config): exactly two voters of different families (stage6_handoff.councils.diversity_error), each with a frozen request setting in stage5_filter/screen.MODEL_SETTINGS, pins only on voters, prompt_version equal to the code's, rule hold_on_disagreement, and a provenance block naming the Council Lab run and reference fingerprint. `active` names the entry the runner uses. The verdict key's screen_config_id is DERIVED from the entry's voters + pins + prompt_version + decision_rule, so any composition edit makes earlier verdicts non-reusable without anyone renaming the id.",
+  "governance": "Adding or altering a composition is a human-in-the-loop decision promoted from a Council Lab measurement (the provenance block must cite it). Model composition is never guessed (CLAUDE.md, REQ-056/REQ-167). SHADOW in P2b: verdicts are stored in screen_verdict and change no dispatch decision until P3 wires them into release.",
+  "active": "screen-v1",
+  "entries": [
+    {"value": {
+        "id": "screen-v1",
+        "voters": ["deepseek/deepseek-v4.1-flash-1017", "google/gemini-3.1-flash-lite"],
+        "pins": {"deepseek/deepseek-v4.1-flash-1017": {"order": ["Sail Research"], "allow_fallbacks": false}},
+        "prompt_version": "v1-2026-12-01",
+        "decision_rule": "hold_on_disagreement",
+        "provenance": {
+          "lab_run_id": "screen-20261204T062503Z-3c18a9a2",
+          "reference_fingerprint": "3c18a9a24047bca4f56c3427a3b999224c6578fc08c5ac5fecf0ac4765454fab",
+          "receipt": "council_lab_screen.20261204T062512Z.py-5a92edea.json",
+          "pin_lab_run_id": "screen-20261204T040230Z-3c18a9a2",
+          "pin_receipt": "council_lab_screen.20261204T040448Z.py-75c30bb9.json"
+        }
+      },
+      "added": "2026-12-04",
+      "rationale": "The owner's authorized screen composition (issue #1134 comment, 2026-12-04; plan note 2026-12-03-stage5-refactor-plan.md 'Decision (2026-12-03, Ian): the screening council holds disagreements for a human'). gemini-3.1-flash-lite must be in the pair (without it 25-37 of 553 real schedules are rejected).",
+      "evidence": "TEST scorecard, 1,274 human-labelled tier A/B records (74 districts), rule hold_on_disagreement: recall .982 [.967, .990], specificity .970 [.954, .980], 6.6% held, $1.27 per 1,000 records (receipt council_lab_screen.20261204T062512Z.py-5a92edea.json, measured UNPINNED from cached responses). DeepSeek provider pin `Sail Research`, strict (allow_fallbacks false): 198/200 verdict agreement with unpinned [.964, .997], $0.117 vs $0.349 per 1,000 calls, every pinned call served by Sail Research (receipt council_lab_screen.20261204T040448Z.py-75c30bb9.json, pin_experiments).",
+      "approved_by": "ian",
+      "loop_tier": 0}
+  ]
+}

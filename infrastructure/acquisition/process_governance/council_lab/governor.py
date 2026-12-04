@@ -21,11 +21,11 @@ A run also snapshots the key's cumulative usage before and after, so the receipt
 from __future__ import annotations
 
 import json
-import re
 import threading
 import time
 from pathlib import Path
-from typing import Callable, Optional
+
+from infrastructure.acquisition.stage7_extract.openrouter import reconcile_cost  # noqa: F401  (moved, P2b #1134)
 
 
 class Governor:
@@ -67,43 +67,3 @@ class Governor:
 
     def run_spend(self) -> float:
         return self.spent - self.spent_at_start
-
-
-# An HTTP 4xx that the SDK raised before any chunk: the request was refused, never generated, never
-# billed (404 no endpoints, 400 context, 429 rate limit). The SDK's message format is "Error code: NNN".
-_REFUSED_4XX = re.compile(r"Error code: 4\d\d\b")
-
-
-def _refused_before_generation(res) -> bool:
-    if res.ok or res.generation_id or res.content or res.prompt_tokens or res.completion_tokens:
-        return False
-    return res.error_kind in ("model_unavailable", "context") or bool(_REFUSED_4XX.search(res.error or ""))
-
-
-def reconcile_cost(res, est: float, generation_cost: Optional[Callable] = None,
-                   attempt_est: Optional[float] = None) -> tuple:
-    """(cost, source) for one `openrouter.CallResult` — never BELOW what may have been billed:
-      * `usage.cost` when reported; if the client re-attempted after transient errors (#1188), each
-        re-attempt's billing is unknown (a failed attempt reports no usage), so `transient_retries` x
-        one attempt's estimate is added ("usage+retries");
-      * a pre-flight refusal (`was_billed` False) or an HTTP 4xx refused before any chunk -> 0 (#1187);
-      * else the generation record, when there is an id;
-      * else the full pre-estimate — including a timeout / connection failure before the first chunk,
-        which the provider may still bill (#1187)."""
-    if res.cost_usd is not None:
-        if res.transient_retries:
-            per = attempt_est if attempt_est is not None else est
-            return float(res.cost_usd) + res.transient_retries * per, "usage+retries"
-        return float(res.cost_usd), "usage"
-    if not res.was_billed:
-        return 0.0, "not_billed"
-    if _refused_before_generation(res):
-        return 0.0, "refused_4xx"
-    if res.generation_id and generation_cost is not None:
-        try:
-            c = generation_cost(res.generation_id)
-        except Exception:  # noqa: BLE001 — a failed lookup falls back to the conservative estimate
-            c = None
-        if c is not None:
-            return float(c), "generation"
-    return float(est), "estimate"
