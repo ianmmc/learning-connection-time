@@ -87,6 +87,8 @@ def test_candidates_badge_holds_pre_2017_tier_a_via_the_241_floor(gov_session, m
             "tier": "A", "sort_score": 50.0, "category_hypothesis": "school_bell_table",
             "signals_json": _json.dumps(sig), "intended_schools_json": "[]",
             "candidate_tools_json": "[]", "is_emergent": 0})
+        # #1123: a sendable rep, or decide() (and now the SQL) rejects the record before the floor
+        gov_session.execute(BS.INSERT_REP, BS._rep(f"{did}:{h}", "capture:text", "page.txt", "text", 900, 4, 1))
     # no labels -> all three are unlabeled tier-A
 
     @contextlib.contextmanager

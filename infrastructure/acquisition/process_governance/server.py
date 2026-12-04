@@ -2035,7 +2035,8 @@ def _ingest_stage5_if_complete(batch: dict, on_event) -> None:
 @app.get("/api/handoff/candidates")
 def handoff_candidates():
     """Stage-5 districts available to dispatch, each with `n_send` (canonical records `release.decide`
-    will SEND — labeled targets + unlabeled tier-A, MINUS the #241 pre-2017-18 validity-floor holds),
+    will SEND — labeled targets + unlabeled tier-A with a sendable rep (#1123), MINUS the #241
+    pre-2017-18 validity-floor holds),
     `n_verified` (the human-labeled-target subset of n_send — what a `verified_only` dispatch sends), and
     `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records). Mirrors
     decide()'s tier gate + #241 floor (the `:floor` bind is SY.BELL_VALIDITY_FLOOR_YEAR — the single source
@@ -2092,7 +2093,8 @@ def handoff_candidates():
                     -- validity floor. This SQL and decide() are two expressions of one rule and a
                     -- review already caught them drifting once (#755), so they change together or
                     -- the badge lies about what a dispatch would actually send — pinned by the
-                    -- govdb tests in tests/test_stage6_handoff_api.py (#854).
+                    -- govdb tests in tests/test_stage6_handoff_api.py (#854) and, row for row
+                    -- against release.release_core, tests/test_release_core_parity.py (#1133).
                     SELECT f.district_id,
                       COUNT(*) FILTER (WHERE f.sendable) AS n_send,
                       COUNT(*) FILTER (WHERE f.is_target AND NOT f.oow) AS n_verified,
@@ -2117,18 +2119,22 @@ def handoff_candidates():
                       COUNT(*) FILTER (WHERE f.held AND f.is_gt) AS n_hold_gt
                     FROM (
                       SELECT x.district_id, x.is_gt, x.oow, x.is_target,
-                             -- decide(): oow → hold; target → send; unlabeled A → send unless
-                             -- below the floor (→ hold); unlabeled B/C → hold.
+                             -- release_core(): oow → hold; target → send; unlabeled A with
+                             -- nothing to send → reject (#1123); else send unless below the floor
+                             -- (→ hold); unlabeled B/C → hold.
                              (NOT x.oow AND (x.is_target OR (x.unlabeled AND x.tier = 'A'
+                                                             AND x.has_rep
                                                              AND NOT x.below_floor))) AS sendable,
                              (x.oow OR (x.unlabeled AND (x.tier IN ('B', 'C')
-                                                         OR (x.tier = 'A' AND x.below_floor)))) AS held
+                                                         OR (x.tier = 'A' AND x.has_rep
+                                                             AND x.below_floor)))) AS held
                       FROM (
                         SELECT r.district_id, r.tier,
                                (r.url LIKE :gt) AS is_gt,
                                ({REL.OUT_OF_WINDOW_WHERE}) AS oow,
                                COALESCE(l.primary_label = ANY(:targets), false) AS is_target,
                                (l.primary_label IS NULL) AS unlabeled,
+                               ({REL.HAS_SENDABLE_REP_WHERE}) AS has_rep,
                                (COALESCE(r.signals_json::jsonb->>'content_school_year', '9999-99')
                                   < :floor) AS below_floor
                         FROM record r LEFT JOIN label l ON l.rec_key = r.rec_key

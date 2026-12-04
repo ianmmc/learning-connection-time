@@ -246,6 +246,18 @@ CHROME_SOURCES = {"segment:header", "segment:footer", "segment:nav"}
 # the constant rather than re-spelling one of them at a call site.
 NON_SWAPPABLE_SOURCES = frozenset(CHROME_SOURCES) | BS.SLICE_SOURCES
 
+# #1123: the SQL twin of `bool(best_send(...))` — the `has_sendable_rep` input of `release_core` —
+# so the gate@6 candidate counts stop counting a tier-A record that `decide()` rejects for having
+# nothing to send. best_send is non-empty iff the record has a usable text rep outside
+# NON_SWAPPABLE_SOURCES (`sendable_text_reps`), or any image, or any pdf (its degenerate fallbacks).
+# A slice is not counted on its own: best_send reaches one only through select_slice, which SQL
+# cannot evaluate; measured live 2026-12-03, no canonical record carries a slice without also
+# carrying a rep this predicate counts (5,169 records, 0 disagreements with best_send). `r` = record.
+HAS_SENDABLE_REP_WHERE = (
+    "EXISTS (SELECT 1 FROM representation rep WHERE rep.rec_key = r.rec_key AND rep.filename <> '' "
+    "AND (rep.file_kind IN ('image', 'pdf') OR (rep.file_kind = 'text' AND COALESCE(rep.usable, 0) <> 0 "
+    "AND COALESCE(rep.source, '') NOT IN (" + ", ".join(f"'{s}'" for s in sorted(NON_SWAPPABLE_SOURCES)) + "))))")
+
 
 def alternates(reps: list, exclude: set) -> list:
     """The record's OTHER usable candidate representations (beyond the winner) — usable text reps +
@@ -326,48 +338,67 @@ def pre_validity_floor(content_school_year) -> bool:
         return False
 
 
-def decide(rec: dict) -> dict:
-    """The release decision for one canonical record. Returns {decision, reason, send, alternates}."""
-    label = rec.get("label")
-    sig = rec.get("signals") or {}
-    facets = rec.get("facets") or {}
-    reps = rec.get("reps", [])
+def release_core(label, out_of_window: bool, tier, content_school_year, has_sendable_rep: bool,
+                 screen_final=None) -> tuple:
+    """The release rule's decision precedence, as a pure function of the record's discrete inputs —
+    the ONE Python definition (#1133). `decide()` is this plus the `best_send`/`alternates` work; the
+    gate@6 candidate counts (`server.handoff_candidates`) are its SQL twin, pinned to it row-for-row
+    by tests/test_release_core_parity.py. Returns `(decision, reason)`.
+
+    Inputs: `label` = `label.primary_label` (None when unlabeled); `out_of_window` =
+    `human_held_out_of_window(facets)`; `tier` = the Stage-5 tier; `content_school_year` = the
+    record's signal (the #241 floor is applied here, via `pre_validity_floor`, so the hold reason can
+    name the year); `has_sendable_rep` = `bool(best_send(...))`, whose SQL twin is
+    `HAS_SENDABLE_REP_WHERE`.
+
+    `screen_final` is the Stage-5 screen's final verdict (None = no verdict, "keep", "reject"). It is
+    INERT in this phase: every caller passes None, and None reproduces the pre-screen rule exactly.
+    Its precedence lands with P2b (epic #1139); until then any other value is refused rather than
+    silently ignored."""
+    if screen_final is not None:
+        raise NotImplementedError("screen_final precedence is not wired yet (P2b, epic #1139)")
     # #674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled
     # — the only override that was missing. Deliberately FIRST: the whole defect was that the target
     # branch below returns unconditionally, so any check placed after it is unreachable for exactly
     # the population this protects. No automatic recency veto is introduced anywhere (#241 measured
     # that actively harmful: it removed 1 false-send while vetoing 17 real targets).
-    if human_held_out_of_window(facets):
-        return {"decision": "hold", "reason": "human:out-of-window", "send": [], "alternates": []}
+    if out_of_window:
+        return "hold", "human:out-of-window"
     if label in TARGET_LABELS:
-        send = best_send(reps, sig, facets)
-        reason = f"target-label:{label}" + ("" if send else ";no-usable-rep")
-        return {"decision": "send", "reason": reason, "send": send,
-                "alternates": alternates(reps, {s["file"] for s in send})}
+        return "send", f"target-label:{label}" + ("" if has_sendable_rep else ";no-usable-rep")
     if label:                                   # labeled, non-target
-        return {"decision": "reject", "reason": f"non-target:{label}", "send": [], "alternates": []}
+        return "reject", f"non-target:{label}"
     # unlabeled → TIER-GATED auto-dispatch (Ian, 2026-06-30): only tier **A** auto-sends to the paid
     # council. **B/C are HELD pending a human label at gate@5** — the uncertain middle isn't spent on
     # blindly; it waits for judgment (and the learning loop should turn more of it into confident A's).
     # D is a confident reject. `hold` is a THIRD decision, distinct from `reject` (not-a-target): it means
     # "a maybe-target awaiting your label," so the funnel + UI can surface it as the label queue.
-    tier = rec.get("tier")
     if tier == "A":
-        send = best_send(reps, sig, facets)
-        if send:
+        if has_sendable_rep:
             # #241 validity floor: a pre-2017-18 content school year HOLDS the auto-send for review
             # (a REQ-026 correctness guard; ~0 money — obs. 6). The human overrides by labeling it a
             # target (the branch above), which is what preserves a district whose only evidence is old.
-            csy = sig.get("content_school_year")
-            if pre_validity_floor(csy):
-                return {"decision": "hold", "reason": f"stale:pre-{SY.BELL_VALIDITY_FLOOR_YEAR}-validity-floor:{csy}",
-                        "send": [], "alternates": []}
-            return {"decision": "send", "reason": "auto:tier-A", "send": send,
-                    "alternates": alternates(reps, {s["file"] for s in send})}
-        return {"decision": "reject", "reason": "auto:tier-A;no-usable-rep", "send": [], "alternates": []}
+            if pre_validity_floor(content_school_year):
+                return "hold", f"stale:pre-{SY.BELL_VALIDITY_FLOOR_YEAR}-validity-floor:{content_school_year}"
+            return "send", "auto:tier-A"
+        return "reject", "auto:tier-A;no-usable-rep"
     if tier in ("B", "C"):
-        return {"decision": "hold", "reason": f"unlabeled-tier-{tier}", "send": [], "alternates": []}
-    return {"decision": "reject", "reason": f"auto:tier-{tier or '?'}", "send": [], "alternates": []}
+        return "hold", f"unlabeled-tier-{tier}"
+    return "reject", f"auto:tier-{tier or '?'}"
+
+
+def decide(rec: dict) -> dict:
+    """The release decision for one canonical record. Returns {decision, reason, send, alternates}."""
+    sig = rec.get("signals") or {}
+    facets = rec.get("facets") or {}
+    reps = rec.get("reps", [])
+    send = best_send(reps, sig, facets)
+    decision, reason = release_core(rec.get("label"), human_held_out_of_window(facets), rec.get("tier"),
+                                    sig.get("content_school_year"), bool(send))
+    if decision != "send":
+        return {"decision": decision, "reason": reason, "send": [], "alternates": []}
+    return {"decision": decision, "reason": reason, "send": send,
+            "alternates": alternates(reps, {s["file"] for s in send})}
 
 
 def production_sendability(records: list) -> dict:
