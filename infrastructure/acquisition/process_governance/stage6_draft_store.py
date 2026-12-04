@@ -307,7 +307,8 @@ def list_dispatch_rows(sess) -> list[dict]:
 
 
 # ---------------------------------------------------------------- freeze (thin wrapper — reuse, don't reinvent)
-def freeze_draft(sess, draft_id: str, actor: str, expected_identity: str | None = None) -> dict:
+def freeze_draft(sess, draft_id: str, actor: str, expected_identity: str | None = None,
+                 catalog: dict | None = None) -> dict:
     """Freeze a draft into an immutable handoff, reusing `stage6_dispatch.dispatch_handoff` UNCHANGED —
     this function only supplies the trigger (a persisted draft_id) instead of an ephemeral selection.
     Sets the draft's lifecycle fields IN THE SAME transaction as the freeze (the caller's session): the
@@ -338,7 +339,7 @@ def freeze_draft(sess, draft_id: str, actor: str, expected_identity: str | None 
                              "reload before freezing")
     doc, path = H6.dispatch_handoff(sess, included_ids, created_by=actor, overrides=overrides,
                                     verified_only=d.verified_only, dispatch_type=d.dispatch_type,
-                                    bundle=bundle, redo=draft_redo(d))
+                                    bundle=bundle, redo=draft_redo(d), catalog=catalog)
     d.status = "dispatched"
     d.dispatched_at = utcnow()
     d.dispatched_by = actor

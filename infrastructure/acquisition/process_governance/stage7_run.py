@@ -530,6 +530,16 @@ def _call_record(model: str, role: str, res, facts: list) -> dict:
             "max_tokens_sent": res.max_tokens_sent}
 
 
+def _model_dead(c: dict) -> bool:
+    """A failed call whose model does not exist / has no endpoints. Reads the stored `error_kind`, and
+    — for receipts written before #1121, which stored these 404s as 'transient' (or no kind) — the
+    SAME base-layer predicate on the error text (#1155), so the #716 replay marks them too."""
+    if c.get("ok"):
+        return False
+    return c.get("error_kind") == "model_unavailable" or (
+        c.get("error_kind") in (None, "transient") and MF.is_model_unavailable(None, c.get("error")))
+
+
 def council_degraded(calls: list) -> "dict | None":
     """#709/#793 (REQ-174): did a VOTER's context window make this rep's read structurally
     incomplete? Two shapes, both "the model could not hold the answer", both fatal to REQ-056
@@ -560,7 +570,7 @@ def council_degraded(calls: list) -> "dict | None":
         if c.get("role") == "judge":
             # #1122: a judge never carries consensus, so only a DEAD one (404 / no endpoints, #1121)
             # is marked — its unresolved rows were never adjudicated, which is not "nothing found".
-            if not c.get("ok") and c.get("error_kind") == "model_unavailable":
+            if _model_dead(c):
                 found.setdefault(c.get("model"), {})[MF.DEGRADED_JUDGE_UNAVAILABLE] = (
                     c.get("error") or "judge model unavailable")
             continue
@@ -574,7 +584,7 @@ def council_degraded(calls: list) -> "dict | None":
             # metadata, so letting the text override a correct 'transient' would re-route a URL
             # that genuinely timed out.
             ek = c.get("error_kind")
-            if ek == "model_unavailable":
+            if _model_dead(c):
                 seen[MF.DEGRADED_UNAVAILABLE] = c.get("error") or "model unavailable"
             elif (ek == "context") if ek else any(m in err for m in OR.CONTEXT_ERROR_MARKERS):
                 seen[MF.DEGRADED_REFUSED] = c.get("error") or "context refusal"
@@ -713,6 +723,22 @@ def _check_image_councils(doc: dict) -> None:
             f"Re-freeze the dispatch under the current council configs instead of re-running this doc.")
 
 
+def _liveness_councils(by_district: dict, done: set, councils: dict, use_judge: bool) -> dict:
+    """The council members this run would actually CALL (#1161): only councils reachable from districts
+    not already done under `resume`, and the judge only when `use_judge`."""
+    out = {}
+    for did, groups in by_district.items():
+        if did in done:
+            continue
+        for rg in groups:
+            cid = rg["council_id"]
+            entry = out.setdefault(cid, {"voters": [], "judge": None})
+            entry["voters"] = sorted(set(entry["voters"]) | set(rg["voters"]))
+            if use_judge:
+                entry["judge"] = (councils.get(cid) or {}).get("judge")
+    return out
+
+
 def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = False,
                           gt_data: dict = None, created_by: str = "auto:stage7", resume: bool = True,
                           on_district=None) -> dict:
@@ -724,7 +750,6 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
     THIS-SESSION results (skipped districts are already durable in the DB, not re-collected)."""
     _check_image_councils(doc)      # #82-recurrence guard: fail BEFORE any paid call or key check
     councils = doc.get("councils") or {}
-    check_catalog_liveness(councils)    # #1120: a delisted model 404s every call — refuse pre-spend
     by_district = _group_reps_by_district(R6.plan_requests(doc))
     ddirs = district_dirs(by_district.keys())
     _require_key()
@@ -735,6 +760,9 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gdb.init_precious_schema()
         if resume:
             done = _already_extracted(hh)
+    # #1120/#1161: a delisted model 404s every call — refuse pre-spend, but only for councils the run
+    # would actually call (districts already done under `resume` are skipped; the judge only if used).
+    catalog_check = check_catalog_liveness(_liveness_councils(by_district, done, councils, use_judge))
 
     # REQ-051 budget governor: seed from DURABLE recorded spend (so a resumed run continues under the
     # SAME ceiling) when persisting; else count only this session. A null cap disables its dimension.
@@ -766,7 +794,8 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
     ms_targets = (_drop_benchmark_provenance_districts(
                       _early_exit_targets(by_district.keys()), by_district)
                   if _early_exit_enabled(doc, run_kind, gt_data, ms_params) else {})
-    results = {"handoff_hash": hh, "run_kind": run_kind, "districts": {}}
+    results = {"handoff_hash": hh, "run_kind": run_kind, "catalog_check": catalog_check,   # #1159
+               "districts": {}}
     for did in sorted(by_district):
         if did in done:
             print(f"[skip]  {did} — already extracted for handoff {hh}", flush=True)
@@ -811,10 +840,10 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gov.record(did, (pd.get("telemetry") or {}).get("cost_usd", 0.0))
         results["districts"][did] = pd
         if persist:
-            rp = write_district_receipt(pd, hh)
+            rp = write_district_receipt(pd, hh, catalog_check=catalog_check)
             with gdb.session_scope() as s:
                 persist_run_session(s, {"handoff_hash": hh, "run_kind": run_kind,
-                                        "districts": {did: pd}},
+                                        "catalog_check": catalog_check, "districts": {did: pd}},
                                     created_by=created_by, receipt_path=rp)
                 # Request-more-evidence, same txn — PRODUCTION only (#148 review): the console's
                 # pending counts + detail cards are district-scoped across all handoffs, so a probe's
@@ -936,14 +965,15 @@ def write_receipt(results: dict, *, root=None) -> str:
     return str(path)
 
 
-def write_district_receipt(pd: dict, handoff_hash: str, *, root=None) -> str:
+def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None) -> str:
     """One district's run as an immutable receipt (`extraction_<hash>_<did>_<ts>.json`), written the
     moment the district completes — durable independent of the rest of the batch (the streaming path).
     ALSO drops a per-district capture-dir audit receipt (REQ-164) pointing at this authoritative file."""
     d = Path(root) if root else (paths.ACQUISITION / "extractions")
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"extraction_{handoff_hash or 'nohash'}_{pd['district_id']}_{_fs_ts()}.json"
-    paths.atomic_write_json(path, {"handoff_hash": handoff_hash, "district": pd})   # crash-safe (was write_text)
+    paths.atomic_write_json(path, {"handoff_hash": handoff_hash, "district": pd,    # crash-safe (was write_text)
+                                   **({"catalog_check": catalog_check} if catalog_check else {})})
     _stage7_capture_receipt(pd, handoff_hash, path)
     return str(path)
 
@@ -1049,7 +1079,8 @@ def persist_run_session(s, results: dict, *, created_by: str = "auto:stage7",
     `stage=7` `extracted` state_event (furthest_stage -> 7). Returns a summary."""
     hh = results.get("handoff_hash")
     run_kind = results.get("run_kind") or "production"   # #148: probe vs production, console discriminator
-    summary = {"handoff_hash": hh, "districts": [], "n_facts": 0}
+    summary = {"handoff_hash": hh, "districts": [], "n_facts": 0,
+               "catalog_check": results.get("catalog_check")}       # #1159
     for did, pd in results["districts"].items():
         tel = pd.get("telemetry") or {}
         ex = M7.Extraction(
@@ -1322,7 +1353,8 @@ def detect_and_persist_requests(session, result: dict, handoff_hash: str,
     # the council could not (fully) read the document, never that the document was empty.
     if any(explain.get(k) for k in ("suppressed_barren_reps", "phantom_bands",
                                     "suppressed_degraded_reps", "suppressed_truncated_reps",
-                                    "suppressed_looped_reps", "suppressed_nameless_reps")):
+                                    "suppressed_looped_reps", "suppressed_nameless_reps",
+                                    "suppressed_unavailable_reps")):
         did = result.get("district_id")
         bits = []
         if explain.get("suppressed_barren_reps"):
@@ -1347,6 +1379,10 @@ def detect_and_persist_requests(session, result: dict, handoff_hash: str,
                         f"suppressed — no fillable gap, but a voter looped on these reps (#812): "
                         f"the model could not read them, and a bigger window would only buy "
                         f"more duplicate rows")
+        if explain.get("suppressed_unavailable_reps"):
+            bits.append(f"{explain['suppressed_unavailable_reps']} MODEL-UNAVAILABLE rep(s) — a council "
+                        f"model has no endpoints (#1156): the rep was never read, so no remedy was "
+                        f"emitted; fix the council config and re-dispatch")
         if explain.get("phantom_bands"):
             bits.append(f"phantom claimed band(s) {explain['phantom_bands']} — no school serves "
                         f"those grades, no 7->2 emitted")

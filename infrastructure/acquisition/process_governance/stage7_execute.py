@@ -39,6 +39,7 @@ from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import discovered_domain as DDOM
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import extraction_delta as XD
+from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common import school_sampling as SS
 from infrastructure.acquisition.process_governance import stage6_dispatch as H6
 from infrastructure.acquisition.process_governance import stage7_run as R7RUN
@@ -1029,7 +1030,7 @@ def build_alternate_bundle_input(meta: dict, selections: list) -> tuple:
     return [(meta, records)], overrides
 
 
-def _bundle_alternate(s, district_id: str, actor: str, root) -> dict:
+def _bundle_alternate(s, district_id: str, actor: str, root, catalog=None) -> dict:
     """Core (session-in): bundle ALL approved 7->6 directives for one district into a SINGLE Stage-6
     dispatch = one round. Benchmark-PROVENANCE walled (#134 re-keyed by #620), depth-guarded by
     ROUNDS (#153), each record's rep chosen yield-ranked from live reps excluding every already-failed
@@ -1102,7 +1103,8 @@ def _bundle_alternate(s, district_id: str, actor: str, root) -> dict:
     if (refusal := _refuse_benchmark_reps(s, package)) is not None:
         return refusal
     fps = {district_id: REL.district_fingerprints(s, district_id)}
-    doc = HND.freeze(package, councils, fps, created_by=actor)
+    catalog_check = HND.check_liveness(package, councils, catalog)     # #1120/#1160
+    doc = HND.freeze(package, councils, fps, created_by=actor, catalog_check=catalog_check)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     # Commit-order (#143, mirrors dispatch_handoff): every DB statement FIRST (index row +
     # state_events + the directive flips), the immutable file LAST — a DB failure rolls back cleanly
@@ -1122,10 +1124,11 @@ def _run_bundle_or_own(work_fn, session):
     export_status reads the current_state view; a failure there must never poison the load-bearing
     dispatch transaction)."""
     if session is not None:
-        return work_fn(session)
+        return work_fn(session, None)
+    catalog = MC.load_catalog()          # #1160: the network fetch happens BEFORE any transaction opens
     gdb.init_precious_schema()
     with gdb.session_scope() as s:
-        out = work_fn(s)
+        out = work_fn(s, catalog)
     if out.get("ok"):
         try:
             with gdb.session_scope() as s2:
@@ -1141,11 +1144,11 @@ def compose_alternate_bundle(district_id: str, *, actor: str = "ian", root=None,
     round (#153) and re-enter Stage 7 via the normal extract path (no new capture; bypasses Stage 1).
     The prior dispatches are untouched (history preserved). The PAID re-extraction is a separate,
     budget-gated Stage-7 run. `session` follows the inject-or-own idiom."""
-    return _run_bundle_or_own(lambda s: _bundle_alternate(s, district_id, actor, root), session)
+    return _run_bundle_or_own(lambda s, c: _bundle_alternate(s, district_id, actor, root, c), session)
 
 
 def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: str,
-                           actor: str, root) -> dict:
+                           actor: str, root, catalog=None) -> dict:
     """#473 core (session-in): gate@8 'recover band' — re-dispatch the NAMED, ALREADY-SENT rep (the
     hub doc that filled the sibling bands) so the council re-reads it for the missing band. Stage-7
     re-extraction, NOT re-discovery: the artifact is on disk. Full-rep re-extraction is safe with no
@@ -1204,7 +1207,8 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     if (refusal := _refuse_benchmark_reps(s, package)) is not None:
         return refusal
     fps = {district_id: REL.district_fingerprints(s, district_id)}
-    doc = HND.freeze(package, councils, fps, created_by=actor)
+    catalog_check = HND.check_liveness(package, councils, catalog)     # #1120/#1160
+    doc = HND.freeze(package, councils, fps, created_by=actor, catalog_check=catalog_check)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     # Commit-order (#143): every DB statement first, the immutable file last.
     H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
@@ -1219,7 +1223,7 @@ def recover_band_dispatch(district_id: str, band: str, rec_key: str, file: str, 
                           actor: str = "ian", root=None, session=None) -> dict:
     """#473 entry point (inject-or-own, same idiom as compose_alternate_bundle)."""
     return _run_bundle_or_own(
-        lambda s: _dispatch_recover_band(s, district_id, band, rec_key, file, actor, root), session)
+        lambda s, c: _dispatch_recover_band(s, district_id, band, rec_key, file, actor, root, c), session)
 
 
 def execute_alternate_dispatch(request_id: int, *, actor: str = "ian", root=None, session=None) -> dict:
@@ -1227,7 +1231,7 @@ def execute_alternate_dispatch(request_id: int, *, actor: str = "ian", root=None
     (#153: approve the several you want, execute one, they all go as a single cyclic round so the depth
     guard bounds cycles, not components). A thin resolver over `compose_alternate_bundle`; the request
     is validated (exists / is a 7->6 / is approved) before the district bundle runs."""
-    def work(s) -> dict:
+    def work(s, catalog) -> dict:
         req = _load_request(s, request_id)
         if not req:
             return {"ok": False, "reason": f"no such request {request_id}"}
@@ -1235,7 +1239,7 @@ def execute_alternate_dispatch(request_id: int, *, actor: str = "ian", root=None
             return {"ok": False, "reason": f"request {request_id} is {req['route']}, not a 7->6 re-dispatch"}
         if req["status"] != "approved":
             return {"ok": False, "reason": f"request {request_id} is {req['status']}, not approved"}
-        return _bundle_alternate(s, req["district_id"], actor, root)
+        return _bundle_alternate(s, req["district_id"], actor, root, catalog)
     return _run_bundle_or_own(work, session)
 
 

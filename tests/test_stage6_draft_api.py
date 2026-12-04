@@ -160,7 +160,7 @@ def test_dispatch_freeze_returns_summary(monkeypatch):
     doc = {"handoff_hash": "abc123", "created_at": "2026-07-13T00:00:00Z",
            "verified_only": False, "districts": [{"district_id": "0100810"}],
            "cost": {"total_usd": 0.001, "n_reps": 1, "provenance": "bootstrap"}}
-    monkeypatch.setattr(SRV.DSTORE6, "freeze_draft", lambda con, did, actor, expected_identity=None: doc)
+    monkeypatch.setattr(SRV.DSTORE6, "freeze_draft", lambda con, did, actor, expected_identity=None, catalog=None: doc)
     r = client.post("/api/dispatch/draft_00001/freeze", json={"actor": "ian"})
     assert r.status_code == 200
     body = r.json()
@@ -171,7 +171,7 @@ def test_dispatch_freeze_returns_summary(monkeypatch):
 def test_dispatch_freeze_stale_identity_is_409(monkeypatch):
     monkeypatch.setattr(SRV.gdb, "session_scope", _fake_scope)
 
-    def raise_stale(con, did, actor, expected_identity=None):
+    def raise_stale(con, did, actor, expected_identity=None, catalog=None):
         raise ValueError("release changed since you last opened this draft — reload before freezing")
 
     monkeypatch.setattr(SRV.DSTORE6, "freeze_draft", raise_stale)
@@ -183,7 +183,7 @@ def test_dispatch_freeze_stale_identity_is_409(monkeypatch):
 def test_dispatch_freeze_empty_selection_is_400(monkeypatch):
     monkeypatch.setattr(SRV.gdb, "session_scope", _fake_scope)
 
-    def raise_empty(con, did, actor, expected_identity=None):
+    def raise_empty(con, did, actor, expected_identity=None, catalog=None):
         raise ValueError("dispatch refused: the effective selection is empty — no districts were selected")
 
     monkeypatch.setattr(SRV.DSTORE6, "freeze_draft", raise_empty)
@@ -194,7 +194,7 @@ def test_dispatch_freeze_empty_selection_is_400(monkeypatch):
 def test_dispatch_freeze_locked_draft_is_409(monkeypatch):
     monkeypatch.setattr(SRV.gdb, "session_scope", _fake_scope)
 
-    def raise_locked(con, did, actor, expected_identity=None):
+    def raise_locked(con, did, actor, expected_identity=None, catalog=None):
         raise SRV.DSTORE6.DraftLocked(f"{did} is abandoned; only a draft can be edited")
 
     monkeypatch.setattr(SRV.DSTORE6, "freeze_draft", raise_locked)

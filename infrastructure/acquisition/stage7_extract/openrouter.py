@@ -38,6 +38,7 @@ from infrastructure.acquisition.common.model_families import (  # noqa: F401  (r
     # the same names so every existing caller — stage7_run.py, four test modules — is unchanged.
     # These are IMPORTS, not copies: there is one implementation, so drift is not expressible.
     DEFAULT_MAX_TOKENS,
+    is_model_unavailable,
     IMAGE_PART_EST_TOKENS,
     MAX_TOKENS_CEILING,
     MIN_USEFUL_OUTPUT,
@@ -85,13 +86,6 @@ BILLING_AUTH_STATUS = {401, 402}   # key/balance — every later call fails iden
 # requested ...". Matched case-insensitively on stable substrings, not exact text.
 CONTEXT_ERROR_MARKERS = ("maximum context length", "context length", "context window")
 
-# #1121: OpenRouter documents a missing resource (model, file) as HTTP 404 `not_found`
-# (openrouter.ai/docs/api-reference/errors); its body for a delisted / never-listed model reads
-# "No endpoints found for <model>". Structural — the identical request fails identically — so it is
-# its own kind, never retried, and marks the council (#1122). A mid-stream error event has no status,
-# so the marker decides there.
-MODEL_UNAVAILABLE_MARKERS = ("no endpoints found", "model not found")
-
 
 def classify_error(status: "int | None", message: str) -> str:
     """'model_unavailable' when the provider says the model does not exist / has no endpoints (HTTP
@@ -103,7 +97,7 @@ def classify_error(status: "int | None", message: str) -> str:
     present, must be 400 for 'context' — a 500/timeout whose message merely echoes window metadata stays
     transient; a mid-stream error event has no status (None) and the markers alone decide."""
     low = (message or "").lower()
-    if status == 404 or (status is None and any(mk in low for mk in MODEL_UNAVAILABLE_MARKERS)):
+    if is_model_unavailable(status, message):     # #1121/#1154: the ONE predicate, in `common`
         return "model_unavailable"
     if status is not None and status != 400:
         return "transient"
