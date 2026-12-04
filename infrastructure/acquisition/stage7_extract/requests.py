@@ -23,7 +23,8 @@ detection is still valid and is exactly how we test this logic against a known c
 from __future__ import annotations
 
 from infrastructure.acquisition.common.model_families import (
-    DEGRADED_LOOPED, DEGRADED_TRUNCATED, rep_degraded_kinds, strongest_kind)
+    DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_LOOPED, DEGRADED_TRUNCATED, DEGRADED_UNAVAILABLE,
+    rep_degraded_kinds, strongest_kind)
 
 BANDS = ("elementary", "middle", "high")
 
@@ -398,6 +399,12 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
                      "council-degraded (a voter's reply was TRUNCATED at its context window — the "
                      "read was incomplete, so this zero is NOT evidence the document is empty): "
                      if kind == DEGRADED_TRUNCATED else
+                     "council-degraded (a voter's MODEL IS UNAVAILABLE — no endpoints, #1121; it never "
+                     "read this rep, so the zero is NOT evidence the document is empty): "
+                     if kind == DEGRADED_UNAVAILABLE else
+                     "council-degraded (the JUDGE's model is unavailable, #1122 — unresolved rows were "
+                     "never adjudicated, so the zero is NOT evidence the document is empty): "
+                     if kind == DEGRADED_JUDGE_UNAVAILABLE else
                      "council-degraded (a voter's context window refused the rep — the zero is "
                      "NOT evidence the document is empty): ") if degraded else "")
         if alts:

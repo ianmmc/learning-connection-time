@@ -509,11 +509,15 @@ class TestLoopDegrades812:
         assert council_degraded([c]) is None
 
     def test_precedence_order_is_overflow_refused_looped_truncated(self):
-        """#822 prepends OVERFLOW; the #812 relative order below it is unchanged."""
+        """#822 prepends OVERFLOW; the #812 relative order below it is unchanged; #1122 slots a
+        dead voter (model_unavailable) after OVERFLOW and a dead judge last."""
         from infrastructure.acquisition.common.model_families import (
             DEGRADED_OVERFLOW, DEGRADED_PRECEDENCE, strongest_kind)
+        from infrastructure.acquisition.common.model_families import (
+            DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_UNAVAILABLE)
         assert DEGRADED_PRECEDENCE == (
-            DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED, DEGRADED_TRUNCATED)
+            DEGRADED_OVERFLOW, DEGRADED_UNAVAILABLE, DEGRADED_REFUSED, DEGRADED_LOOPED,
+            DEGRADED_TRUNCATED, DEGRADED_JUDGE_UNAVAILABLE)
         assert strongest_kind([DEGRADED_TRUNCATED, DEGRADED_LOOPED]) == DEGRADED_LOOPED
         assert strongest_kind([DEGRADED_LOOPED, DEGRADED_REFUSED]) == DEGRADED_REFUSED
 

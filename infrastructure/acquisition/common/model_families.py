@@ -247,6 +247,12 @@ DEGRADED_LOOPED = "degenerate_repetition"  # #812: the voter answered with ONE r
 # `usable_output`). Unlike the three above — each a fact about a call that was actually made — this
 # is knowable PRE-FLIGHT, from content size + council membership alone, before a cent is spent.
 DEGRADED_OVERFLOW = "output_overflow"
+# #1122: a VOTER whose call failed because the model does not exist / has no endpoints (error_kind
+# 'model_unavailable', #1121) never read the document at all — "model absent" is not "model found
+# nothing". A dead JUDGE leaves its unresolved rows unjudged (voters still carried consensus), so it
+# is weaker and has its own marker.
+DEGRADED_UNAVAILABLE = "model_unavailable"
+DEGRADED_JUDGE_UNAVAILABLE = "judge_unavailable"
 
 # #810: the precedence ("a refusal outranks a truncation — no answer at all is the stronger
 # statement about the council") is ONE rule in ONE place, next to the constants it orders. Both
@@ -265,7 +271,8 @@ DEGRADED_OVERFLOW = "output_overflow"
 # structurally cannot emit the rep's output will then refuse, or truncate, or loop — reporting the
 # symptom would point a human at the model's behavior when the dispatch decision is what was wrong.
 # Same causal-strength logic that slotted LOOPED ahead of TRUNCATED (#812).
-DEGRADED_PRECEDENCE = (DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED, DEGRADED_TRUNCATED)
+DEGRADED_PRECEDENCE = (DEGRADED_OVERFLOW, DEGRADED_UNAVAILABLE, DEGRADED_REFUSED, DEGRADED_LOOPED,
+                       DEGRADED_TRUNCATED, DEGRADED_JUDGE_UNAVAILABLE)
 
 # The fallback for an absent/empty/unknown `kinds`, pinned to a NAMED kind rather than to
 # DEGRADED_PRECEDENCE[0]. It used to be the head of the tuple, which silently coupled a

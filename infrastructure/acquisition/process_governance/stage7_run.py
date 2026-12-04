@@ -30,6 +30,7 @@ from infrastructure.acquisition.common import config_loader as CFG
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import model_families as MF
+from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import receipts as RCPT
 from infrastructure.acquisition.common import school_sampling as SS
@@ -534,6 +535,9 @@ def council_degraded(calls: list) -> "dict | None":
     incomplete? Two shapes, both "the model could not hold the answer", both fatal to REQ-056
     cross-family consensus over the rows that went missing:
 
+      • `model_unavailable` — a voter's model does not exist / has no endpoints (#1121, #1122):
+        it never read the document. A dead JUDGE is marked `judge_unavailable` (its unresolved
+        rows were never adjudicated).
       • `context_refused`  — the call was refused pre-flight or 400'd (ok=False). Zero facts.
       • `window_truncated` — the call SUCCEEDED with `finish_reason == 'length'` (#793). The reply
         was cut mid-flight, so what parsed is not known to be all of it. Because #169 already
@@ -553,6 +557,13 @@ def council_degraded(calls: list) -> "dict | None":
     not "the document was empty", and a partial is not "that was the whole roster"."""
     found: dict = {}     # model -> {kind: reason}; precedence resolved ONCE, at the end
     for c in calls or []:
+        if c.get("role") == "judge":
+            # #1122: a judge never carries consensus, so only a DEAD one (404 / no endpoints, #1121)
+            # is marked — its unresolved rows were never adjudicated, which is not "nothing found".
+            if not c.get("ok") and c.get("error_kind") == "model_unavailable":
+                found.setdefault(c.get("model"), {})[MF.DEGRADED_JUDGE_UNAVAILABLE] = (
+                    c.get("error") or "judge model unavailable")
+            continue
         if c.get("role") != "voter":
             continue
         model, err = c.get("model"), (c.get("error") or "").lower()
@@ -563,7 +574,9 @@ def council_degraded(calls: list) -> "dict | None":
             # metadata, so letting the text override a correct 'transient' would re-route a URL
             # that genuinely timed out.
             ek = c.get("error_kind")
-            if (ek == "context") if ek else any(m in err for m in OR.CONTEXT_ERROR_MARKERS):
+            if ek == "model_unavailable":
+                seen[MF.DEGRADED_UNAVAILABLE] = c.get("error") or "model unavailable"
+            elif (ek == "context") if ek else any(m in err for m in OR.CONTEXT_ERROR_MARKERS):
                 seen[MF.DEGRADED_REFUSED] = c.get("error") or "context refusal"
         # #812: checked without an `ok` gate. NOT because live errored calls carry salvaged facts
         # — they don't: run_council parses only `if res.ok`, so a failed call records facts=[] and
@@ -711,6 +724,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
     THIS-SESSION results (skipped districts are already durable in the DB, not re-collected)."""
     _check_image_councils(doc)      # #82-recurrence guard: fail BEFORE any paid call or key check
     councils = doc.get("councils") or {}
+    check_catalog_liveness(councils)    # #1120: a delisted model 404s every call — refuse pre-spend
     by_district = _group_reps_by_district(R6.plan_requests(doc))
     ddirs = district_dirs(by_district.keys())
     _require_key()

@@ -161,6 +161,8 @@
   // the check could not run (a binary rep has no countable clock times), not that the rep was fine.
   const DEGRADED_LABEL = {
     output_overflow: "estimated output exceeded the council's ceiling",
+    model_unavailable: "a voter's model is unavailable (no endpoints)",
+    judge_unavailable: "the judge's model is unavailable (no endpoints)",
     context_refused: "a voter's window refused the request",
     degenerate_repetition: "a voter looped on one row",
     window_truncated: "a voter's reply was cut short",

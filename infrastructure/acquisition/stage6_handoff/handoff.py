@@ -18,6 +18,7 @@ from pathlib import Path
 
 from infrastructure.acquisition.common.benchmark import effective_dispatch_type
 from infrastructure.acquisition.common import paths
+from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
 from infrastructure.acquisition.common.timeutil import utcnow as _now
 
 DEFAULT_ROOT = paths.HANDOFFS_DIR   # ONE spelling — base-layer readers (#717) use paths directly
@@ -93,6 +94,7 @@ def package_identity(package: dict) -> str:
 def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = "human") -> dict:
     """Build the immutable handoff doc from a package + the council registry + per-district fingerprints."""
     used = _councils_used(package, councils)
+    check_catalog_liveness(used)         # #1120: refuse a freeze naming a delisted model
     identity = _identity(package, used, fingerprints)
     h = hashlib.md5(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
     return {

@@ -85,18 +85,29 @@ BILLING_AUTH_STATUS = {401, 402}   # key/balance — every later call fails iden
 # requested ...". Matched case-insensitively on stable substrings, not exact text.
 CONTEXT_ERROR_MARKERS = ("maximum context length", "context length", "context window")
 
+# #1121: OpenRouter documents a missing resource (model, file) as HTTP 404 `not_found`
+# (openrouter.ai/docs/api-reference/errors); its body for a delisted / never-listed model reads
+# "No endpoints found for <model>". Structural — the identical request fails identically — so it is
+# its own kind, never retried, and marks the council (#1122). A mid-stream error event has no status,
+# so the marker decides there.
+MODEL_UNAVAILABLE_MARKERS = ("no endpoints found", "model not found")
+
 
 def classify_error(status: "int | None", message: str) -> str:
-    """'context' when a provider error says the model window was exceeded (structural — retrying
-    the identical request fails identically), else 'transient'. ONE rule for every error path
+    """'model_unavailable' when the provider says the model does not exist / has no endpoints (HTTP
+    404, or the marker text on a status-less mid-stream error — #1121), 'context' when a provider error
+    says the model window was exceeded (structural — retrying the identical request fails
+    identically), else 'transient'. ONE rule for every error path
     (#803: the mid-stream SSE branch used to hardcode 'transient', so a provider that rejects on
     context AFTER the stream opens dodged #709's whole classification). An HTTP status, when
-    present, must be 400 — a 500/timeout whose message merely echoes window metadata stays
+    present, must be 400 for 'context' — a 500/timeout whose message merely echoes window metadata stays
     transient; a mid-stream error event has no status (None) and the markers alone decide."""
+    low = (message or "").lower()
+    if status == 404 or (status is None and any(mk in low for mk in MODEL_UNAVAILABLE_MARKERS)):
+        return "model_unavailable"
     if status is not None and status != 400:
         return "transient"
-    return ("context" if any(mk in (message or "").lower() for mk in CONTEXT_ERROR_MARKERS)
-            else "transient")
+    return "context" if any(mk in low for mk in CONTEXT_ERROR_MARKERS) else "transient"
 
 
 def _error_detail(e: Exception) -> str:
@@ -170,7 +181,8 @@ class CallResult:
     latency_ms: int = 0
     error: Optional[str] = None
     error_kind: Optional[str] = None   # 'transient' | 'context' (structural: the model window
-    #                                    cannot take this request — #709/#714) | 'other'
+    #                                    cannot take this request — #709/#714) | 'model_unavailable'
+    #                                    (structural: 404 / no endpoints — #1121, never retried) | 'other'
     #                                    (billing/auth raises instead)
     finish_reason: Optional[str] = None  # 'stop' | 'length' (TRUNCATED) | 'error' | ...
     generation_id: Optional[str] = None  # OpenRouter gen-... id (chunk.id) — the handle for

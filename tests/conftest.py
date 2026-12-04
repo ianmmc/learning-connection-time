@@ -366,6 +366,18 @@ def _no_transient_backoff_sleep(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_catalog_network(monkeypatch):
+    """#1120: the council catalog-liveness check runs inside `handoff.freeze` and the Stage 7 run, and
+    its real fetcher is a network GET. No test touches the network: the default fetch fails (the check
+    then fails open with a warning); a liveness test passes its own fake fetcher."""
+    from infrastructure.acquisition.common import model_catalog as _MC
+
+    def _offline():
+        raise OSError("network disabled in tests")
+    monkeypatch.setattr(_MC, "fetch_catalog_ids", _offline)
+
+
+@pytest.fixture(autouse=True)
 def _reset_openrouter_client_cache():
     """#148: `openrouter._client` is lru-cached per (key, timeout) for connection reuse. Tests swap
     `openai.OpenAI` for a fake per test — clear the cache before each so a prior test's cached fake
