@@ -397,3 +397,14 @@ def test_1128_replay_passes_productions_consensus_context(tmp_path, monkeypatch)
     assert out["aggregate"]["reps_replayed"] == 1
     assert seen and all(c is not None and c["roster_by_band"] == {"high": ["Only HS"]} for c in seen)
     assert seen[0]["band_grain"] is True                       # the label grain production would pass
+
+
+def test_image_telemetry_is_receipt_serializable_with_mixed_error_kinds(tmp_path):
+    """A refused call has no error_kind (None) beside real kinds; the receipt writer sorts keys, so the
+    rollup must key on strings (a paid run once lost its receipt to exactly this)."""
+    calls = [{"ok": True, "content": "[]", "cost": 0.001, "latency_ms": 5, "provider": "P"},
+             {"ok": False, "error_kind": "transient", "cost": 0.0, "latency_ms": 3},
+             {"refused": True, "ok": False}]
+    tel = XI._telemetry(calls)
+    assert tel["error_kinds"] == {"transient": 1, "None": 1}
+    SC.write("extract-image", SC.build("extract-image", "r", {"fingerprint": "f"}, 1, {"t": tel}, {}), ddir=tmp_path)
