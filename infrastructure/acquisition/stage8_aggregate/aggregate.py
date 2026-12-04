@@ -240,14 +240,28 @@ def _has_evidence(ev):
                or e.get("school_year") or e.get("applies_to")
                for e in ev.values())
 
-def judge_disagrees(rows):
-    """#1142/#1207: did the judge give ONE school (one grouping key) schedules more than TOL apart?
-    Order-independent: the spread (max - min) of starts and of ends, never a comparison with
-    whichever row came first. True -> the group is unresolved `judge_disagrees` (the judge answered,
-    with two schedules) instead of silently taking the first row. Within TOL the first row stands,
-    as a voter's first row does."""
-    return (max(r[0] for r in rows) - min(r[0] for r in rows) > TOL
-            or max(r[1] for r in rows) - min(r[1] for r in rows) > TOL)
+def judge_answer(rows, voter_pairs):
+    """#1142/#1207: the judge row that answers for ONE school (its rows under one grouping key), or
+    None -> the group is unresolved `judge_disagrees`.
+
+    Rows within TOL of each other (spread max - min on starts and on ends): the first row, as a
+    voter's first row — unchanged. Rows spreading further mean the judge read this school's page as
+    several schedules (regular / late start / early release). They are clustered, order-
+    independently (sorted, each row joins the first cluster whose earliest row is within TOL on
+    start AND end), into distinct pairs; a pair is CORROBORATED when a voter's (start, end) is within
+    TOL of it on both. Exactly one corroborated pair -> that pair (the one two of three models agree
+    on). None, or two or more (each voter read a different schedule) -> None. Measured in
+    2026-12-04-school-name-matching-measure.py C3."""
+    if (max(r[0] for r in rows) - min(r[0] for r in rows) <= TOL
+            and max(r[1] for r in rows) - min(r[1] for r in rows) <= TOL):
+        return rows[0]
+    clusters = []
+    for r in sorted(rows, key=lambda r: (r[0], r[1])):
+        c = next((c for c in clusters if abs(r[0] - c[0]) <= TOL and abs(r[1] - c[1]) <= TOL), None)
+        if c is None:
+            clusters.append(r)
+    hits = [c for c in clusters if any(abs(c[0] - s) <= TOL and abs(c[1] - e) <= TOL for s, e in voter_pairs)]
+    return hits[0] if len(hits) == 1 else None
 
 
 def consensus_school_facts(model_rows, judge_rows=None, context=None):
@@ -462,17 +476,19 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
         # source keys (jalias) are checked when the adjudicated key itself has no judge row.
         jkey = next((cand for cand in [(band, nschool)] + jalias.get((band, nschool), [])
                      if cand in jgroups), None)
-        if not (s_ok and e_ok) and jkey is not None and judge_disagrees(jgroups[jkey]):
-            unresolved.append({"band": band, "school": nschool, "reason": "judge_disagrees",
-                               "starts": {m: v[0][2] for m, v in per_model.items()},
-                               "ends": {m: v[0][3] for m, v in per_model.items()}})
-            continue
+        jrow = None
         if not (s_ok and e_ok) and jkey is not None:
-            js, je = jgroups[jkey][0][0], jgroups[jkey][0][1]
-            start_m, end_m, method = js, je, "judge"
+            jrow = judge_answer(jgroups[jkey], [(v[0][0], v[0][1]) for v in per_model.values()])
+            if jrow is None:
+                unresolved.append({"band": band, "school": nschool, "reason": "judge_disagrees",
+                                   "starts": {m: v[0][2] for m, v in per_model.items()},
+                                   "ends": {m: v[0][3] for m, v in per_model.items()}})
+                continue
+        if jrow is not None:
+            start_m, end_m, method = jrow[0], jrow[1], "judge"
             models = ["judge"]
-            ev = {"judge": _evidence_of(jgroups[jkey][0][4])}
-            meta_rows = [jgroups[jkey][0][4]]
+            ev = {"judge": _evidence_of(jrow[4])}
+            meta_rows = [jrow[4]]
         elif s_ok and e_ok:
             start_m = round(mean([v for _, v in sc[0]["members"]]))
             end_m   = round(mean([v for _, v in ec[0]["members"]]))

@@ -9,7 +9,7 @@ network, no paid calls. Imports the LIVE production functions rather than re-spe
                                 narrowed fallback measured at 3 facts and was dropped, #1142), so this
                                 script is the predicate's one home: same / superset / subset / overlap /
                                 unrelated token-set relation of two grouping keys, read from the group's side
-  * judge rows disagree ....... `aggregate.judge_disagrees` (via `consensus_school_facts`)
+  * judge multi-row answer .... `aggregate.judge_answer` (directly in C3's listing, and via `consensus_school_facts`)
   * grouping key of a row ..... `school_match.resolve_school_identity` (the resolver `consensus_school_facts`
                                 groups with; with an empty roster it returns `norm_school`)
   * consensus ................. `aggregate.consensus_school_facts` (voters-only per rep -> the judge-eligible
@@ -36,7 +36,8 @@ Check-map
   C3  the CURRENT code (`consensus_school_facts`): full re-run per rep vs the stored receipt — the outcome of
       every judge-eligible group (judge silent / judge / judge_disagrees / other reasons), how many groups the
       judge answered with more than one row under the group's own key and how many of those spread > TOL,
-      new / lost / changed facts; every `judge_disagrees` group listed for inspection by eye.
+      new / lost / changed facts; every group whose judge rows spread > TOL listed with main's answer (the
+      first row) beside `judge_answer`'s, so each status or value change vs main is visible by eye.
   C4  written values: the replay-floor C1 replay with the CURRENT code — per written band, rebuilt vs written,
       printed in full so two runs diff line-for-line; with the replay's own `notes` (receipt/handoff missing)
       and how many units sit in a district where some run replays from STORED rows a code change cannot move
@@ -281,13 +282,18 @@ def c3(P):
             for u in eligible(voters, rctx):
                 st["eligible -> " + out.get((u["band"], u["school"]), "other")] += 1
                 ps = jk.get((u["band"], u["school"])) or []
-                if len(ps) > 1:
-                    st["exact-key groups with >1 judge row"] += 1
-                    st["exact-key groups whose judge rows spread > TOL"] += AGG.judge_disagrees(ps)
-        for u in un:
-            if u.get("reason") == "judge_disagrees":
-                listed.append((p["district"], u["band"], u["school"],
-                               sorted(jk.get((u["band"], u["school"]), [])), sorted(voter_pairs(u))))
+                if len(ps) < 2:
+                    continue
+                st["exact-key groups with >1 judge row"] += 1
+                if max(q[0] for q in ps) - min(q[0] for q in ps) <= TOL and \
+                        max(q[1] for q in ps) - min(q[1] for q in ps) <= TOL:
+                    continue
+                st["exact-key groups whose judge rows spread > TOL"] += 1
+                pick = AGG.judge_answer([(q[0], q[1], None, None, {}) for q in ps], voter_pairs(u))
+                now = "judge_disagrees" if pick is None else f"judge {pick[0]}-{pick[1]}"
+                listed.append((p["district"], u["band"], u["school"], ps, sorted(voter_pairs(u)),
+                               f"main took first row {ps[0][0]}-{ps[0][1]}", f"now {now}",
+                               f"final outcome {out.get((u['band'], u['school']), 'other')}"))
         sacc = {(f["band"], norm_school(f["school"])): f for f in rep.get("accepted") or []}
         racc = {(f["band"], norm_school(f["school"])): f for f in acc}
         for k in sorted(set(sacc) | set(racc)):
@@ -305,9 +311,10 @@ def c3(P):
               "facts NEW vs stored", "facts LOST vs stored", "facts whose value changed vs stored"):
         print(f"  {k:<40}{st[k]:>6}")
     print("  (NEW/LOST/changed include the live-roster drift of #1141 — diff a pre-change run to separate it)")
-    print(f"  judge_disagrees groups, for inspection by eye: {len(listed)}")
+    print(f"  groups whose judge rows spread > TOL (where `judge_answer` differs from main's first row), "
+          f"for inspection by eye: {len(listed)}")
     for x in sorted(listed, key=lambda x: tuple(map(str, x))):
-        print(f"    {x[0]} {x[1]}: '{x[2]}' judge rows {x[3]} voters {x[4]}")
+        print(f"    {x[0]} {x[1]}: '{x[2]}' judge rows (stored order) {x[3]} voters {x[4]}; {x[5]}; {x[6]}; {x[7]}")
     return st
 
 

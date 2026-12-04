@@ -1164,7 +1164,8 @@ class TestJudgeSchoolMatching1142:
     A cross-name fallback was built, narrowed by the PR #1203 review and measured at 3 facts in
     552 production reps (2026-12-04-school-name-matching-measure.py) — dropped. These pin that
     no name guess reaches a fact, using the review's reproductions, and pin the one rule that
-    shipped: a judge giving ONE school schedules more than TOL apart is `judge_disagrees`."""
+    shipped: when the judge gives ONE school schedules more than TOL apart, the one schedule a
+    voter corroborates stands, else `judge_disagrees`."""
 
     def test_renamed_judge_row_is_not_used(self):
         rows = {GEM: [_row("high", "08:40", "16:05", "LAKESIDE")], MIS: []}
@@ -1215,16 +1216,46 @@ class TestJudgeSchoolMatching1142:
         acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
         assert len(acc) == 1 and acc[0]["method"] == "judge" and acc[0]["end"] == "16:05"
 
-    def test_two_schedules_for_one_school_are_judge_disagrees(self):
-        rows = {GEM: [_row("high", "08:40", "16:05", "Lakeside")], MIS: []}
+    def test_beryozova_one_corroborated_schedule_is_accepted(self):
+        """0200510 elementary: judge 465-855 and 525-855, voter 465-855 -> the one pair two of three
+        models agree on is accepted, in every row order (main took whichever row came first)."""
+        rows = {GEM: [_row("elementary", "07:45", "14:15", "Beryozova")], MIS: []}
+        pairs = [("07:45", "14:15"), ("08:45", "14:15")]
+        for order in (pairs, pairs[::-1]):
+            judge = {JUDGE: [_row("elementary", s, e, "Beryozova") for s, e in order]}
+            acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+            assert not unres and len(acc) == 1, order
+            assert (acc[0]["start"], acc[0]["end"], acc[0]["method"]) == ("07:45", "14:15", "judge")
+
+    def test_mountain_view_early_release_row_is_not_taken(self):
+        """0404970 high: judge 495-795 (early release) and 495-915, voter 495-915 -> 495-915."""
+        rows = {GEM: [_row("high", "08:15", "15:15", "Mountain View")], MIS: []}
+        pairs = [("08:15", "13:15"), ("08:15", "15:15")]
+        for order in (pairs, pairs[::-1]):
+            judge = {JUDGE: [_row("high", s, e, "Mountain View") for s, e in order]}
+            acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
+            assert len(acc) == 1 and (acc[0]["start"], acc[0]["end"]) == ("08:15", "15:15"), order
+
+    def test_wasilla_two_corroborated_schedules_are_judge_disagrees(self):
+        """0200510 high: voters 465-855 and 525-855, judge gives both -> no pair stands alone."""
+        rows = {GEM: [_row("high", "07:45", "14:15", "Wasilla")], MIS: [_row("high", "08:45", "14:15", "Wasilla")]}
+        pairs = [("07:45", "14:15"), ("08:45", "14:15")]
+        for order in (pairs, pairs[::-1]):
+            judge = {JUDGE: [_row("high", s, e, "Wasilla") for s, e in order]}
+            acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+            assert not acc and len(unres) == 1 and unres[0]["reason"] == "judge_disagrees", order
+            assert set(unres[0]["starts"]) == {GEM, MIS}
+
+    def test_no_corroborated_schedule_is_judge_disagrees(self):
+        rows = {GEM: [_row("high", "07:00", "13:00", "Lakeside")], MIS: []}
         judge = {JUDGE: [_row("high", "08:40", "14:35", "Lakeside"),
-                         _row("high", "08:40", "16:05", "Lakeside High School")]}
+                         _row("high", "08:40", "16:05", "Lakeside")]}
         acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
-        assert not acc and len(unres) == 1
-        assert unres[0]["reason"] == "judge_disagrees" and unres[0]["starts"] == {GEM: "08:40"}
+        assert not acc and unres[0]["reason"] == "judge_disagrees"
 
     def test_disagreement_is_order_independent(self):
-        """#1207 reproduction: 08:15 / 08:00 / 08:30 spread 30 min in ANY order."""
+        """#1207 reproduction: 08:00 / 08:15 / 08:30 form two clusters, both within TOL of the
+        voter's 08:15 -> judge_disagrees in ANY order."""
         rows = {GEM: [_row("high", "08:15", "16:05", "Lakeside")], MIS: []}
         starts = ["08:15", "08:00", "08:30"]
         for order in (starts, sorted(starts), sorted(starts, reverse=True)):
@@ -1240,18 +1271,23 @@ class TestJudgeSchoolMatching1142:
         acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
         assert len(acc) == 1 and (acc[0]["start"], acc[0]["end"]) == ("08:45", "16:05")
 
-    def test_disagreement_under_an_adjudication_alias(self):
-        """#781 alias path: rows found under the pre-adjudication key are tested the same way."""
+    def test_spread_rows_under_an_adjudication_alias(self):
+        """#781 alias path: rows found under the pre-adjudication key go through the same rule."""
         ctx = {"roster_recs": {"middle": _recs(("Triad Middle School", "T1"))}}
         rows = {GEM: [_row("high", "07:30", "14:25", "Triad Middle School")],
                 MIS: [_row("high", "07:55", "14:25", "Triad Middle School")]}
-        judge = {JUDGE: [_row("high", "07:30", "14:25", "Triad Middle School"),
-                         _row("high", "07:30", "12:00", "Triad Middle School")]}
+        judge = {JUDGE: [_row("high", "07:30", "12:00", "Triad Middle School"),
+                         _row("high", "07:30", "14:25", "Triad Middle School")]}
         acc, unres = A.consensus_school_facts(rows, judge_rows=judge, context=ctx)
-        assert not acc and unres[0]["reason"] == "judge_disagrees" and unres[0]["band"] == "middle"
+        assert not unres and acc[0]["band"] == "middle" and acc[0]["end"] == "14:25"
 
 
-def test_judge_disagrees_predicate():
-    assert A.judge_disagrees([(480, 900, None, None, {}), (510, 900, None, None, {})])
-    assert not A.judge_disagrees([(480, 900, None, None, {}), (495, 915, None, None, {})])
-    assert A.judge_disagrees([(480, 900, None, None, {}), (480, 916, None, None, {})])
+def _jr(s, e):
+    return (s, e, None, None, {})
+
+
+def test_judge_answer_predicate():
+    assert A.judge_answer([_jr(480, 900), _jr(495, 915)], [(400, 800)]) == _jr(480, 900)   # within TOL
+    assert A.judge_answer([_jr(510, 900), _jr(480, 900)], [(480, 905)]) == _jr(480, 900)
+    assert A.judge_answer([_jr(480, 900), _jr(510, 900)], [(480, 900), (510, 900)]) is None
+    assert A.judge_answer([_jr(480, 900), _jr(480, 960)], []) is None
