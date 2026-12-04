@@ -67,6 +67,8 @@ pillow>=13.0,<14          # transitive (camelot/pdfplumber) — security floor: 
 fastapi>=0.143,<0.144     # Starlette 1.x (removed on_event; server.py already uses lifespan). 0.132+ rejects a
                           # JSON body sent without Content-Type (strict_content_type) — pinned, see #951
 starlette>=1.2,<2         # floor: TestClient learned httpx2 in 1.2.0 (#955); fastapi alone leaves it unbounded below
+opentelemetry-api<1.46    # transitive (fastapi's telemetry). 1.46.0 changed get_logger()'s signature and fastapi 0.143.5
+                          # calls the old one: every TestClient request raised TypeError on CI (2026-12-04)
 uvicorn>=0.54,<0.55
 httpx2>=2.13,<3            # fastapi/starlette TestClient (Starlette 1.x prefers it; plain httpx is deprecated there) + openai 3's transport (#933)
 
