@@ -33,6 +33,7 @@ from infrastructure.acquisition.stage5_filter import drift                  # no
 from infrastructure.acquisition.common import batch_types as BT             # noqa: E402  (THE batch_type axis + redo lever — epic #617)
 from infrastructure.acquisition.common import benchmark as BM               # noqa: E402  (THE benchmark predicate — epic #617)
 from infrastructure.acquisition.common import db as gdb                     # noqa: E402  (isolated governance Postgres — REQ-103)
+from infrastructure.acquisition.common import model_catalog as MC           # noqa: E402  (#1160 — catalog prefetch before a freeze session)
 from infrastructure.acquisition.common import district_status as DS         # noqa: E402  (state_event log — gate@1 audit events)
 from infrastructure.acquisition.common import receipts as RCPT              # noqa: E402  (per-district audit receipts — REQ-164)
 from infrastructure.acquisition.common import calibration as CAL            # noqa: E402  (gate-decision calibration log — REQ-121)
@@ -2216,6 +2217,7 @@ async def handoff_dispatch(payload: dict):
     if not ids:                                            # sends it; a bare CLI/test POST still works
                                                            # (with Content-Type: application/json, #951)
         raise HTTPException(400, "no districts selected")
+    catalog = MC.load_catalog()     # #1160: the network fetch BEFORE the governance session opens
     try:
         with gdb.session_scope() as con:
             # ONE assembly, checked and then frozen (#659). The gate used to compute the identity
@@ -2233,7 +2235,7 @@ async def handoff_dispatch(payload: dict):
                                              "re-preview before dispatching")
             doc, path = H6.dispatch_handoff(con, ids, created_by=actor, overrides=overrides,
                                             verified_only=verified_only, dispatch_type=dispatch_type,
-                                            bundle=bundle, redo=redo)
+                                            bundle=bundle, redo=redo, catalog=catalog)
     except FileExistsError:
         raise HTTPException(409, "an identical handoff was just dispatched (same content within the "
                                  "same second) — the prior one stands; retry in a moment if intended")
@@ -2458,9 +2460,11 @@ async def dispatch_freeze(draft_id: str, payload: dict):
     trigger). The draft's lifecycle fields are set in the SAME transaction as the freeze."""
     actor = (payload or {}).get("actor", "ian")
     expected_identity = (payload or {}).get("expected_identity")
+    catalog = MC.load_catalog()     # #1160: the network fetch BEFORE the governance session opens
     try:
         with gdb.session_scope() as con:
-            doc = DSTORE6.freeze_draft(con, draft_id, actor, expected_identity=expected_identity)
+            doc = DSTORE6.freeze_draft(con, draft_id, actor, expected_identity=expected_identity,
+                                       catalog=catalog)
     except DSTORE6.DraftLocked as e:
         raise HTTPException(409, str(e))
     except KeyError as e:
@@ -3264,7 +3268,10 @@ async def aggregate_recover_band(payload: dict):
     rec_key, file = payload.get("rec_key"), payload.get("file")
     if not did or band not in AGG.BANDS or not rec_key or not file:
         raise HTTPException(400, "district_id, band, rec_key and file are required")
-    out = EX.recover_band_dispatch(did, band, rec_key, file, actor=payload.get("actor", "ian"))
+    try:
+        out = EX.recover_band_dispatch(did, band, rec_key, file, actor=payload.get("actor", "ian"))
+    except ValueError as e:     # #1157: a freeze refused for a delisted council model is a clean 400
+        raise HTTPException(400, str(e))
     if not out.get("ok"):
         raise HTTPException(409 if out.get("blocked") else 400, out.get("reason", "recover-band failed"))
     return out

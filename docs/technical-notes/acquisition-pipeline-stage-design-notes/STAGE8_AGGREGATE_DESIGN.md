@@ -13,7 +13,7 @@
 > gate@7's district-detail endpoint calls `AGG.merge_fact_runs` then `AGG.district_bands_from_facts` on
 > every read, and its left-pane counts re-implement the same merge rule as hand-maintained SQL checked
 > against `merge_fact_runs` on shared fixtures so the two can't drift (comment: "the SQL twin of
-> AGG.merge_fact_runs"); `council_lab.py` uses the same two functions for offline comparisons.
+> AGG.merge_fact_runs"); the Council Lab's judge replay (`process_governance/council_lab/judge_replay.py`) uses the same two functions for offline comparisons, and its `extract_image.py` uses `consensus_school_facts`.
 > **REQ-122** (`merge_fact_runs`'s cumulative-merge rule, status: tested): built to fix a gate@7 bug (#232 —
 > a scoped retry could make an earlier run's solid facts disappear) and now gate@7's canonical merge logic.
 >
@@ -130,7 +130,7 @@ Stage-9 write, #93, shipped 2026-07-21, and fires on approval since #682 — §0
 `aggregate.py` currently contains **two eras of aggregation logic**. Grep across the repo (excluding
 the module's own tests) shows the legacy functions have no live caller outside
 `tests/test_aggregate.py`, `tests/test_schedule_aggregation.py`, and REQUIREMENTS.yaml — nothing in
-`stage7_run.py`, `server.py`, or `council_lab.py` calls them. They are effectively superseded, kept in
+`stage7_run.py`, `server.py`, or the `council_lab/` package calls them. They are effectively superseded, kept in
 place (with tests) rather than deleted; treat them as legacy unless/until they're formally removed.
 
 **Legacy (vote-based) — no live caller:**
@@ -149,7 +149,7 @@ place (with tests) rather than deleted; treat them as legacy unless/until they'r
 **Current (fact-based) — live inside gate@7 today** (five functions: `consensus_school_facts`,
 `district_bands_from_facts`, `aggregate_band`, `merge_fact_runs`, `detect_single_school_over_extraction`):
 - **`consensus_school_facts(model_rows, judge_rows=None)`** — the production per-school consensus
-  function (`stage7_run.py:172,179`, `council_lab.py:99,108`). Input is `{model: [{grade_level,
+  function (`stage7_run.py:172,179`, `council_lab/judge_replay.py`, `council_lab/extract_image.py`). Input is `{model: [{grade_level,
   start_time, end_time, school_name}, ...]}` per council voter (and optionally a judge's rows).
   Rows are grouped by `(band, normalized-school-name)` — school-name normalization uses
   `common.school_match.norm_school`, the SAME normalizer the Stage-7 GT validator uses, so the two
@@ -195,7 +195,7 @@ place (with tests) rather than deleted; treat them as legacy unless/until they'r
   reason) so a reviewer can see exactly where/why consensus failed — this is the bookkeeping gate@7's
   UI shows for unresolved (band, school) pairs.
 - **`district_bands_from_facts(accepted)`** — the live per-band rollup (`stage7_run.py:224`,
-  `server.py:1547`, `council_lab.py:125,127`) that turns `consensus_school_facts`'s accepted rows into
+  `server.py:1547`, `council_lab/judge_replay.py`) that turns `consensus_school_facts`'s accepted rows into
   the schema gate@7 actually renders: `{band: {gross_minutes, start_time, end_time, n_schools, method,
   schools: [...]}}`. Each school entry also carries a `human_determination: ""` stub — a field the
   aggregation logic already seeds but gate@7 doesn't yet let anyone write to; it's there for the

@@ -247,6 +247,12 @@ DEGRADED_LOOPED = "degenerate_repetition"  # #812: the voter answered with ONE r
 # `usable_output`). Unlike the three above — each a fact about a call that was actually made — this
 # is knowable PRE-FLIGHT, from content size + council membership alone, before a cent is spent.
 DEGRADED_OVERFLOW = "output_overflow"
+# #1122: a VOTER whose call failed because the model does not exist / has no endpoints (error_kind
+# 'model_unavailable', #1121) never read the document at all — "model absent" is not "model found
+# nothing". A dead JUDGE leaves its unresolved rows unjudged (voters still carried consensus), so it
+# is weaker and has its own marker.
+DEGRADED_UNAVAILABLE = "model_unavailable"
+DEGRADED_JUDGE_UNAVAILABLE = "judge_unavailable"
 
 # #810: the precedence ("a refusal outranks a truncation — no answer at all is the stronger
 # statement about the council") is ONE rule in ONE place, next to the constants it orders. Both
@@ -265,7 +271,28 @@ DEGRADED_OVERFLOW = "output_overflow"
 # structurally cannot emit the rep's output will then refuse, or truncate, or loop — reporting the
 # symptom would point a human at the model's behavior when the dispatch decision is what was wrong.
 # Same causal-strength logic that slotted LOOPED ahead of TRUNCATED (#812).
-DEGRADED_PRECEDENCE = (DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED, DEGRADED_TRUNCATED)
+# #1158: a model that does not exist is the strongest statement of all — it never read the rep, and
+# overflow's "the others are its symptoms" reasoning does not hold for an absent model, so the
+# marker must not be hidden behind it. A dead JUDGE (#1122) only leaves unresolved rows unadjudicated
+# (the voters still carried consensus), so it is the weakest.
+DEGRADED_PRECEDENCE = (DEGRADED_UNAVAILABLE, DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED,
+                       DEGRADED_TRUNCATED, DEGRADED_JUDGE_UNAVAILABLE)
+
+# #1121/#1154/#1155: ONE predicate for "the provider says this model does not exist" — the live
+# classifier (`openrouter.classify_error`) and the #716 replay of stored receipts (`council_degraded`)
+# both read it, never a second copy of the markers. OpenRouter documents a missing resource (model,
+# file) as HTTP 404 `not_found`; the body for a delisted model reads "No endpoints found for <model>".
+# "<slug> is not a valid model ID" (a fully removed slug) is REPORTED as an HTTP 400 — not found in
+# OpenRouter's public docs — so the markers decide for a 400 and for a status-less mid-stream error.
+MODEL_UNAVAILABLE_MARKERS = ("no endpoints found", "model not found", "is not a valid model id")
+
+
+def is_model_unavailable(status, message) -> bool:
+    """404 always; a 400 or a status-less error (mid-stream event, legacy receipt text) when the
+    message carries a marker. A 5xx/429 that merely echoes the text stays transient."""
+    if status == 404:
+        return True
+    return status in (None, 400) and any(m in (message or "").lower() for m in MODEL_UNAVAILABLE_MARKERS)
 
 # The fallback for an absent/empty/unknown `kinds`, pinned to a NAMED kind rather than to
 # DEGRADED_PRECEDENCE[0]. It used to be the head of the tuple, which silently coupled a

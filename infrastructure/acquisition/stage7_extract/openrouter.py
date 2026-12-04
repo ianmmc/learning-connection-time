@@ -38,6 +38,7 @@ from infrastructure.acquisition.common.model_families import (  # noqa: F401  (r
     # the same names so every existing caller — stage7_run.py, four test modules — is unchanged.
     # These are IMPORTS, not copies: there is one implementation, so drift is not expressible.
     DEFAULT_MAX_TOKENS,
+    is_model_unavailable,
     IMAGE_PART_EST_TOKENS,
     MAX_TOKENS_CEILING,
     MIN_USEFUL_OUTPUT,
@@ -87,16 +88,20 @@ CONTEXT_ERROR_MARKERS = ("maximum context length", "context length", "context wi
 
 
 def classify_error(status: "int | None", message: str) -> str:
-    """'context' when a provider error says the model window was exceeded (structural — retrying
-    the identical request fails identically), else 'transient'. ONE rule for every error path
+    """'model_unavailable' when the provider says the model does not exist / has no endpoints (HTTP
+    404, or the marker text on a status-less mid-stream error — #1121), 'context' when a provider error
+    says the model window was exceeded (structural — retrying the identical request fails
+    identically), else 'transient'. ONE rule for every error path
     (#803: the mid-stream SSE branch used to hardcode 'transient', so a provider that rejects on
     context AFTER the stream opens dodged #709's whole classification). An HTTP status, when
-    present, must be 400 — a 500/timeout whose message merely echoes window metadata stays
+    present, must be 400 for 'context' — a 500/timeout whose message merely echoes window metadata stays
     transient; a mid-stream error event has no status (None) and the markers alone decide."""
+    low = (message or "").lower()
+    if is_model_unavailable(status, message):     # #1121/#1154: the ONE predicate, in `common`
+        return "model_unavailable"
     if status is not None and status != 400:
         return "transient"
-    return ("context" if any(mk in (message or "").lower() for mk in CONTEXT_ERROR_MARKERS)
-            else "transient")
+    return "context" if any(mk in low for mk in CONTEXT_ERROR_MARKERS) else "transient"
 
 
 def _error_detail(e: Exception) -> str:
@@ -115,13 +120,6 @@ def _error_detail(e: Exception) -> str:
     if cause is not None and str(cause) and str(cause) not in parts[0]:
         parts.append(f"{type(cause).__name__}: {cause}")
     return " | ".join(parts)
-
-
-# App attribution (optional per the docs; identifies the app on openrouter.ai rankings/activity).
-ATTRIBUTION_HEADERS = {
-    "HTTP-Referer": "https://github.com/ianmmc/learning-connection-time",
-    "X-Title": "Learning Connection Time",
-}
 
 
 def _body_content_size(request_body: dict) -> tuple:
@@ -170,7 +168,8 @@ class CallResult:
     latency_ms: int = 0
     error: Optional[str] = None
     error_kind: Optional[str] = None   # 'transient' | 'context' (structural: the model window
-    #                                    cannot take this request — #709/#714) | 'other'
+    #                                    cannot take this request — #709/#714) | 'model_unavailable'
+    #                                    (structural: 404 / no endpoints — #1121, never retried) | 'other'
     #                                    (billing/auth raises instead)
     finish_reason: Optional[str] = None  # 'stop' | 'length' (TRUNCATED) | 'error' | ...
     generation_id: Optional[str] = None  # OpenRouter gen-... id (chunk.id) — the handle for
@@ -184,6 +183,11 @@ class CallResult:
     max_tokens_sent: int = 0             # #801: the max_tokens the FINAL attempt actually sent
     #                                      (post-clamp, post-retry) — the effective ceiling the run
     #                                      log must report; the global constant may be double it
+    provider: Optional[str] = None       # #1132: the provider OpenRouter routed THIS call to (the
+    #                                      chunk's top-level `provider`) — the Council Lab's scorecard
+    #                                      reports it per call (a model's price and output vary by
+    #                                      provider). Not part of Stage 7's receipt row (`_call_record`
+    #                                      builds that field by field).
 
     @property
     def truncated(self) -> bool:
@@ -212,8 +216,7 @@ def _client(api_key: str, timeout: int):
     fixture clearing this each test — else a prior test's cached fake client would be served (same
     (key, timeout))."""
     import openai
-    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout,
-                         default_headers=ATTRIBUTION_HEADERS)
+    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout)
 
 
 def resolve_key(explicit: Optional[str] = None) -> Optional[str]:
@@ -280,7 +283,8 @@ def _accumulate(prior: "CallResult", latest: "CallResult") -> "CallResult":
 
 
 def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT,
-         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: float = DEFAULT_TEMPERATURE) -> CallResult:
+         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: Optional[float] = DEFAULT_TEMPERATURE,
+         extra_body: Optional[dict] = None) -> CallResult:
     """Execute one OpenRouter chat completion over an SSE STREAM. `request_body` is a
     `stage6_handoff.requests` body ({model, messages}); temperature/max_tokens/usage-telemetry/
     stream are layered on here. Deltas are accumulated to the full content (the caller still sees
@@ -288,6 +292,9 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     error event ends the call as non-ok but KEEPS the partial content. Callers pre-size `max_tokens`
     from the rep (see `size_max_tokens`, #180); a truncated reply (`finish_reason == "length"`) below
     the ceiling is still retried ONCE at `MAX_TOKENS_CEILING` to recover the dropped tail (#169).
+    `extra_body` (#1132, Council Lab only — Stage 7 never passes it, so its request is unchanged) adds
+    OpenRouter body fields such as `provider` routing and `seed`; usage telemetry stays forced on.
+    `temperature=None` omits the field (a lab request frozen without it, #1185); Stage 7 never passes None.
     Returns a `CallResult`; raises `BillingAuthError` on 401/402."""
     import openai
 
@@ -312,15 +319,17 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     client = _client(key, timeout)
 
     def _stream_once(mt: int) -> CallResult:
-        body = {"temperature": temperature, "max_tokens": mt, **request_body,
-                "stream": True, "extra_body": {"usage": {"include": True}}}
+        body = {**({"temperature": temperature} if temperature is not None else {}), "max_tokens": mt,
+                **request_body,
+                "stream": True, "extra_body": {**(extra_body or {}), "usage": {"include": True}}}
         t0 = time.monotonic()
         parts: list = []
-        finish = usage = mid_err = gen_id = None
+        finish = usage = mid_err = gen_id = provider = None
         try:
             stream = client.chat.completions.create(**body)
             for chunk in stream:
                 gen_id = gen_id or getattr(chunk, "id", None)     # the gen-... generation id
+                provider = provider or (getattr(chunk, "model_extra", None) or {}).get("provider")
                 u = getattr(chunk, "usage", None)
                 if u is not None:
                     usage = u                                     # the final chunk carries usage
@@ -373,7 +382,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             prompt_tokens=(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
             completion_tokens=(getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
             cost_usd=_usage_cost(usage), latency_ms=_ms(t0), finish_reason=finish,
-            generation_id=gen_id, max_tokens_sent=mt)
+            generation_id=gen_id, max_tokens_sent=mt, provider=provider)
         if mid_err or finish == "error":
             msg = (mid_err or {}).get("message") if isinstance(mid_err, dict) else str(mid_err or "stream error")
             # #803: a provider can reject on context AFTER the stream opens (the router accepted,

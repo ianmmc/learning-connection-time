@@ -50,16 +50,9 @@ def validate(cfg: dict) -> None:
             raise ConfigError(
                 f"council '{cid}': model '{m}' is not in the FAMILY catalog — add it to "
                 f"common.model_families.FAMILY (with its family bucket) before using it in a council config")
-    vf = [family_of(v) for v in voters]
-    if vf[0] == vf[1]:
-        raise ConfigError(
-            f"council '{cid}': the two voters must be different families "
-            f"(both are '{vf[0]}': {voters[0]}, {voters[1]})")
-    jf = family_of(judge)
-    if jf in vf:
-        raise ConfigError(
-            f"council '{cid}': the judge must be a third family distinct from both voters "
-            f"(judge '{judge}' is '{jf}', which collides with a voter)")
+    err = diversity_error(voters, judge)
+    if err:
+        raise ConfigError(f"council '{cid}': {err}")
     # Vision guard (GitHub #82): an image-input council read image reps, so EVERY member — both voters
     # and the judge — must be vision-capable. This is the check that would have caught the dead
     # deepseek-v3.2 image judge (text-only → every judge call 404'd) at config-load instead of at run.
@@ -71,6 +64,7 @@ def validate(cfg: dict) -> None:
                 f"vision-capable: {blind}. An image council's voters AND judge must all read images "
                 f"(add the model to common.model_families.VISION_CAPABLE if it genuinely is, or pick a "
                 f"vision-capable model — a text-only judge 404s on every image call, #82)")
+    _validate_provenance(cid, cfg)
     # Every voter AND the judge must resolve to a KNOWN prompt — else request assembly (Stage 7,
     # the expensive moment) would KeyError on SYSTEM_PROMPTS[None]. Validate it here at config-load.
     for m in voters + [judge]:
@@ -79,6 +73,43 @@ def validate(cfg: dict) -> None:
             raise ConfigError(
                 f"council '{cid}': no usable prompt for model '{m}' (resolved prompt_id={pid!r}); "
                 f"add a `prompts.default` (or per-model entry) naming a known prompt")
+
+
+def diversity_error(voters, judge) -> "str | None":
+    """The REQ-056 family rule, alone: two voters of different families and, when a judge is given, a
+    judge of a third family. None when it holds, else the reason. `validate()` applies it to shipped
+    configs; the Council Lab applies the SAME function to candidate compositions (which are not yet in
+    the curated FAMILY catalog, so they cannot pass the rest of `validate()`)."""
+    vf = [family_of(v) for v in voters]
+    if vf[0] == vf[1]:
+        return (f"the two voters must be different families "
+                f"(both are '{vf[0]}': {voters[0]}, {voters[1]})")
+    if judge:
+        jf = family_of(judge)
+        if jf in vf:
+            return (f"the judge must be a third family distinct from both voters "
+                    f"(judge '{judge}' is '{jf}', which collides with a voter)")
+    return None
+
+
+PROVENANCE_KEYS = ("lab_run_id", "reference_fingerprint")
+
+
+def _validate_provenance(cid: str, cfg: dict) -> None:
+    """#1132: the Council Lab measurement a council composition was promoted from — the lab run id
+    (its scorecard receipt) and the fingerprint of the reference set it was scored on. OPTIONAL for
+    now (no shipped config carries one yet); when present its SHAPE must hold, so a hand edit cannot
+    cite a run it cannot name."""
+    if "provenance" not in cfg:
+        return
+    prov = cfg["provenance"]
+    if not isinstance(prov, dict):
+        raise ConfigError(f"council '{cid}': provenance must be an object with {list(PROVENANCE_KEYS)}, "
+                          f"got {type(prov).__name__}")
+    bad = [k for k in PROVENANCE_KEYS if not isinstance(prov.get(k), str) or not prov.get(k).strip()]
+    if bad:
+        raise ConfigError(f"council '{cid}': provenance needs non-empty string(s) {bad} "
+                          f"(the Council Lab run id and its reference-set fingerprint)")
 
 
 def load_configs() -> dict:

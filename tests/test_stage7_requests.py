@@ -236,7 +236,7 @@ def test_explain_reports_detect_time_suppression():
     assert reqs == []                                       # e covered; middle phantom; rep suppressed
     assert explain == {"phantom_bands": ["middle"], "suppressed_barren_reps": 1,
                        "suppressed_degraded_reps": 0, "suppressed_truncated_reps": 0,
-                       "suppressed_looped_reps": 0,
+                       "suppressed_looped_reps": 0, "suppressed_unavailable_reps": 0,
                        "suppressed_nameless_reps": 0}      # #710
 
 

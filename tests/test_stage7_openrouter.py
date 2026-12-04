@@ -35,10 +35,18 @@ def test_stream_accumulates_deltas_and_reads_final_usage(monkeypatch):
     assert res.finish_reason == "stop" and not res.truncated
     assert (res.prompt_tokens, res.completion_tokens, res.cost_usd) == (100, 40, 0.00012)
     assert res.generation_id == "gen-test-123"   # the /api/v1/generation audit handle
-    # the request actually asked for a stream + usage accounting + attribution headers
+    # the request actually asked for a stream + usage accounting
     assert captured["stream"] is True
     assert captured["extra_body"] == {"usage": {"include": True}}
-    assert captured["client_kwargs"]["default_headers"] == OR.ATTRIBUTION_HEADERS
+
+
+def test_client_sends_no_attribution_headers(monkeypatch):
+    """#1182: production sends neither HTTP-Referer nor X-Title (no repo URL / project title)."""
+    captured = _patch(monkeypatch, [_Chunk([_Choice("x", finish_reason="stop")]), _Chunk([], usage=_Usage(1, 1, 0.0))])
+    OR.call(BODY)
+    sent = {k.lower() for k in (captured["client_kwargs"].get("default_headers") or {})}
+    assert not {"http-referer", "referer", "x-title"} & sent
+    assert not hasattr(OR, "ATTRIBUTION_HEADERS")
 
 
 def _truncated_batch():
