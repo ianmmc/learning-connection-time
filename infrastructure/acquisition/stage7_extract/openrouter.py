@@ -122,13 +122,6 @@ def _error_detail(e: Exception) -> str:
     return " | ".join(parts)
 
 
-# App attribution (optional per the docs; identifies the app on openrouter.ai rankings/activity).
-ATTRIBUTION_HEADERS = {
-    "HTTP-Referer": "https://github.com/ianmmc/learning-connection-time",
-    "X-Title": "Learning Connection Time",
-}
-
-
 def _body_content_size(request_body: dict) -> tuple:
     """(text chars, image-part count) across an assembled request body's messages. The base64 length
     of an image is NOT counted as chars (base64 chars are not tokens) — each image contributes the
@@ -223,8 +216,7 @@ def _client(api_key: str, timeout: int):
     fixture clearing this each test — else a prior test's cached fake client would be served (same
     (key, timeout))."""
     import openai
-    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout,
-                         default_headers=ATTRIBUTION_HEADERS)
+    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout)
 
 
 def resolve_key(explicit: Optional[str] = None) -> Optional[str]:

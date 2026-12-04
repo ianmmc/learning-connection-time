@@ -72,7 +72,7 @@ facts); `extract-text` is a reserved seam. Every paid call goes through ONE gove
 pre-estimate, reconciled to `usage.cost` / the generation record) and a request-keyed response cache
 (`cache.py`; earlier measurement caches are read-only priors under the identical key). Calls go through the
 production client with lab-only `extra_body` (provider pin, seed) and record serving provider + generation
-id; no attribution headers are sent. Each run writes a scorecard receipt (`scorecard.py`, via
+id; the production client sends no attribution headers (#1182). Each run writes a scorecard receipt (`scorecard.py`, via
 `common/receipts.py::write_receipt`) with a reference-set fingerprint and `NOTHING MEASURED` on an empty
 sweep; its run id is what a council config's optional `provenance` block cites (`councils.validate()`).
 The judge replay below lives on as `council_lab/judge_replay.py` (now with production's consensus

@@ -353,15 +353,6 @@ def test_pin_spec_parsing():
     assert CLIMOD._parse_pins(["d/m=A,B+"])["d/m"] == {"order": ["A", "B"], "allow_fallbacks": True}
 
 
-# ------------------------------------------------------------------ client: no identifying headers
-def test_lab_sends_no_attribution_headers(monkeypatch):
-    monkeypatch.setattr(OR, "ATTRIBUTION_HEADERS", dict(OR.ATTRIBUTION_HEADERS))
-    captured = F.patch(monkeypatch, OR, [F.Chunk([F.Choice("x", "stop")], usage=F.Usage(1, 1, 0.0))])
-    CLI.strip_attribution()
-    OR.call({"model": "m", "messages": []})
-    assert captured["client_kwargs"]["default_headers"] == {}
-
-
 def test_estimates_are_conservative():
     entry = {"pricing": {"prompt": "0.000001", "completion": "0.000002", "image": "0"}}
     est = CLI.estimate_cost(entry, 1000, 600)

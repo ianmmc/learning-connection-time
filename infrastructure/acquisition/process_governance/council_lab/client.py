@@ -4,9 +4,8 @@
   * provider routing + seed, passed as `extra_body` (Stage 7 never passes it, so its requests are
     unchanged — pinned by tests/test_council_lab_call_path.py);
   * the serving provider and generation id, read off every `CallResult`;
-  * NO identifying headers: the production client's app-attribution headers name the project, so
-    `strip_attribution()` blanks them in the lab process before any client is built. The catalog,
-    generation and key-usage reads below send only the Authorization header (catalog: none).
+  * NO identifying headers: the production client sends none (#1182), and the catalog, generation and
+    key-usage reads below send only the Authorization header (catalog: none).
 
 The key comes only from the production loader (`openrouter.resolve_key`) and is never printed.
 """
@@ -25,13 +24,6 @@ from infrastructure.acquisition.stage7_extract import openrouter as OR
 API = OR.OPENROUTER_BASE_URL
 TEXT_CHARS_PER_TOKEN_EST = 2.5     # deliberately low: over-estimates prompt tokens (spend-conservative)
 IMAGE_PX_PER_TOKEN_EST = 750       # ~Anthropic's documented w*h/750; above OpenAI's tiling for tall pages
-
-
-def strip_attribution() -> None:
-    """Blank the production client's attribution headers in THIS process and drop any client already
-    built with them (the SDK client is cached per key). Idempotent."""
-    OR.ATTRIBUTION_HEADERS = {}
-    OR._client.cache_clear()
 
 
 def routing(*, provider_order=None, allow_fallbacks: bool = True, require_parameters: bool = False,

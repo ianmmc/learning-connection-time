@@ -36,7 +36,6 @@ BAKEOFF_PRIOR = "stage5-bakeoff"   # DATA_ROOT/cache/<this>/llm — the v1 scree
 
 def _lab(args, task: str, rid: str):
     """(Lab, governor|None, catalog). Offline unless --spend; --spend requires --cap-usd."""
-    CLI.strip_attribution()
     if not args.spend:
         # The public catalog decides request fields (seed, reasoning) and so the cache KEY: an offline
         # replay must build the identical request the paid run built, or every seeded call misses.
