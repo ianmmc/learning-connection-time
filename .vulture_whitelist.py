@@ -38,6 +38,12 @@ PROVENANCE_FIELDS  # unused variable (infrastructure/acquisition/common/config_l
 tally_json  # unused variable (infrastructure/acquisition/common/discovered_domain.py:31)
 tally_json  # unused variable (infrastructure/acquisition/common/discovered_domain.py:49)
 _.tally_json  # unused attribute (infrastructure/acquisition/common/discovered_domain.py:97)
+# Test-only until their consumer lands; accepted 2026-12-03 (#1181): the views wait on #1137,
+# categorize_embed_host on #1177.
+page_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:52) -- consumer #1137
+chrome_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:67) -- consumer #1137
+hidden_panel_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:75) -- consumer #1137
+categorize_embed_host  # unused function (infrastructure/acquisition/common/embed_hosts.py:14) -- consumer #1177
 get_domain  # unused function (infrastructure/acquisition/common/discovered_domain.py:104)
 fingerprints_json  # unused variable (infrastructure/acquisition/common/district_status.py:66)
 import_status_json  # unused function (infrastructure/acquisition/common/district_status.py:342)

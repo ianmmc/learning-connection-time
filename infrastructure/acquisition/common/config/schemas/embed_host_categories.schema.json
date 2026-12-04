@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Embed-host categorization table (REQ-115, #1127)",
+  "description": "Ordered categories of host-anchored regex patterns, read by capture_discovery.mjs::categorizeEmbedHost and common/embed_hosts.py::categorize_embed_host. Parity vectors: embed_host_cases.json. Every pattern must open with a host-label anchor, so an unanchored substring (the #1127 defect) fails validation.",
+  "type": "object",
+  "required": ["knob", "categories"],
+  "properties": {
+    "knob": {"const": "embed_host_categories"},
+    "purpose": {"type": "string"},
+    "match": {"type": "string"},
+    "provenance": {"type": "object"},
+    "categories": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["category", "patterns"],
+        "properties": {
+          "category": {"type": "string", "minLength": 1, "not": {"const": "other"}},
+          "patterns": {"type": "array", "minItems": 1, "items": {"type": "string", "pattern": "^\\(\\?:\\^\\|"}}
+        }
+      }
+    }
+  }
+}

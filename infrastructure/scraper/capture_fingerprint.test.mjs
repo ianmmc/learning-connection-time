@@ -23,6 +23,24 @@ test('categorizeEmbedHost buckets social/calendar/doc-viewer, else other (REQ-11
   assert.equal(categorizeEmbedHost(''), 'other');
 });
 
+test('categorizeEmbedHost agrees with the shared cross-language golden vectors (#1127 parity)', () => {
+  // The same fixture tests/test_embed_host_parity.py runs through Python's categorize_embed_host.
+  const f = path.join(path.dirname(fileURLToPath(import.meta.url)),
+                      '..', 'acquisition', 'common', 'config', 'embed_host_cases.json');
+  const { cases } = JSON.parse(readFileSync(f, 'utf8'));
+  assert.ok(cases.length >= 10, 'fixture must carry the full vector set');
+  for (const c of cases) {
+    assert.equal(categorizeEmbedHost(c.host), c.category, `${c.host}: ${c.why}`);
+  }
+});
+
+test('#1127: box.com / dropbox.com / wix.com are no longer social', () => {
+  assert.equal(categorizeEmbedHost('box.com'), 'doc-viewer');
+  assert.equal(categorizeEmbedHost('www.dropbox.com'), 'doc-viewer');
+  assert.equal(categorizeEmbedHost('www.wix.com'), 'other');
+  assert.equal(categorizeEmbedHost('www.x.com'), 'social');
+});
+
 test('embedCategories dedups + sorts the distinct classes on a page (REQ-115)', () => {
   assert.deepEqual(embedCategories(['www.facebook.com', 'twitter.com', 'teamup.com']), ['calendar', 'social']);
   assert.deepEqual(embedCategories([]), []);
