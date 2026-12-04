@@ -1,0 +1,50 @@
+{
+  "purpose": "#864 parity table: synthetic pages whose Stage-3 flat files (page.txt, page.main/header/footer/nav.txt) and DOM sidecar (page.dom.json.gz) must agree. capture_dom_sidecar.test.mjs renders each page through the production late read (lateDomRead) and checks the sidecar against the flat files and the committed capture dir <name>/; tests/test_dom_sidecar.py reads <name>/ and checks the Python-derived views against the same flat files and the expectations below. Regenerate <name>/ with UPDATE_DOM_SIDECAR_FIXTURES=1 npm test.",
+  "cases": [
+    {
+      "name": "chrome_basic",
+      "html": "<!doctype html><html><body><header>District Home Banner</header><nav>Menu Home About Athletics</nav><main><h1>Bell Schedule</h1><p>First bell 8:05 AM dismissal 3:10 PM</p></main><footer>Office Hours 7:30 AM - 4:30 PM</footer></body></html>",
+      "expect": {
+        "main_contains": ["First bell 8:05 AM"],
+        "main_excludes": ["Office Hours"],
+        "chrome": {"header": ["District Home Banner"], "nav": ["Menu Home"], "footer": ["Office Hours 7:30 AM"]},
+        "hidden_panel_contains": [],
+        "hidden_panel_excludes": ["8:05"]
+      }
+    },
+    {
+      "name": "hidden_panels",
+      "html": "<!doctype html><html><body><nav><ul style=\"display:none\"><li>Hidden menu Athletics</li><li>Hidden menu Staff</li></ul></nav><main><div role=\"tablist\"><button role=\"tab\" aria-controls=\"p1\">High</button><button role=\"tab\" aria-controls=\"p2\">Middle</button></div><div role=\"tabpanel\" id=\"p1\">High begins 7:40 AM ends 2:50 PM</div><div role=\"tabpanel\" id=\"p2\" style=\"display:none\">Middle begins 8:20 AM ends 3:25 PM</div><div class=\"fsPanel\" style=\"display:none\">Elementary School begins 8:50 dismissed 3:50</div><details><summary>Early release</summary>Early release dismissal 12:30 PM</details><div style=\"visibility:hidden\">Preschool AM 8:00 - 10:45</div><div hidden>Archived note with no times</div></main></body></html>",
+      "expect": {
+        "main_contains": ["High begins 7:40 AM"],
+        "main_excludes": ["Middle begins", "Elementary School begins"],
+        "chrome": {},
+        "hidden_panel_contains": ["Middle begins 8:20 AM", "Elementary School begins 8:50", "Early release dismissal 12:30 PM", "Preschool AM 8:00"],
+        "hidden_panel_excludes": ["High begins", "Hidden menu", "Archived note"]
+      }
+    },
+    {
+      "name": "transform_select_split",
+      "html": "<!doctype html><html><body><main><p style=\"text-transform:uppercase\">bell schedule</p><p>Start <b>8</b>:05 and end <i>3:10</i> PM</p><select><option>Monday</option><option>Late start Wednesday 9:15</option></select></main></body></html>",
+      "expect": {
+        "main_contains": ["BELL SCHEDULE"],
+        "main_excludes": [],
+        "chrome": {},
+        "hidden_panel_contains": [],
+        "hidden_panel_excludes": ["BELL SCHEDULE"]
+      }
+    },
+    {
+      "name": "srcdoc_frame",
+      "html": "<!doctype html><html><body><main><p>Main page 7:55 AM</p><iframe srcdoc=\"<p>Frame schedule 9:00 AM - 3:00 PM</p><p style='display:none'>Frame hidden 10:10 AM</p>\"></iframe></main></body></html>",
+      "expect": {
+        "main_contains": ["Main page 7:55 AM"],
+        "main_excludes": ["Frame schedule"],
+        "page_contains": ["Frame schedule 9:00 AM"],
+        "chrome": {},
+        "hidden_panel_contains": ["Frame hidden 10:10 AM"],
+        "hidden_panel_excludes": ["Frame schedule"]
+      }
+    }
+  ]
+}

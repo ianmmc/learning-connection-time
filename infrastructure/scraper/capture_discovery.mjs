@@ -38,6 +38,7 @@
 import { chromium } from 'playwright';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, renameSync, unlinkSync } from 'fs';
 import { createHash } from 'crypto';
+import { gzipSync } from 'zlib';
 import path from 'path';
 import { pathToFileURL, fileURLToPath } from 'url';
 import { isGoogleUrl, driveExportCandidates } from './capture_drive.mjs';
@@ -101,12 +102,16 @@ const GOTO_WAIT = { waitUntil: 'domcontentloaded', timeout: 15000 };
 // SUFFIXES signalling a known K-12 CMS / content host, matched via endsWith. Governance +
 // per-entry provenance live in the config file. Path resolved from this module (CWD-independent):
 // infrastructure/scraper/ -> ../acquisition/common/config/cms_hosts.json.
-function loadConfigValues(name) {
-  // Read a config-as-data knob (REQ-088) in either shape: {entries:[{value}]} or
-  // {values:[...], additions:[{value}]}. Path resolved from this module (CWD-independent).
+function loadConfigDoc(name) {
+  // Read a config-as-data knob (REQ-088). Path resolved from this module (CWD-independent).
   const f = path.join(path.dirname(fileURLToPath(import.meta.url)),
                       '..', 'acquisition', 'common', 'config', `${name}.json`);
-  const doc = JSON.parse(readFileSync(f, 'utf8'));
+  return JSON.parse(readFileSync(f, 'utf8'));
+}
+
+function loadConfigValues(name) {
+  // A knob's values in either shape: {entries:[{value}]} or {values:[...], additions:[{value}]}.
+  const doc = loadConfigDoc(name);
   if (doc.entries) return doc.entries.map((e) => e.value);
   return (doc.values || []).concat((doc.additions || []).map((a) => a.value));
 }
@@ -301,11 +306,16 @@ export async function domFingerprint(page) {
 
 // Pure, unit-testable: categorize an embed/iframe host into the class Stage 5 routes on (REQ-115).
 // Deliberately small + high-precision; unknown hosts -> 'other' (not treated as a negative signal).
+// #1127: the host table is config-as-data (embed_host_categories.json) shared with the Python twin
+// common/embed_hosts.py::categorize_embed_host; both suites run embed_host_cases.json.
+const EMBED_HOST_CATEGORIES = loadConfigDoc('embed_host_categories').categories
+  .map((c) => ({ category: c.category, res: c.patterns.map((p) => new RegExp(p, 'i')) }));
+
 export function categorizeEmbedHost(hostname) {
-  const h = (hostname || '').toLowerCase();
-  if (/facebook|twitter|x\.com|instagram|tiktok|youtube|linkedin|juicer|curator|elfsight|sociablekit|livewhale/.test(h)) return 'social';
-  if (/calendar|(?:^|\.)cal\.|teamup|localist|trumba|helloasso|fullcalendar|google\.com\/calendar/.test(h)) return 'calendar';
-  if (/docs\.google|drive\.google|scribd|issuu|flipsnack|smore|padlet|box\.com|onedrive|sharepoint|acrobat|documentcloud/.test(h)) return 'doc-viewer';
+  const h = hostname || '';
+  for (const { category, res } of EMBED_HOST_CATEGORIES) {
+    if (res.some((re) => re.test(h))) return category;
+  }
   return 'other';
 }
 
@@ -337,35 +347,235 @@ export function segmentBuckets(landmarks) {
   return b;
 }
 
+// #864 DOM sidecar: the version key of page.dom.json.gz. Bump it on any change to the node/container
+// fields so common/dom_sidecar.py can tell the shapes apart.
+export const DOM_SIDECAR_VERSION = 1;
+export const DOM_SIDECAR_FILE = 'page.dom.json.gz';
+// Bounds on one read (#864 Step 0 measured cold median 67 ms, max 1.8 s; gzip median 6.5 KB, max
+// 59 KB). A page past the node cap is recorded `truncated`, never dropped.
+const DOM_MAX_NODES = 30000;
+const DOM_MAX_CONTAINERS = 300;
+// Render facts are tagged by the landmark they sit in: the chrome landmarks plus main/aside.
+const DOM_LANDMARK_SEL = DE_CHROME_LANDMARKS.concat(['main', '[role="main"]', 'aside', '[role="complementary"]']).join(',');
+
+// The ONE in-page read, shared by segmentChrome (main frame) and readFrameText (every frame), so the
+// render facts and the innerText strings beside them come from one synchronous evaluate: no page
+// script can run between the statements of a single evaluate, so they are the same instant (#864,
+// the #863 lesson). Serialized into the page by Playwright, so it must not close over module scope.
+// Returns only plain JSON (strings, numbers, booleans, flat arrays): Playwright serializes the result
+// like JSON, and paths are joined strings rather than nested objects to keep it flat.
+//   arg.facts    {landmarkSel, maxNodes, maxContainers} -> also return `dom` (render facts), read
+//                BEFORE any removal; a collector failure is `dom: {error}`, never a failed read
+//   arg.buckets  {header, footer, nav} selector lists -> the chrome segment strings
+//   arg.removeSel  remove these from the LIVE dom after everything else, then read `main`
+function domRead(arg) {
+  const { removeSel = '', buckets = null, facts = null } = arg || {};
+  const bodyText = () => (document.body && document.body.innerText ? document.body.innerText : '');
+  const text = bodyText();
+  const hasPassword = !!document.querySelector('input[type="password"]');
+
+  const collect = ({ landmarkSel, maxNodes, maxContainers }) => {
+    const root = document.documentElement;
+    const SKIP = new Set(['SCRIPT', 'STYLE', 'TEMPLATE']);
+    const chainC = new Map();
+    const pathOf = (el) => {
+      let c = chainC.get(el);
+      if (c !== undefined) return c;
+      let n = 1;
+      for (let s = el.previousElementSibling; s; s = s.previousElementSibling) if (s.tagName === el.tagName) n++;
+      c = (el.parentElement ? pathOf(el.parentElement) + '>' : '') + el.tagName.toLowerCase() + ':' + n;
+      chainC.set(el, c);
+      return c;
+    };
+    // Element paths are interned: every `path` field is an index into `paths` (full tag:nth chain).
+    const paths = [];
+    const pathIdx = new Map();
+    const pathId = (el) => {
+      const p = pathOf(el);
+      let k = pathIdx.get(p);
+      if (k === undefined) { k = paths.length; paths.push(p); pathIdx.set(p, k); }
+      return k;
+    };
+    const hider = (a, how) => {
+      const h = { how, tag: a.tagName.toLowerCase(), role: a.getAttribute('role') || '', path: pathId(a) };
+      if (a.id) {
+        try {
+          const c = document.querySelector('[aria-controls~="' + CSS.escape(a.id) + '"]');
+          if (c) h.controlled_by = c.getAttribute('role') === 'tab' ? 'tab' : (c.hasAttribute('aria-expanded') ? 'expanded' : 'other');
+        } catch { /* unescapable id */ }
+      }
+      return h;
+    };
+    const infoC = new Map();
+    const info = (el) => {
+      let i = infoC.get(el);
+      if (i) return i;
+      const cs = getComputedStyle(el);
+      if (cs.display === 'contents' && el.parentElement) {
+        // no box of its own: visibility/geometry are the parent's, style is its own
+        i = Object.assign({}, info(el.parentElement), { font_px: parseFloat(cs.fontSize) || 0,
+          font_weight: parseInt(cs.fontWeight, 10) || 0, transform: cs.textTransform });
+        infoC.set(el, i);
+        return i;
+      }
+      let visible = true;
+      let hidden = null;
+      if (cs.visibility === 'hidden' || cs.visibility === 'collapse') { visible = false; hidden = hider(el, 'visibility'); }
+      else if (el.getClientRects().length === 0) {
+        visible = false;
+        for (let a = el; a; a = a.parentElement) {
+          const c2 = getComputedStyle(a);
+          if (a.hidden) { hidden = hider(a, 'hidden-attr'); break; }   // before display: the UA sheet maps it to display:none
+          if (c2.display === 'none') { hidden = hider(a, a.tagName === 'HEAD' || a.tagName === 'NOSCRIPT' ? 'non-body' : 'display:none'); break; }
+          if (c2.contentVisibility === 'hidden') { hidden = hider(a, 'content-visibility'); break; }
+          if (a.tagName === 'DETAILS' && !a.open) { hidden = hider(a, 'details-closed'); break; }
+        }
+        if (!hidden) hidden = hider(el, 'zero-box');
+      }
+      const lm = el.closest(landmarkSel);
+      const r = visible ? el.getBoundingClientRect() : null;
+      i = {
+        path: pathId(el), visible, hidden,
+        landmark: lm ? (lm.getAttribute('role') || lm.tagName.toLowerCase()) : '',
+        font_px: parseFloat(cs.fontSize) || 0, font_weight: parseInt(cs.fontWeight, 10) || 0,
+        transform: cs.textTransform,
+        y: r ? Math.round(r.top + window.scrollY) : null,
+        aria_hidden: !!el.closest('[aria-hidden="true"]'),
+        option: !!el.closest('option,optgroup'),
+        in_time: !!el.closest('time'), in_article: !!el.closest('article'), in_feed: !!el.closest('[role="feed"]'),
+      };
+      infoC.set(el, i);
+      return i;
+    };
+
+    // containers: an element with >=3 same-tag children sharing a class signature
+    const NOITEM = new Set(['SCRIPT', 'STYLE', 'OPTION', 'BR', 'META', 'LINK', 'SOURCE', 'TD', 'TH']);
+    const containers = [];
+    const cmap = new Map();
+    for (const el of root.querySelectorAll('*')) {
+      if (containers.length >= maxContainers) break;
+      const ch = el.children;
+      if (ch.length < 3) continue;
+      const g = new Map();
+      for (const c of ch) {
+        if (NOITEM.has(c.tagName)) continue;
+        const k = c.tagName + '|' + Array.from(c.classList).sort().join('.');
+        g.set(k, (g.get(k) || 0) + 1);
+      }
+      let bk = null;
+      let bn = 0;
+      for (const [k, n] of g) if (n > bn) { bn = n; bk = k; }
+      if (bn < 3) continue;
+      const tot = (el.textContent || '').length;
+      let lk = 0;
+      for (const a of el.querySelectorAll('a')) lk += (a.textContent || '').length;
+      const hosts = new Set();
+      for (const f of el.querySelectorAll('iframe[src]')) {
+        try { hosts.add(new URL(f.getAttribute('src'), location.href).hostname.toLowerCase()); } catch { /* unparseable */ }
+      }
+      cmap.set(el, containers.length);
+      containers.push({ path: pathId(el), item_tag: bk.split('|')[0].toLowerCase(), repeated: bn,
+        has_time: !!el.querySelector('time'), has_article: bk.startsWith('ARTICLE|') || !!el.querySelector('article'),
+        role: el.getAttribute('role') || '', iframe_hosts: [...hosts].sort(),
+        link_density: tot ? Math.round((lk / tot) * 100) / 100 : 0 });
+    }
+    const cidC = new Map();
+    const containerOf = (el) => {
+      const stack = [];
+      let a = el;
+      let res = -1;
+      while (a) {
+        if (cidC.has(a)) { res = cidC.get(a); break; }
+        if (cmap.has(a)) { res = cmap.get(a); break; }
+        stack.push(a);
+        a = a.parentElement;
+      }
+      for (const s of stack) cidC.set(s, res);
+      return res;
+    };
+
+    const nodes = [];
+    let truncated = false;
+    const tw = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let n = tw.nextNode(); n; n = tw.nextNode()) {
+      const par = n.parentElement;
+      if (!par || SKIP.has(par.tagName)) continue;
+      const t = n.nodeValue.trim();
+      if (!t) continue;
+      if (nodes.length >= maxNodes) { truncated = true; break; }
+      const i = info(par);
+      const o = { text: t, path: i.path, landmark: i.landmark, visible: i.visible,
+        font_px: i.font_px, font_weight: i.font_weight, y: i.y };
+      if (i.hidden) o.hidden = i.hidden;
+      else if (par.tagName === 'DETAILS' && !par.open) {
+        // text sitting directly in a closed <details> (outside its <summary>): the element has a
+        // box (the summary), but this text does not render
+        o.visible = false;
+        o.hidden = hider(par, 'details-closed');
+        o.y = null;
+      }
+      if (i.transform && i.transform !== 'none') o.transform = i.transform;
+      if (i.aria_hidden) o.aria_hidden = true;
+      if (i.option) o.option = true;
+      if (i.in_time) o.in_time = true;
+      if (i.in_article) o.in_article = true;
+      if (i.in_feed) o.in_feed = true;
+      const c = containerOf(par);
+      if (c >= 0) o.container = c;
+      nodes.push(o);
+    }
+    const iframes = Array.from(root.querySelectorAll('iframe')).map((e) => {
+      let host = '';
+      try { host = new URL(e.getAttribute('src') || '', location.href).hostname.toLowerCase(); } catch { /* unparseable */ }
+      const cs = getComputedStyle(e);
+      return { host, path: pathId(e), srcdoc: e.hasAttribute('srcdoc'),
+        visible: e.getClientRects().length > 0 && cs.visibility !== 'hidden' && cs.display !== 'none' };
+    });
+    return { paths, nodes, containers, iframes, truncated };
+  };
+
+  let dom = null;
+  if (facts) {
+    try { dom = collect(facts); } catch (e) { dom = { error: String(e && e.message ? e.message : e).slice(0, 200) }; }
+  }
+  const grab = (sel) => {
+    if (!sel) return '';
+    try { return Array.from(document.querySelectorAll(sel)).map((e) => e.innerText || '').join('\n').trim(); }
+    catch { return ''; }
+  };
+  const header = buckets ? grab(buckets.header.join(',')) : '';
+  const footer = buckets ? grab(buckets.footer.join(',')) : '';
+  const nav = buckets ? grab(buckets.nav.join(',')) : '';
+  const full = text.trim();
+  let main = full;
+  if (removeSel) {
+    try { document.querySelectorAll(removeSel).forEach((el) => el.remove()); } catch { /* ignore */ }
+    main = bodyText().trim();
+  }
+  return { text, hasPassword, full, main, header, footer, nav, dom };
+}
+
 export async function segmentChrome(page, landmarks) {
   const removeSel = landmarks.join(',');
   const buckets = segmentBuckets(landmarks);   // grabs + removal now share ONE source: `landmarks`
-  return page.evaluate(({ removeSel, buckets }) => {
-    const grab = (sel) => {
-      if (!sel) return '';
-      try { return Array.from(document.querySelectorAll(sel)).map((e) => e.innerText || '').join('\n').trim(); }
-      catch { return ''; }
-    };
-    // VISIBLE text (innerText), mirroring page.txt. Grab the chrome segments FIRST, then remove the
-    // chrome from the LIVE dom and read body.innerText for main. innerText needs layout, so it must
-    // run on the live tree -- a detached clone's textContent pulls in hidden menus/modals/JSON-LD
-    // (caught on real Marion data: 98KB of hidden cruft vs 3KB visible). Mutating the live dom is
-    // safe -- the page is already captured/throwaway by now.
-    const header = grab(buckets.header.join(','));
-    const footer = grab(buckets.footer.join(','));
-    const nav = grab(buckets.nav.join(','));
-    // #863: `full` is body.innerText read in THIS SAME evaluate, one statement before the chrome
-    // removal -- so `main` is a subset of `full` BY CONSTRUCTION, not by an assumption about when
-    // the two reads happened. It is what captureInto persists as page.txt (main-frame half). The
-    // defect it closes: page.txt used to be read at domcontentloaded+2.5s and the segments at
-    // end-of-capture, so on a lazily-rendering page (Finalsite tab/accordion widgets) `main` could
-    // be a strict SUPERSET of the file it is nominally a subset of -- measured on 104 records, 17
-    // of them with 0 clock times in page.txt and >0 in main. NOT a DOM mutation before the read
-    // (#685's constraint): only an extra read of the tree we were already standing in.
-    const full = (document.body && document.body.innerText ? document.body.innerText : '').trim();
-    if (removeSel) { try { document.querySelectorAll(removeSel).forEach((el) => el.remove()); } catch { /* ignore */ } }
-    const main = (document.body && document.body.innerText ? document.body.innerText : '').trim();
-    return { full, main, header, footer, nav };
+  // VISIBLE text (innerText), mirroring page.txt. The render facts (#864) and the chrome segments are
+  // read FIRST, then the chrome is removed from the LIVE dom and body.innerText is read for main.
+  // innerText needs layout, so it must run on the live tree -- a detached clone's textContent pulls
+  // in hidden menus/modals/JSON-LD (caught on real Marion data: 98KB of hidden cruft vs 3KB
+  // visible). Mutating the live dom is safe -- the page is already captured/throwaway by now, and
+  // the emergent-link anchors are read before this call (#1126, lateDomRead).
+  // #863: `full` is body.innerText read in THIS SAME evaluate, one statement before the chrome
+  // removal -- so `main` is a subset of `full` BY CONSTRUCTION, not by an assumption about when
+  // the two reads happened. It is what captureInto persists as page.txt (main-frame half). The
+  // defect it closes: page.txt used to be read at domcontentloaded+2.5s and the segments at
+  // end-of-capture, so on a lazily-rendering page (Finalsite tab/accordion widgets) `main` could
+  // be a strict SUPERSET of the file it is nominally a subset of -- measured on 104 records, 17
+  // of them with 0 clock times in page.txt and >0 in main. NOT a DOM mutation before the read
+  // (#685's constraint): only an extra read of the tree we were already standing in.
+  return page.evaluate(domRead, {
+    removeSel, buckets,
+    facts: { landmarkSel: DOM_LANDMARK_SEL, maxNodes: DOM_MAX_NODES, maxContainers: DOM_MAX_CONTAINERS },
+  }).then(({ full, main, header, footer, nav, dom }) => ({ full, main, header, footer, nav, dom }))
     // #874: the catch returns NULL, not an all-empty object. A page whose body is legitimately
     // empty at the late instant and an evaluate that REJECTED (destroyed execution context after
     // the screenshot/pdf, SPA route remount) are different facts, and the old all-empty object
@@ -373,7 +583,7 @@ export async function segmentChrome(page, landmarks) {
     // successful late read, silently reverting page.txt to the early one and reproducing #863 on
     // exactly the pages most likely to trigger it. `null` = the read did not happen;
     // `{full: '', ...}` = the read happened and the page really was empty.
-  }, { removeSel, buckets }).catch(() => null);
+    .catch(() => null);
 }
 
 // WHICH read ends up in page.txt, decided in ONE pure place (#874/#875). Inline branching here
@@ -402,22 +612,35 @@ export function resolvePersistedText({ seg, lateOtherText = '', earlyText = '' }
 // site -- the repo's implemented-twice-drifts class is what a hand-copied frame loop becomes.
 // `skipMainFrame` exists because the late read takes the main frame from segmentChrome's `full`
 // instead (same evaluate as `main`, hence the by-construction subset relation).
-export async function readFrameText(page, { skipMainFrame = false } = {}) {
+// `facts` (#864): ALSO return `frames`, one sidecar entry per frame in read order -- its innerText
+// (exactly what was appended to `text`) and, for a same-origin frame, its render facts from the
+// SAME evaluate. A frame whose read failed is recorded with the reason and contributes no text.
+export async function readFrameText(page, { skipMainFrame = false, facts = false } = {}) {
   let text = '';
   let hasPassword = false;
+  const frames = [];
   const mainFrame = page.mainFrame ? page.mainFrame() : null;
+  let mainOrigin = '';
+  try { mainOrigin = new URL(page.url()).origin; } catch { /* about:blank etc. */ }
   for (const fr of page.frames()) {
     if (skipMainFrame && mainFrame && fr === mainFrame) continue;
+    const url = fr.url();
+    let sameOrigin = false;
+    try { sameOrigin = url === 'about:blank' || url === 'about:srcdoc' || new URL(url).origin === mainOrigin; } catch { /* unparseable */ }
+    const want = facts && sameOrigin;
     try {
-      const r = await fr.evaluate(() => ({
-        text: document.body ? document.body.innerText : '',
-        hasPassword: !!document.querySelector('input[type="password"]'),
-      }));
+      const r = await fr.evaluate(domRead, want
+        ? { facts: { landmarkSel: DOM_LANDMARK_SEL, maxNodes: DOM_MAX_NODES, maxContainers: DOM_MAX_CONTAINERS } }
+        : {});
       text += `\n${r.text || ''}`;
       hasPassword = hasPassword || r.hasPassword;
-    } catch { /* cross-origin frame */ }
+      if (facts) frames.push({ url: url.slice(0, 500), text: r.text || '', dom: want ? r.dom : { skipped: 'cross_origin' } });
+    } catch (e) {
+      /* cross-origin frame */
+      if (facts) frames.push({ url: url.slice(0, 500), absent: String(e && e.message ? e.message : e).split('\n')[0].slice(0, 200) });
+    }
   }
-  return { text, hasPassword };
+  return facts ? { text, hasPassword, frames } : { text, hasPassword };
 }
 
 // The ONE segmentChrome invocation shape (#375): page.evaluate gets no deadline from Playwright,
@@ -427,9 +650,60 @@ export async function readFrameText(page, { skipMainFrame = false } = {}) {
 const segmentWithTimeout = (page) =>
   withTimeout(segmentChrome(page, DE_CHROME_LANDMARKS), OP_TIMEOUT_MS, 'segment');
 
+// The late read, in its ONE order (captureInto calls this; the browser tests call the same thing):
+//   1. the non-main frames (#863: before segmentation, which detaches iframes inside chrome)
+//   2. the emergent-link anchors (#1126: before segmentation removes header/footer/nav from the live
+//      DOM -- a "Bell Schedules" link in the nav or footer used to be deleted before the scan)
+//   3. segmentChrome: render facts + full + chrome segments, then removal, then main
+// `segErr` says why `seg` is null (rejected or timed out) -- the sidecar's "absent" reason.
+export async function lateDomRead(page, { anchors: wantAnchors = false, segment = segmentWithTimeout } = {}) {
+  const lateOther = await readFrameText(page, { skipMainFrame: true, facts: true });
+  const anchors = wantAnchors ? await readAnchors(page) : [];
+  let seg = null;
+  let segErr = null;
+  try {
+    seg = await segment(page);
+    if (!seg) segErr = 'segment evaluate rejected';
+  } catch (e) {
+    segErr = String(e && e.message ? e.message : e).slice(0, 200);
+  }
+  return { lateOther, anchors, seg, segErr };
+}
+
+// Pure, unit-testable (#864): the sidecar document for one HTML capture. Three-valued absence: a
+// capture made before the sidecar has no file; a read that failed writes {status:'absent', reason}
+// -- never a substitute (the early text is NOT recorded here as if it were the late read), and never
+// a capture failure. `text_phase` is captureInto's resolved phase, so a reader can tell whether
+// page.txt holds this read ('final') or the early fallback ('early').
+export function buildDomSidecar({ seg, segErr = null, frames = [], textPhase = null, finalUrl = null }) {
+  const base = { schema: 'dom_sidecar', version: DOM_SIDECAR_VERSION, url: finalUrl, text_phase: textPhase };
+  if (!seg) return { ...base, status: 'absent', reason: `segment read failed: ${segErr || 'unknown'}` };
+  if (!seg.dom || seg.dom.error) {
+    return { ...base, status: 'absent', reason: `render facts read failed: ${(seg.dom && seg.dom.error) || 'not returned'}` };
+  }
+  return {
+    ...base,
+    status: 'ok',
+    landmarks: DE_CHROME_LANDMARKS,
+    main_frame: {
+      phase: 'segment',
+      full: seg.full, main: seg.main, header: seg.header, footer: seg.footer, nav: seg.nav,
+      ...seg.dom,
+    },
+    frames: frames.map((f) => ({ phase: 'pre_segment', ...f })),
+  };
+}
+
+// Write page.dom.json.gz. Returns the status recorded on the capture record; a write failure is the
+// caller's to note (captureInto records `dom_sidecar_err`, never fails the capture).
+export function writeDomSidecar(recDir, sidecar) {
+  writeFileSync(path.join(recDir, DOM_SIDECAR_FILE), gzipSync(JSON.stringify(sidecar)));
+  return sidecar.status;
+}
+
 // Persist the segments (only non-empty ones) as page.main/header/footer/nav.txt. Stage 5 reads
 // page.main.txt when present and tiers on it; full page.txt is always kept, so this is additive.
-function writeSegments(recDir, seg) {
+export function writeSegments(recDir, seg) {
   const files = { main: 'page.main.txt', header: 'page.header.txt', footer: 'page.footer.txt', nav: 'page.nav.txt' };
   for (const [k, fname] of Object.entries(files)) {
     if (seg && seg[k]) writeFileSync(path.join(recDir, fname), seg[k]);
@@ -1011,8 +1285,9 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           // #863: read the NON-MAIN frames now, BEFORE segmentation removes chrome from the live
           // DOM. Order matters -- an <iframe> nested inside a <footer>/<nav> landmark is detached
           // by that removal and its frame dies, so reading the iframes afterwards would silently
-          // drop text that page.txt has always carried.
-          const lateOther = await readFrameText(page, { skipMainFrame: true });
+          // drop text that page.txt has always carried. #1126: the emergent-link anchors are read
+          // before the removal too, for the same reason. Both orders live in lateDomRead.
+          const { lateOther, anchors, seg, segErr } = await lateDomRead(page, { anchors: source === 'discovered' });
           // DOM segmentation (REQ-091): de-chrome the page for Stage 5 signals (additive; page.txt kept).
           // #875: a segment READ that succeeded and a segment WRITE that failed are different
           // facts, and both are recorded. `segmented` describes whether the segment FILES are on
@@ -1021,9 +1296,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           // ACCURATE, not inconsistent: the late read really is what page.txt holds, and throwing
           // away a good read because an unrelated write failed would forfeit the whole point of
           // #863. Pinned by test so this is not re-litigated as a contradiction.
-          let seg = null;
           try {
-            seg = await segmentWithTimeout(page);
             if (seg) { writeSegments(recDir, seg); rec.segmented = true; }
             else { rec.segmented = false; }
           } catch { rec.segmented = false; }
@@ -1042,6 +1315,12 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           if (resolved.lateRead) rec.late_read = resolved.lateRead;
           if (resolved.phase === 'final') writeFileSync(path.join(recDir, 'page.txt'), text);
           rec.text_times = (text.match(TIME) || []).length;
+          // #864: the DOM sidecar, from the same late read. Its own failure is recorded, never a
+          // capture failure; it is not in `files` (Stage 4/5 do not consume it yet).
+          try {
+            rec.dom_sidecar = writeDomSidecar(recDir, buildDomSidecar({
+              seg, segErr, frames: lateOther.frames, textPhase: resolved.phase, finalUrl: rec.final_url }));
+          } catch (e) { rec.dom_sidecar_err = String(e).slice(0, 80); }
           // Capture-fidelity flags (#518): login wall / soft-404 classification over persisted
           // facts (url/final_url, page text, hasPassword -- all frame-scoped identically to `text`,
           // gathered together above). Flag, never drop -- the record still processes; downstream
@@ -1073,7 +1352,6 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           // --- Emergent candidates: exactly one hop, never recursive. An emergent
           // candidate's own page is never scanned for further emergent candidates. ---
           if (source === 'discovered') {
-            const anchors = await readAnchors(page);
             const { targets, emergent } = selectEmergentTargets(
               findEmergentLinks(anchors), byDistrict[did].seen, byDistrict[did].emergent, EMERGENT_CAP);
             byDistrict[did].emergent = emergent;

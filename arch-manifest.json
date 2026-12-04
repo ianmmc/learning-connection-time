@@ -205,6 +205,18 @@
         "producer": "infrastructure/acquisition/stage9_incorporate/incorporate.py",
         "role": "per-district receipt after LCT incorporation"
       }
+    ],
+    "sidecars": [
+      {
+        "_comment": "#864: per-capture artifacts WRITTEN by Node and READ by Python — a cross-language edge no import tool sees. test_sidecar_edges_match_bidirectionally asserts the writer spells the artifact name, every declared reader references it, and no undeclared Python module under scan.python_roots does. The document carries its own version key (`version`); the reader treats an unknown version as absent. Not a stage-done marker and not in captures.json `files` (Stage 4/5 do not consume it yet).",
+        "artifact": "page.dom.json.gz",
+        "stage": 3,
+        "writer": "infrastructure/scraper/capture_discovery.mjs",
+        "readers": [
+          "infrastructure/acquisition/common/dom_sidecar.py"
+        ],
+        "role": "DOM sidecar: the late-read innerText strings (full/main/header/footer/nav) plus per-text-node render facts and per-container facts from one in-page evaluate, beside the flat page.* files; status ok|absent(reason)"
+      }
     ]
   },
   "shared_config": {
@@ -235,6 +247,14 @@
       {
         "file": "de_chrome_landmarks.json",
         "schema": "knob_baseline_list.schema.json"
+      },
+      {
+        "file": "embed_host_cases.json",
+        "schema": "embed_host_cases.schema.json"
+      },
+      {
+        "file": "embed_host_categories.json",
+        "schema": "embed_host_categories.schema.json"
       },
       {
         "file": "stage2_query_templates.json",

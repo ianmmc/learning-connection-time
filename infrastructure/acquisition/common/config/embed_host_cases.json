@@ -1,0 +1,29 @@
+{
+  "knob": "embed_host_cases",
+  "purpose": "Golden-vector parity fixture for the embed-host categorizer implemented twice: JS capture_discovery.mjs::categorizeEmbedHost and Python common/embed_hosts.py::categorize_embed_host, both over embed_host_categories.json. capture_fingerprint.test.mjs and tests/test_embed_host_parity.py run every case; a rule or table change that one language does not follow fails the other's suite (#1127).",
+  "cases": [
+    {"host": "www.facebook.com", "category": "social", "why": "brand subdomain"},
+    {"host": "platform.twitter.com", "category": "social", "why": "live corpus host"},
+    {"host": "x.com", "category": "social", "why": "exact short domain"},
+    {"host": "www.x.com", "category": "social", "why": "short domain, dotted subdomain"},
+    {"host": "www.youtube.com", "category": "social", "why": "live corpus host"},
+    {"host": "www.youtube-nocookie.com", "category": "social", "why": "live corpus host, privacy variant"},
+    {"host": "www.instagram.com", "category": "social", "why": "live corpus host"},
+    {"host": "widgets.sociablekit.com", "category": "social", "why": "social-feed widget vendor"},
+    {"host": "box.com", "category": "doc-viewer", "why": "#1127: was social through unanchored x\\.com"},
+    {"host": "app.box.com", "category": "doc-viewer", "why": "#1127: doc-viewer is tried before social"},
+    {"host": "www.dropbox.com", "category": "doc-viewer", "why": "#1127: was social through unanchored x\\.com"},
+    {"host": "www.wix.com", "category": "other", "why": "#1127: was social through unanchored x\\.com"},
+    {"host": "max.com", "category": "other", "why": "#1127: was social through unanchored x\\.com"},
+    {"host": "notfacebook.com", "category": "other", "why": "brand token must start a host label"},
+    {"host": "calendar.google.com", "category": "calendar", "why": "calendar label; the dead google.com/calendar alternative is gone"},
+    {"host": "teamup.com", "category": "calendar", "why": "calendar vendor"},
+    {"host": "school-calendar.org", "category": "calendar", "why": "calendar at a hyphen label boundary"},
+    {"host": "docs.google.com", "category": "doc-viewer", "why": "google doc viewer"},
+    {"host": "issuu.com", "category": "doc-viewer", "why": "publication viewer"},
+    {"host": "contoso-my.sharepoint.com", "category": "doc-viewer", "why": "tenant subdomain"},
+    {"host": "example.k12.us", "category": "other", "why": "unknown host"},
+    {"host": "", "category": "other", "why": "empty host"},
+    {"host": "WWW.FACEBOOK.COM", "category": "social", "why": "case-insensitive"}
+  ]
+}

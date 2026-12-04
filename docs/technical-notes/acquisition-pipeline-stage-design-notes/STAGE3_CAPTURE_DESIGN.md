@@ -61,11 +61,14 @@ available*, decide which representation to trust downstream.
 - **Output, written once per district:**
   - `captures/<hash>/` — one subdirectory per captured URL, `hash = md5(url).slice(0,10)`, holding
     plain-named files (`page.txt`/`page.png`/`page.pdf` for HTML; `original.<ext>` for a direct binary;
-    `<format>.<ext>` for a Drive export; plus the de-chrome segments — §2d).
+    `<format>.<ext>` for a Drive export; plus the de-chrome segments — §2d — and, for HTML, the DOM
+    sidecar `page.dom.json.gz` — §2d-2).
   - `captures.json` — per-candidate record (`url`, `hash`, `tools`/`source`/`found_on`, `ok`, `kind`,
     `final_url`, `files`, `err`, `fingerprint`, `segmented`; `fidelity` (#518: `login_wall`/`soft_404`,
     present only when flagged) and `fetch_status` (#415: the non-2xx status when a binary-content-type
-    fetch was refused a write)) — a separate file from `candidates.json`, never a mutation of it.
+    fetch was refused a write); `dom_sidecar` (`ok`|`absent`, HTML only) or `dom_sidecar_err` on a failed
+    write — the sidecar is deliberately NOT in `files`, §2d-2) — a separate file from `candidates.json`,
+    never a mutation of it.
 - **Gate:** **none** (Stages 2/3/4 ungated). Registry outcome: `captured_all` / `captured_partial` /
   `capture_failed_all` + a short `notes` rollup.
 
@@ -118,7 +121,9 @@ Every URL (and any emergent candidate) is `stripFragment()`-normalized before th
    innerText→`.txt`, full-page screenshot→`.png`, and **`page.pdf()` unconditionally** (removes the need
    for a Tier-1→2 escalation trigger — capture both, decide downstream). **Emergent candidates:** scan
    anchors whose text/href match `SCHED_KW` → new candidate, exactly one hop, never recursive
-   (`source: "emergent"`, `found_on`) — catches CDN-hosted PDFs too, not just Drive/Docs.
+   (`source: "emergent"`, `found_on`) — catches CDN-hosted PDFs too, not just Drive/Docs. The anchors are
+   read **before** segmentation removes header/footer/nav from the live DOM (#1126, `lateDomRead`), so a
+   "Bell Schedules" link in the nav or footer reaches the scan.
 
 **File-write correctness (fable review issue #18):** the screenshot's manifest entry (`rec.files.png`) is
 set only in the success `.then()`, mirroring the PDF path — a screenshot timeout leaves `rec.png_err`
@@ -138,7 +143,12 @@ dotless-superstring negatives, edge cases), declared in `arch-manifest.json`'s `
 consumed by both `capture_fingerprint.test.mjs` and `tests/test_cms_host_parity.py`. **Iframe/embed
 detection (REQ-115):** `iframe_srcs[]`
 (categorized social/feed · calendar · doc-viewer · other) + `embed_present`, a structural, vendor-agnostic
-signal for the `embedded_feed`/embedded-calendar confounders Stage 5 screens for. Direct PDF/image/Drive
+signal for the `embedded_feed`/embedded-calendar confounders Stage 5 screens for. The host table is
+config-as-data, `common/config/embed_host_categories.json` (#1127): host-label-anchored patterns, tried
+doc-viewer → social → calendar, so `box.com`/`dropbox.com`/`wix.com` are no longer social through an
+unanchored `x\.com`. Its Python twin `common/embed_hosts.py::categorize_embed_host` and
+`categorizeEmbedHost` both run the shared vectors in `embed_host_cases.json`
+(`capture_fingerprint.test.mjs`, `tests/test_embed_host_parity.py`). Direct PDF/image/Drive
 records get a reduced (no-DOM) fingerprint. Facts, not classification — real CMS ID is a later pure
 function over these signals, refinable retroactively without re-capturing. `backfill-fingerprints` and
 `recompute-cms-hint` apply a human-approved `cms_hosts`/signal change to already-captured data with no
@@ -213,8 +223,45 @@ the fields describe whether the segment FILES reached disk and which read is in 
 
 **The corpus-wide property only clears on RE-CAPTURE** — legacy records keep their split reads, and the
 measurement script reports `NOTHING MEASURED` for the post-fix population until re-captured records exist,
-rather than a permanent false FAIL. First landed piece of **epic #864**; #643's render-facts sidecar is the
+rather than a permanent false FAIL. First landed piece of **epic #864**; the DOM sidecar (§2d-2) is the
 full form.
+
+### 2d-2. The DOM sidecar, `page.dom.json.gz` (#864, #643)
+
+Every HTML capture that reaches the late read also writes `page.dom.json.gz` beside the flat files, which
+keep being written unchanged. It is recorded from the **same evaluate** as `full`/`main`: one in-page
+function (`domRead`) reads the render facts and the chrome segments, then `full`, then removes the
+landmarks and reads `main`. A single `page.evaluate` is synchronous in the page, so no page script runs
+between those statements — the sidecar and the flat texts are the same instant by construction (pinned
+by a test whose page rewrites itself every millisecond). Non-main frames are read at the existing
+pre-segmentation frame read (`readFrameText(..., {facts: true})`), tagged `phase: "pre_segment"`; the
+main frame is `phase: "segment"`.
+
+Document (`version: 1`, `schema: "dom_sidecar"`): `status` `ok` | `absent` + `reason`; `url`;
+`text_phase` (which read `page.txt` holds); `landmarks` (the selectors used); `main_frame` = the innerText
+strings `full`/`main`/`header`/`footer`/`nav` (stored, because visible nodes do not reconstruct
+innerText exactly — P0: `text-transform`, inline splits, `<select>` options) plus `paths` (interned
+`tag:nth` chains), `nodes`, `containers`, `iframes`, `truncated`; `frames[]` = per frame `url`, `text`
+(exactly what was appended to `page.txt`) and `dom` (render facts for a same-origin frame,
+`{skipped: "cross_origin"}` otherwise), or `absent` when its read failed. Per text node: `text`, `path`,
+`landmark` (innermost landmark's role or tag), `visible`, `font_px`, `font_weight`, `y`, and when they
+apply `hidden` {`how`: `display:none`|`hidden-attr`|`visibility`|`content-visibility`|`details-closed`|
+`zero-box`|`non-body`, hiding element's `tag`/`role`/`path`, `controlled_by` tab|expanded|other},
+`transform`, `option`, `aria_hidden`, `in_time`/`in_article`/`in_feed`, `container`. Per container
+(an element with ≥3 same-tag, same-class children): `path`, `item_tag`, `repeated`, `has_time`,
+`has_article`, `role`, `iframe_hosts`, `link_density`. Generic render facts only — no Stage-5 policy.
+Caps: 30,000 nodes (then `truncated: true`), 300 containers.
+
+Absence is three-valued and never a capture failure: no file (a capture made before the sidecar); a
+file with `status: "absent"` (the segment read rejected or hit `OP_TIMEOUT_MS`, or the facts collector
+threw — the early text is never substituted); a measured sidecar. The read is bounded by the existing
+`segmentWithTimeout`. Reader: `common/dom_sidecar.py` (`load` never raises; views `page_text`,
+`main_text`, `chrome_text`, `hidden_panel_text` with a caller-supplied clock-time predicate). Hidden text
+of every mechanism is recorded (#685's data); nothing reveals, scores or consumes it yet — Stage 4/5 are
+unchanged, and the sidecar is not in `files`. Parity: `tests/fixtures/dom_sidecar/parity_cases.json`,
+run by `capture_dom_sidecar.test.mjs` (sidecar strings == flat files; committed capture dirs current) and
+`tests/test_dom_sidecar.py` (derived views == flat files). Declared in `arch-manifest.json`
+`file_dispatches.sidecars`. Not retroactive.
 
 ### 2e. Emergent dedup includes redirect targets (fable review issue #44)
 `noteFinalUrl()` adds a captured page's `stripFragment(final_url)` to the `seen` set right after capture —
