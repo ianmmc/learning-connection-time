@@ -9,6 +9,9 @@ Designs (each scored per school (start, end) within ±15 min against the gate@8-
              >= 2 readers of >= 2 families agree. NB consensus clusters START and END separately, so the
              start and end agreement may come from different pairs of readers.
   d3  A      one reader alone: its rows after the consensus row gate (`aggregate.normalize_row`)
+  d4  A,V    reader A, then a different-family VERIFIER V shown the image and A's normalised rows, which
+             answers per row confirm / correct / not_visible (times only; it never computes minutes).
+             Scored twice: d4a accepts confirmed rows; d4b also accepts V's corrected times.
 
 A design's reads are the same cached single reads `extract-image` makes (one per model per image), so
 designs differ only in how reads are combined — plus the judge calls d1 makes where it needs them.
@@ -31,6 +34,7 @@ approximation keeps apart, so (a) is an upper bound.
 """
 from __future__ import annotations
 
+import json
 from collections import Counter
 
 from infrastructure.acquisition.common.school_match import norm_school
@@ -39,7 +43,15 @@ from infrastructure.acquisition.stage6_handoff import councils as C6
 from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
 
 TASK = "image-designs"
-DESIGNS = {"d1": 3, "d2": 3, "d3": 1}
+DESIGNS = {"d1": 3, "d2": 3, "d3": 1, "d4": 2}
+VERIFY_VERSION = "verify-v1"
+VERIFY_PROMPT = """You check school bell-schedule times against the attached image of a school-district document.
+You are given rows another reader extracted, each with an id, a grade band, a school name, a start time and an end time.
+For each row, look at the image and give one verdict:
+- "confirm": the image shows this school (or grade band) with these start and end times.
+- "correct": the image shows this school but with different regular-day start or end times; give the times exactly as shown.
+- "not_visible": the image does not show this school's regular-day times.
+Do not calculate anything. Reply with JSON only: {"rows": [{"id": <id>, "verdict": "confirm" | "correct" | "not_visible", "start_time": "HH:MM" or null, "end_time": "HH:MM" or null}]}"""
 
 
 def parse_designs(specs) -> list:
@@ -50,8 +62,9 @@ def parse_designs(specs) -> list:
         kind, _, ms = spec.partition(":")
         models = tuple(m for m in ms.split(",") if m)
         if kind not in DESIGNS or len(models) != DESIGNS[kind]:
-            raise SystemExit(f"design {spec!r}: expected d1:A,B,JUDGE | d2:A,B,C | d3:A")
-        err = C6.diversity_error(list(models[:2]), models[2]) if kind in ("d1", "d2") else None
+            raise SystemExit(f"design {spec!r}: expected d1:A,B,JUDGE | d2:A,B,C | d3:A | d4:READER,VERIFIER")
+        err = (C6.diversity_error(list(models[:2]), models[2]) if kind in ("d1", "d2")
+               else C6.diversity_error(list(models), None) if kind == "d4" else None)
         if err:
             raise SystemExit(f"design {spec!r}: {err}")
         out.append((kind, models))
@@ -62,7 +75,7 @@ def design_models(designs) -> list:
     """Every model whose single read a design set needs (d1 judges excluded: read only where needed)."""
     seen = []
     for kind, ms in designs:
-        for m in (ms[:2] if kind == "d1" else ms):
+        for m in (ms[:2] if kind == "d1" else ms[:1] if kind == "d4" else ms):
             if m not in seen:
                 seen.append(m)
     return seen
@@ -152,3 +165,63 @@ def diagnose_loss(truth, rows_by_model: dict, voters, judge, judge_rows, accepte
         else:
             out["c_voter_silent_judge_silent"] += 1
     return dict(out)
+
+
+# ------------------------------------------------------------------ d4: the verifier
+def verify_rows(rows: list) -> list:
+    """The reader's normalised rows as the verifier sees them (id = position)."""
+    return [{"id": i, "band": r["band"], "school": r.get("school"), "start_time": r["start"], "end_time": r["end"]}
+            for i, r in enumerate(rows)]
+
+
+def verify_request(model: str, rows: list, image_data_url: str) -> dict:
+    return {"model": model,
+            "messages": [{"role": "system", "content": VERIFY_PROMPT},
+                         {"role": "user", "content": [
+                             {"type": "text", "text": json.dumps({"rows": verify_rows(rows)})},
+                             {"type": "image_url", "image_url": {"url": image_data_url}}]}]}
+
+
+def apply_verdicts(rows: list, reply: str, *, accept_corrections: bool) -> dict:
+    """Accepted facts from the verifier's reply: confirmed rows keep the reader's times; corrected rows
+    take the verifier's times only when `accept_corrections`; anything else is not accepted."""
+    from infrastructure.acquisition.stage7_extract import parse as PARSE
+    try:
+        obj = json.loads(PARSE._strip_fences(reply or ""))
+        verdicts = {v.get("id"): v for v in (obj.get("rows") or []) if isinstance(v, dict)}
+    except Exception:  # noqa: BLE001 — an unparseable reply confirms nothing
+        verdicts = {}
+    counts = Counter({"confirm": 0, "correct": 0, "not_visible": 0, "no_verdict": 0})
+    accepted = []
+    for i, r in enumerate(rows):
+        v = verdicts.get(i) or {}
+        kind = v.get("verdict") if v.get("verdict") in ("confirm", "correct", "not_visible") else "no_verdict"
+        counts[kind] += 1
+        if kind == "confirm":
+            accepted.append(dict(r))
+        elif kind == "correct" and accept_corrections:
+            nr = AGG.normalize_row({"grade_level": r["band"], "start_time": v.get("start_time"),
+                                    "end_time": v.get("end_time")})
+            if nr:
+                accepted.append({**r, "start": f"{nr[1] // 60:02d}:{nr[1] % 60:02d}",
+                                 "end": f"{nr[2] // 60:02d}:{nr[2] % 60:02d}"})
+    return {"accepted": accepted, "counts": dict(counts)}
+
+
+VERIFY_MAX_TOKENS = 4000
+
+
+def call_verify(lab, cache, model: str, rows: list, content: str, entry: dict):
+    """One verifier call through the lab gate (cache -> governor -> production `openrouter.call`)."""
+    from infrastructure.acquisition.process_governance.council_lab import client as CLI
+    from infrastructure.acquisition.process_governance.council_lab.stats import sha
+    from infrastructure.acquisition.stage7_extract import openrouter as OR
+    body = verify_request(model, rows, content)
+    text = body["messages"][1]["content"][0]["text"]
+    extra = CLI.routing(seed=XI.SEED if CLI.supports(entry, "seed") else None)
+    key = sha(model, VERIFY_VERSION, text, sha(content), json.dumps(extra, sort_keys=True))
+    pt = CLI.estimate_prompt_tokens(content) + int(len(VERIFY_PROMPT + text) / CLI.TEXT_CHARS_PER_TOKEN_EST)
+    return lab.call(cache, key, model, CLI.estimate_cost(entry, pt, VERIFY_MAX_TOKENS, images=1),
+                    lambda: OR.call(body, max_tokens=VERIFY_MAX_TOKENS, extra_body=extra or None),
+                    {"task": TASK, "role": "verifier"},
+                    attempt_est=CLI.estimate_attempt_cost(entry, pt, VERIFY_MAX_TOKENS, images=1))

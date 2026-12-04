@@ -390,8 +390,10 @@ def run_image_designs(args, units=None) -> dict:
     usage_before = CLI.key_usage() if gov else None
     cfg = C6.get("image")
     readers = ID.design_models(designs)
+    scored = [x for k, ms in designs for x in ([("d4a", ms), ("d4b", ms)] if k == "d4" else [(k, ms)])]
     if gov is not None:
-        _check_vision(readers + [ms[2] for k, ms in designs if k == "d1"], catalog)
+        _check_vision(readers + [ms[2] for k, ms in designs if k == "d1"]
+                      + [ms[1] for k, ms in designs if k == "d4"], catalog)
     cache = CACHE.ResponseCache(CACHE.ROOT, "extract")
     labels = _live_labels()
     ctxs = {d: R7.consensus_context_for_district(d, labels) for d in sorted({u["district_id"] for u in pool})}
@@ -414,7 +416,26 @@ def run_image_designs(args, units=None) -> dict:
             return jcache[m]
         rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
         res = {}
-        for dz in designs:
+        for k, ms in [d for d in designs if d[0] == "d4"]:
+            reader_rows = rows.get(ms[0])
+            if reader_rows is None:
+                res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
+                continue
+            facts = XI.solo_facts(reader_rows)
+            vrec = ID.call_verify(lab, cache, ms[1], facts, content, catalog.get(ms[1], {})) if facts else \
+                {"ok": True, "content": '{"rows": []}', "cost": 0.0, "latency_ms": 0}
+            if vrec is None or vrec.get("refused"):
+                res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
+                continue
+            base = calls[ms[0]] or {}
+            for label, loose in (("d4a", False), ("d4b", True)):
+                v = ID.apply_verdicts(facts, vrec.get("content") if vrec.get("ok") else "", accept_corrections=loose)
+                res[(label, ms)] = {"measured": True, **XI.match(u["truth"], v["accepted"]),
+                                    "precision": ID.precision(u["truth"], v["accepted"]), "n_unresolved": 0,
+                                    "judged": False, "verdicts": v["counts"],
+                                    "cost": (base.get("cost") or 0) + (vrec.get("cost") or 0),
+                                    "latency_ms": (base.get("latency_ms") or 0) + (vrec.get("latency_ms") or 0)}
+        for dz in [d for d in designs if d[0] != "d4"]:
             r = ID.run_design(dz, rows, rep_ctx, get_judge)
             if not r["measured"]:
                 res[dz] = {"measured": False}
@@ -434,7 +455,7 @@ def run_image_designs(args, units=None) -> dict:
 
     results = [r for r in _parallel([(lambda u=u: one(u)) for u in pool], args.workers) if not r.get("error")]
     table = []
-    for dz in designs:
+    for dz in scored:
         rs = [r["designs"][dz] for r in results if r["designs"][dz]["measured"]]
         hits = [x for r in rs for x in r["per_truth"]]
         pc = Counter()
@@ -451,6 +472,11 @@ def run_image_designs(args, units=None) -> dict:
                "cost_per_1000_records_usd": round(1000 * sum(r["cost"] for r in rs) / len(rs), 4) if rs else None,
                "latency_ms": {"p50": percentile([r["latency_ms"] for r in rs], 50),
                               "p90": percentile([r["latency_ms"] for r in rs], 90)}}
+        if dz[0].startswith("d4"):
+            vc = Counter()
+            for r in rs:
+                vc.update(r.get("verdicts") or {})
+            row["verifier_verdicts"] = dict(vc)
         if dz in diags:
             loss = Counter()
             for r in rs:
@@ -461,7 +487,8 @@ def run_image_designs(args, units=None) -> dict:
     reference = {"name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts; production's best image",
                  "fingerprint": ref_fp, "n_records_run": len(pool), "split": args.split,
                  "n_truth_facts_run": sum(len(u["truth"]) for u in pool)}
-    body = {"designs": table, "definitions": ID.__doc__, "tolerance_min": XI.AGG.TOL}
+    body = {"designs": table, "definitions": ID.__doc__, "tolerance_min": XI.AGG.TOL,
+            "verify_prompt": ID.VERIFY_PROMPT if any(k == "d4" for k, _ in designs) else None}
     payload = SC.build("image-designs", rid, reference, n_measured, body, _spend_block(gov, lab, usage_before))
     payload["receipt_path"] = str(SC.write("image-designs", payload)) if not args.no_receipt else None
     return payload
@@ -536,7 +563,8 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--solo", action="store_true", help="single readers only: no fixed voter, judge or council")
     d = sub.add_parser("image-designs", help="score image-council designs (d1/d2/d3) from single reads")
     _common(d)
-    d.add_argument("--design", action="append", required=True, help="d1:A,B,JUDGE | d2:A,B,C | d3:A")
+    d.add_argument("--design", action="append", required=True,
+                   help="d1:A,B,JUDGE | d2:A,B,C | d3:A | d4:READER,VERIFIER")
     d.add_argument("--diagnose", action="append",
                    help="A,B,JUDGE (repeatable): decompose that d1 council's losses against its voters alone")
     d.add_argument("--split", default="test", choices=["dev", "test", "all"])

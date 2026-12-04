@@ -164,13 +164,55 @@ def test_run_image_designs_end_to_end_offline(monkeypatch, tmp_path):
                    % reads[m]})
     units = [{"rec_key": "D1:a", "district_id": "D1", "ddir": "d", "file": "page.png", "truth": T}]
     args = argparse.Namespace(spend=False, cap_usd=None, scope=None, workers=1, pin=None, no_receipt=False,
-                              design=["d2:google/a,openai/b,qwen/c", "d3:openai/b"],
+                              design=["d2:google/a,openai/b,qwen/c", "d3:openai/b", "d4:google/a,openai/b"],
                               diagnose=["google/a,openai/b,meta-llama/j"], split="all", limit=None)
+    monkeypatch.setattr(ID, "call_verify", lambda lab, cache, m, rows, content, entry: {
+        "ok": True, "cost": 0.002, "latency_ms": 5, "content": '{"rows": [{"id": 0, "verdict": "confirm"}]}'})
     out = CLIMOD.run_image_designs(args, units=units)
     rows = {(t["design"], tuple(t["models"])): t for t in out["designs"]}
+    d4a = rows[("d4a", ("google/a", "openai/b"))]
+    assert d4a["fact_recall"]["p"] == 1.0 and d4a["verifier_verdicts"]["confirm"] == 1
+    assert rows[("d4b", ("google/a", "openai/b"))]["cost_per_1000_records_usd"] == pytest.approx(3.0)
+    assert out["verify_prompt"] == ID.VERIFY_PROMPT
     assert rows[("d2", ("google/a", "openai/b", "qwen/c"))]["fact_recall"]["p"] == 1.0
     assert rows[("d3", ("openai/b",))]["fact_recall"]["p"] == 1.0
     d1 = rows[("d1", ("google/a", "openai/b", "meta-llama/j"))]
     assert d1["n_records"] == 1 and "loss_diagnosis" in d1 and out["receipt_path"]
     from infrastructure.acquisition.process_governance.council_lab.report import print_report
     print_report(out)
+
+
+
+# ------------------------------------------------------------------ d4: reader + different-family verifier
+def test_d4_request_carries_the_minimal_prompt_the_rows_and_the_image():
+    rows = [{"band": "elementary", "school": "Lincoln", "start": "08:00", "end": "14:30"}]
+    body = ID.verify_request("openai/v", rows, "data:image/png;base64,AAAA")
+    assert body["messages"][0]["content"] == ID.VERIFY_PROMPT
+    parts = body["messages"][1]["content"]
+    assert parts[1]["image_url"]["url"] == "data:image/png;base64,AAAA"
+    assert '"id": 0' in parts[0]["text"] and '"school": "Lincoln"' in parts[0]["text"]
+
+
+def test_d4_applies_confirm_correct_and_not_visible():
+    rows = [{"band": "elementary", "school": "A", "start": "08:00", "end": "14:30"},
+            {"band": "middle", "school": "B", "start": "08:30", "end": "15:30"},
+            {"band": "high", "school": "C", "start": "07:30", "end": "14:00"}]
+    reply = ('{"rows": [{"id": 0, "verdict": "confirm"}, {"id": 1, "verdict": "correct", "start_time": "08:45",'
+             ' "end_time": "15:45"}, {"id": 2, "verdict": "not_visible"}]}')
+    strict = ID.apply_verdicts(rows, reply, accept_corrections=False)
+    loose = ID.apply_verdicts(rows, reply, accept_corrections=True)
+    assert [r["school"] for r in strict["accepted"]] == ["A"] and strict["counts"] == {
+        "confirm": 1, "correct": 1, "not_visible": 1, "no_verdict": 0}
+    assert [(r["school"], r["start"]) for r in loose["accepted"]] == [("A", "08:00"), ("B", "08:45")]
+
+
+def test_d4_unparseable_reply_accepts_nothing():
+    rows = [{"band": "elementary", "school": "A", "start": "08:00", "end": "14:30"}]
+    out = ID.apply_verdicts(rows, "not json", accept_corrections=True)
+    assert out["accepted"] == [] and out["counts"]["no_verdict"] == 1
+
+
+def test_d4_design_spec_and_family_rule():
+    assert ID.parse_designs(["d4:google/a,openai/b"]) == [("d4", ("google/a", "openai/b"))]
+    with pytest.raises(SystemExit, match="famil"):
+        ID.parse_designs(["d4:google/a,google/b"])
