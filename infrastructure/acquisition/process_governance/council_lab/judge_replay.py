@@ -1,4 +1,4 @@
-"""Council Lab (#80) — measured experiments over frozen extraction receipts.
+"""Council Lab (#80) — JUDGE REPLAY over frozen extraction receipts (the lab's first experiment).
 
 First experiment: **JUDGE REPLAY**. Re-run a candidate judge on ONLY the reps where the two voters
 disagreed and escalated (read straight from a persisted run's receipts), reusing the voters'
@@ -19,6 +19,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from sqlalchemy import text as _sql
+
+from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import model_families as MF
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.process_governance import stage7_run as R7
@@ -53,22 +56,37 @@ def load_receipts(handoff_hash: str, root=None) -> list:
 
 
 def _voter_rows(rep: dict) -> dict:
-    """{model: facts} from a rep's recorded VOTER calls — the inputs consensus already saw (no re-call)."""
-    return {c["model"]: (c.get("facts") or []) for c in rep["calls"] if c["role"] == "voter"}
+    """{model: facts} from a rep's recorded VOTER calls — the inputs consensus already saw (no re-call).
+    #332: a malformed or legacy rep with no `calls` (or a call with no role/model) yields no voter rows
+    instead of a KeyError that aborts the whole replay."""
+    return {c["model"]: (c.get("facts") or []) for c in (rep.get("calls") or [])
+            if isinstance(c, dict) and c.get("role") == "voter" and c.get("model")}
 
 
 def _tag(facts: list, rep: dict) -> list:
     """Attach the rep provenance consensus output needs for band aggregation + GT scoring."""
     for f in facts:
-        f["rec_key"], f["source_file"] = rep["rec_key"], rep["file"]
+        f["rec_key"], f["source_file"] = rep.get("rec_key"), rep.get("file")
     return facts
 
 
+def live_labels() -> dict:
+    """{rec_key: primary_label} from the LIVE label table — the replay's label input (#738: a replay
+    reads the working store, so a human correction since dispatch corrects the replay)."""
+    with gdb.session_scope() as s:
+        return dict(s.execute(_sql("SELECT rec_key, primary_label FROM label")).fetchall())
+
+
 def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str = "image",
-                 root=None, gt_path: str = None, limit: int = None) -> dict:
+                 root=None, gt_path: str = None, limit: int = None, labels: dict = None) -> dict:
     """Replay `judge_model` (default: the council's configured judge) on every escalated rep in
     `handoff_hash`'s receipts. Returns per-rep stats + an aggregate + baseline-vs-candidate GT
-    scorecards. Makes one paid judge call per escalated rep (up to `limit`)."""
+    scorecards. Makes one paid judge call per escalated rep (up to `limit`).
+
+    #1128: consensus runs with production's per-rep context (`stage7_run.consensus_context_for_district`
+    + `_rep_consensus_context`: band grain from the label, the Stage-1 roster) — without it a replay can
+    partition accepted/unresolved differently from production on the SAME stored voter rows. `labels`
+    defaults to the live label table (#738)."""
     cfg = C6.get(council_id)
     judge_model = judge_model or cfg["judge"]
     prompt_id = P.select_prompt_id(cfg, judge_model)
@@ -87,16 +105,19 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
             f"if it genuinely reads images.")
     ddirs = R7.district_dirs([pd["district_id"] for pd in docs])
     gt = VALID.load_gt(gt_path) if gt_path else None
+    labels = live_labels() if labels is None else labels
 
     per_rep, base_districts, cand_districts = [], {}, {}
     replayed = 0
     for pd in docs:
         did = pd["district_id"]
         ddir = ddirs.get(did)
+        dctx = R7.consensus_context_for_district(did, labels)
         base_acc, cand_acc = [], []
-        for rep in pd["reps"]:
+        for rep in pd.get("reps") or []:
             voter_rows = _voter_rows(rep)
-            b_acc, b_unres = AGG.consensus_school_facts(voter_rows)
+            rep_ctx = R7._rep_consensus_context(dctx, rep.get("rec_key"))
+            b_acc, b_unres = AGG.consensus_school_facts(voter_rows, context=rep_ctx)
             base_acc.extend(_tag([dict(f) for f in b_acc], rep))
             if not rep.get("judged") or (limit is not None and replayed >= limit):
                 cand_acc.extend(_tag([dict(f) for f in b_acc], rep))   # not escalated → judge irrelevant
@@ -105,7 +126,7 @@ def replay_judge(handoff_hash: str, *, judge_model: str = None, council_id: str 
             content = R7.resolve_content(ddir, rep["rec_key"], rep["file"], rep["kind"])
             jres = R7._call(judge_model, prompt_id, rep["kind"], content)
             jfacts = PARSE.parse_schedules(jres.content) if jres.ok else []
-            c_acc, c_unres = AGG.consensus_school_facts(voter_rows, {judge_model: jfacts})
+            c_acc, c_unres = AGG.consensus_school_facts(voter_rows, {judge_model: jfacts}, context=rep_ctx)
             cand_acc.extend(_tag([dict(f) for f in c_acc], rep))
             replayed += 1
             resolved = len(b_unres) - len(c_unres)
@@ -177,7 +198,7 @@ def _print(out: dict) -> None:
         print(f"  {len(errs)} judge call(s) errored, e.g.: {errs[0]['district']} — {(errs[0]['judge_error'] or '')[:80]}")
 
 
-def main():
+def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description="Council Lab — judge-replay experiment (#80/#82)")
     ap.add_argument("handoff_hash", help="e.g. a2bc80c004ca-image")
@@ -185,7 +206,7 @@ def main():
     ap.add_argument("--council", default="image")
     ap.add_argument("--gt", help="path to gt_proposals.json (default: newest gt_curation)")
     ap.add_argument("--limit", type=int, help="cap the number of judge calls (cheap sanity run)")
-    a = ap.parse_args()
+    a = ap.parse_args(argv)
     gt_path = a.gt
     if gt_path is None:
         from infrastructure.acquisition.process_governance.stage7_run import default_gt_path

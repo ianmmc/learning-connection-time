@@ -1,0 +1,72 @@
+"""Console tables for a Council Lab scorecard (the receipt is the record; this only prints it)."""
+from __future__ import annotations
+
+
+def _r(x: dict) -> str:
+    if not x or x.get("p") is None:
+        return "  n/a"
+    lo, hi = x["ci95"]
+    return f"{x['p']:.3f} [{lo:.3f},{hi:.3f}] ({x['k']}/{x['n']})"
+
+
+def _short(m: str) -> str:
+    return m.split("/", 1)[-1]
+
+
+def print_report(out: dict) -> None:
+    print(f"\n== Council Lab {out['task']} — run {out['run_id']} — {out['verdict']}")
+    ref = out["reference"]
+    print(f"   reference fingerprint {ref['fingerprint'][:16]}…  " +
+          "  ".join(f"{k}={v}" for k, v in ref.items() if k.startswith("n_")))
+    sp = out["spend"]
+    print(f"   spend: {sp.get('mode')}  run ${sp.get('run_spend_usd', 0):.4f}  scope total "
+          f"${sp.get('scope_total_usd', 0):.4f}  cache hits {sp.get('cache_hits')}  paid calls "
+          f"{sp.get('paid_calls')}  refused {sp.get('refused_for_budget', sp.get('refused'))}  "
+          f"key usage delta {sp.get('key_usage_delta')}")
+    if out["task"] == "screen":
+        print("\n   DEV compositions (auto-decided recall/specificity, hold rate, $/1k):")
+        for t in out["dev_compositions"]:
+            print(f"   {_short(t['voters'][0]):28s} + {_short(t['voters'][1]):28s} | judge {_short(t['judge']):28s}"
+                  f" R {_r(t['recall_auto'])}  S {_r(t['specificity_auto'])}  hold {_r(t['hold_rate'])}"
+                  f"  ${t['cost_per_1000_records_usd']}")
+        for t in out["test_scorecards"]:
+            print(f"\n   TEST {t['rank']}: {t['voters']} judge {t['judge']}  "
+                  f"(n={t['n']}: {t['n_pos']} pos / {t['n_neg']} neg)")
+            for k in ("recall_auto", "specificity_auto", "recall_e2e_human_on_hold",
+                      "specificity_e2e_human_on_hold", "hold_rate", "judge_rate"):
+                print(f"     {k:32s} {_r(t[k])}")
+            print(f"     false rejects {t['false_rejects']}  false keeps {t['false_keeps']}  "
+                  f"$/1k {t['cost_per_1000_records_usd']}  latency {t['council_latency_ms']}  "
+                  f"meets bar: {t['meets_planning_bar']}")
+            ph = t["pair_human_on_disagreement"]
+            print(f"     errors by path {t['errors_by_path']}")
+            print(f"     comparator — pair, human on disagreement: R {_r(ph['recall'])}  S {_r(ph['specificity'])}"
+                  f"  human {_r(ph['human_rate'])}")
+            for sk in ("by_tier", "by_cms", "by_page_type"):
+                for v, c in t[sk]["cells"].items():
+                    print(f"       {sk[3:]:9s} {v:28s} n={c['n']:4d} R {_r(c['recall_auto'])} "
+                          f"S {_r(c['specificity_auto'])} hold {_r(c['hold_rate'])}")
+        for split, tel in (out.get("model_telemetry") or {}).items():
+            for t in tel:
+                print(f"   [{split}] {_short(t['model']):28s} n={t['n']:4d} R {_r(t['recall_solo'])} "
+                      f"S {_r(t['specificity_solo'])} parse {_r(t['parse_valid'])} $/1k {t['cost_per_1000_docs_usd']} "
+                      f"lat {t['latency_ms']} src {t['sources']}")
+        for p in out.get("pin_experiments") or []:
+            print(f"\n   PIN {p['model']} {p['pin']}: n={p['n']} agreement {_r(p['verdict_agreement_with_unpinned'])}"
+                  f"  $/1k unpinned {p['cost_per_1000_unpinned_usd']} -> pinned {p['cost_per_1000_pinned_usd']}"
+                  f"  served {p['providers_served_pinned']} seed {p['seed_sent']}")
+    else:
+        for m, a in out["arms"].items():
+            print(f"\n   {m} [{a.get('role', 'candidate')}] records={a.get('n_records')} facts={a.get('n_truth_facts')}")
+            if "solo_fact_recall" in a:
+                print(f"     solo fact recall {_r(a['solo_fact_recall'])}  named {_r(a['solo_fact_recall_named'])}"
+                      f"  all-recovered {_r(a['solo_records_all_recovered'])}  extra {a['solo_unmatched_extracted']}")
+                print(f"     schema-valid {_r(a['schema_valid'])}  $/1k docs {a['cost_per_1000_docs_usd']}  "
+                      f"latency {a['latency_ms']}  providers {a['providers']}  errors {a['error_kinds']}")
+            if "council" in a:
+                c = a["council"]
+                print(f"     COUNCIL (+{_short(c['with'][0])}, judge {_short(c['with'][1])}): fact recall "
+                      f"{_r(c['fact_recall'])}  all-recovered {_r(c['records_all_recovered'])}  judge rate "
+                      f"{_r(c['judge_rate'])}  extra {c['accepted_not_in_truth']}  unresolved "
+                      f"{c['unresolved_schools']}  $/1k {c['cost_per_1000_records_usd']}")
+    print(f"\n   receipt: {out.get('receipt_path')}")

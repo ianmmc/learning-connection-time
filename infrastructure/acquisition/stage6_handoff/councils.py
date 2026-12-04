@@ -71,6 +71,7 @@ def validate(cfg: dict) -> None:
                 f"vision-capable: {blind}. An image council's voters AND judge must all read images "
                 f"(add the model to common.model_families.VISION_CAPABLE if it genuinely is, or pick a "
                 f"vision-capable model — a text-only judge 404s on every image call, #82)")
+    _validate_provenance(cid, cfg)
     # Every voter AND the judge must resolve to a KNOWN prompt — else request assembly (Stage 7,
     # the expensive moment) would KeyError on SYSTEM_PROMPTS[None]. Validate it here at config-load.
     for m in voters + [judge]:
@@ -79,6 +80,26 @@ def validate(cfg: dict) -> None:
             raise ConfigError(
                 f"council '{cid}': no usable prompt for model '{m}' (resolved prompt_id={pid!r}); "
                 f"add a `prompts.default` (or per-model entry) naming a known prompt")
+
+
+PROVENANCE_KEYS = ("lab_run_id", "reference_fingerprint")
+
+
+def _validate_provenance(cid: str, cfg: dict) -> None:
+    """#1132: the Council Lab measurement a council composition was promoted from — the lab run id
+    (its scorecard receipt) and the fingerprint of the reference set it was scored on. OPTIONAL for
+    now (no shipped config carries one yet); when present its SHAPE must hold, so a hand edit cannot
+    cite a run it cannot name."""
+    if "provenance" not in cfg:
+        return
+    prov = cfg["provenance"]
+    if not isinstance(prov, dict):
+        raise ConfigError(f"council '{cid}': provenance must be an object with {list(PROVENANCE_KEYS)}, "
+                          f"got {type(prov).__name__}")
+    bad = [k for k in PROVENANCE_KEYS if not isinstance(prov.get(k), str) or not prov.get(k).strip()]
+    if bad:
+        raise ConfigError(f"council '{cid}': provenance needs non-empty string(s) {bad} "
+                          f"(the Council Lab run id and its reference-set fingerprint)")
 
 
 def load_configs() -> dict:

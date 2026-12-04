@@ -64,7 +64,21 @@ survey ahead of #80's composition work — see §7 References.
   model/facts/tokens/cost/generation-id for handoff `a2bc80c004ca` (text, 24 districts) and
   `a2bc80c004ca-image` (vision probe, 23). `batch_type=='benchmark'` — never Stage-9-written.
 
-**BUILT — the judge-replay harness (`process_governance/council_lab.py`, the #82 first workload):**
+**BUILT (P1, #1132, 2026-12-03) — the lab is a package, `process_governance/council_lab/`:** tasks
+`screen` (Stage-5 yes/no; pair + judge under the 2-of-3 rule, a silent judge = HOLD) and `extract-image`
+(image-council members scored per school, (start,end) ±15 min, against gate@8-approved, Stage-9-incorporated
+facts); `extract-text` is a reserved seam. Every paid call goes through ONE governor (`governor.py`: hard
+`--cap-usd` per `--scope`, cumulative JSONL ledger at `data/cache/council-lab/ledger.jsonl`, conservative
+pre-estimate, reconciled to `usage.cost` / the generation record) and a request-keyed response cache
+(`cache.py`; earlier measurement caches are read-only priors under the identical key). Calls go through the
+production client with lab-only `extra_body` (provider pin, seed) and record serving provider + generation
+id; no attribution headers are sent. Each run writes a scorecard receipt (`scorecard.py`, via
+`common/receipts.py::write_receipt`) with a reference-set fingerprint and `NOTHING MEASURED` on an empty
+sweep; its run id is what a council config's optional `provenance` block cites (`councils.validate()`).
+The judge replay below lives on as `council_lab/judge_replay.py` (now with production's consensus
+context, #1128, and the missing-`calls` guard, #332).
+
+**BUILT — the judge-replay harness (originally `process_governance/council_lab.py`, the #82 first workload):**
 - `replay_judge(handoff_hash, *, judge_model, council_id, gt_path, limit)` — replays a candidate judge on
   ONLY the reps where the two voters disagreed and escalated, **reusing the voters' already-recorded facts
   from the receipts** (no voter re-call), so the run pays for nothing but the judge calls. It scores the

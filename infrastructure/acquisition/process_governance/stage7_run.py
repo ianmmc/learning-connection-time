@@ -494,11 +494,14 @@ def _content_overflow(cfg: dict, kind: str, content) -> "bool | None":
                            system_chars=PKG6.system_prompt_chars(cfg))
 
 
-def _call(model: str, prompt_id: str, kind: str, content) -> "OR.CallResult":
+def _call(model: str, prompt_id: str, kind: str, content, *, extra_body: dict = None) -> "OR.CallResult":
     body = R6.build_request({"model": model, "prompt_id": prompt_id, "kind": kind}, content)
     # #180: pre-size max_tokens from the roster (via the rep's time count) so a big table is sized
     # right on the FIRST call — no truncate-then-retry double prompt-charge. Retry stays the backstop.
-    return OR.call(body, max_tokens=OR.size_max_tokens(_content_n_times(kind, content)))
+    # `extra_body` (provider pin / seed) is the Council Lab's (#1132); Stage 7 never passes it, and the
+    # kwarg is only forwarded when given, so the production call is unchanged.
+    return OR.call(body, max_tokens=OR.size_max_tokens(_content_n_times(kind, content)),
+                   **({"extra_body": extra_body} if extra_body else {}))
 
 
 def _call_record(model: str, role: str, res, facts: list) -> dict:
