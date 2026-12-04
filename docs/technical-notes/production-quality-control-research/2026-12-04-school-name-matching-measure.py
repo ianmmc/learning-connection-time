@@ -5,8 +5,11 @@ group's key, did it RENAME that school, or answer for other schools? And the sam
 READ-ONLY. Rerunnable. Deterministic (every ordering is sorted). No pipeline stage runs, no DB writes, no
 network, no paid calls. Imports the LIVE production functions rather than re-spelling them (#1213):
 
-  * name relation ............. `aggregate.name_relation` (the fallback's ONE predicate: same / superset /
-                                subset / overlap / unrelated, read from the group's side)
+  * name relation ............. `name_relation` below — production has NO cross-name judge matching (the
+                                narrowed fallback measured at 3 facts and was dropped, #1142), so this
+                                script is the predicate's one home: same / superset / subset / overlap /
+                                unrelated token-set relation of two grouping keys, read from the group's side
+  * judge rows disagree ....... `aggregate.judge_disagrees` (via `consensus_school_facts`)
   * grouping key of a row ..... `school_match.resolve_school_identity` (the resolver `consensus_school_facts`
                                 groups with; with an empty roster it returns `norm_school`)
   * consensus ................. `aggregate.consensus_school_facts` (voters-only per rep -> the judge-eligible
@@ -30,10 +33,10 @@ Check-map
       match; and superset-only (the direction the fallback admits).
   C2  VOTER vs VOTER: one-voter-only judge-eligible groups; every row of the OTHER voter(s) in the same band
       whose key is that model's own one-voter group (orphan), classified the same way (name first, time second).
-  C3  the CURRENT code (`consensus_school_facts` -> `aggregate.judge_rows_for_group`): full re-run per rep vs the
-      stored receipt — the outcome of every judge-eligible group (judge silent / judge / judge_renamed /
-      judge_disagrees / other reasons), new / lost / changed facts; every `judge_renamed` fact and every
-      `judge_disagrees` group listed for inspection by eye.
+  C3  the CURRENT code (`consensus_school_facts`): full re-run per rep vs the stored receipt — the outcome of
+      every judge-eligible group (judge silent / judge / judge_disagrees / other reasons), how many groups the
+      judge answered with more than one row under the group's own key and how many of those spread > TOL,
+      new / lost / changed facts; every `judge_disagrees` group listed for inspection by eye.
   C4  written values: the replay-floor C1 replay with the CURRENT code — per written band, rebuilt vs written,
       printed in full so two runs diff line-for-line; with the replay's own `notes` (receipt/handoff missing)
       and how many units sit in a district where some run replays from STORED rows a code change cannot move
@@ -129,10 +132,23 @@ def voter_pairs(u):
     return [pair({"start_time": u["starts"][m], "end_time": (u.get("ends") or {}).get(m)}) for m in sorted(u["starts"])]
 
 
+def name_relation(group_key, other_key):
+    a, b = set((group_key or "").split()), set((other_key or "").split())
+    if not a or not b:
+        return "unrelated"
+    if a == b:
+        return "same"
+    if a < b:
+        return "superset"
+    if b < a:
+        return "subset"
+    return "overlap" if a & b else "unrelated"
+
+
 def shape_of(gband, gkey, cband, ckey):
     if cband != gband:
         return "same_key_other_band" if ckey == gkey else None
-    rel = AGG.name_relation(gkey, ckey)
+    rel = name_relation(gkey, ckey)
     return None if rel == "same" else rel
 
 
@@ -267,15 +283,11 @@ def c3(P):
                 ps = jk.get((u["band"], u["school"])) or []
                 if len(ps) > 1:
                     st["exact-key groups with >1 judge row"] += 1
-                    spread = max(max(p[0] for p in ps) - min(p[0] for p in ps), max(p[1] for p in ps) - min(p[1] for p in ps))
-                    st["exact-key groups whose judge rows spread > TOL"] += spread > TOL
-        for f in acc:
-            if f["method"] == "judge_renamed":
-                listed.append((p["district"], f["band"], f["school"], f["identity"].get("judge_school"),
-                               f"{f['start']}-{f['end']}"))
+                    st["exact-key groups whose judge rows spread > TOL"] += AGG.judge_disagrees(ps)
         for u in un:
             if u.get("reason") == "judge_disagrees":
-                listed.append((p["district"], u["band"], u["school"], "JUDGE_DISAGREES", "-"))
+                listed.append((p["district"], u["band"], u["school"],
+                               sorted(jk.get((u["band"], u["school"]), [])), sorted(voter_pairs(u))))
         sacc = {(f["band"], norm_school(f["school"])): f for f in rep.get("accepted") or []}
         racc = {(f["band"], norm_school(f["school"])): f for f in acc}
         for k in sorted(set(sacc) | set(racc)):
@@ -293,9 +305,9 @@ def c3(P):
               "facts NEW vs stored", "facts LOST vs stored", "facts whose value changed vs stored"):
         print(f"  {k:<40}{st[k]:>6}")
     print("  (NEW/LOST/changed include the live-roster drift of #1141 — diff a pre-change run to separate it)")
-    print(f"  judge_renamed facts and judge_disagrees groups, for inspection by eye: {len(listed)}")
+    print(f"  judge_disagrees groups, for inspection by eye: {len(listed)}")
     for x in sorted(listed, key=lambda x: tuple(map(str, x))):
-        print(f"    {x[0]} {x[1]}: '{x[2]}' <- {x[3]!r} {x[4]}")
+        print(f"    {x[0]} {x[1]}: '{x[2]}' judge rows {x[3]} voters {x[4]}")
     return st
 
 

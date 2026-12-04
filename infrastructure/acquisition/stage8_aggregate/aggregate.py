@@ -240,83 +240,14 @@ def _has_evidence(ev):
                or e.get("school_year") or e.get("applies_to")
                for e in ev.values())
 
-# #1202: a judge label that NEGATES the group's name ('No Spartan' for 'Spartan') is not a rename.
-_NEGATION_TOKENS = frozenset({"no", "not", "non", "without"})
-_NAME_RELATED = ("same", "superset", "subset")
-
-
-def name_relation(group_key, other_key):
-    """Token-set relation of two grouping keys, read from the group's side: 'same' | 'superset'
-    (other has every group token and more) | 'subset' | 'overlap' | 'unrelated'. The ONE name
-    predicate of the #1142 judge fallback; the measurement script imports it."""
-    a, b = set((group_key or "").split()), set((other_key or "").split())
-    if not a or not b:
-        return "unrelated"
-    if a == b:
-        return "same"
-    if a < b:
-        return "superset"
-    if b < a:
-        return "subset"
-    return "overlap" if a & b else "unrelated"
-
-
-def judge_rows_for_group(group_keys, group_sid, voter_pairs, jgroups, jinfo, voter_keys, roster_recs):
-    """#1142: the judge's answer for one voter group -> (rows, rule).
-
-    Under the group's own key (or a #781 alias) the judge's first row is its answer, as a voter's
-    first row is: rule 'exact', unchanged. The judge re-extracts the whole document, so it may also
-    name the school with MORE words ('Lakeside Block' for 'LAKESIDE'). Such a judge key answers for
-    the group only with roster context (none -> no fallback, so roster-less council_lab runs stay
-    byte-identical) and only when ALL hold:
-      * same band; its tokens are a strict SUPERSET of the group's — never a subset: a shorter judge
-        name cannot vouch for a junk voter label like 'Regular Day Bell Schedule' (#1204, the
-        direction the roster resolver already refuses);
-      * no voter row produced that key, and it relates (same/subset/superset) to no other voter key;
-        the group's post-adjudication keys count as voter keys (#1210);
-      * not degenerate, no negating extra word (#1202), not an excluded school type by its own name
-        (#1206: 'Lakeside Virtual Academy');
-      * it did not resolve to a roster school and relates to no OTHER roster school's key — the
-        extra words must not name another school (#1205: 'Booker T Washington' for 'Washington');
-      * it is the only judge key that qualifies (#1205: 'Lakeside North' + 'Lakeside South').
-    Its rows are corroborated FIRST: only rows within TOL of a voter's (start, end) count; none ->
-    no answer. Corroborated rows spreading more than TOL on starts or on ends (max - min, so
-    order-independent, #1207) -> 'judge_disagrees': the judge gave this school two schedules
-    (#1209). Otherwise the earliest (start, end) row: rule 'judge_renamed'. Equal times alone are
-    never identity — schools across a district share bell schedules
-    (2026-12-04-school-name-matching-measure.py)."""
-    for k in group_keys:
-        if k in jgroups:
-            return jgroups[k][:1], "exact"
-    if not roster_recs:
-        return [], None
-    known = set(voter_keys) | set(group_keys)
-    bands = {k[0] for k in group_keys}
-    others = [_norm_school(r.get("name")) for recs in roster_recs.values() for r in recs or []
-              if not (group_sid and r.get("school_id") == group_sid)]
-    cands = []
-    for jk, jrows in sorted(jgroups.items()):
-        if jk[0] not in bands or jk in known or jinfo.get(jk) or not _norm_school_strict(jk[1]):
-            continue
-        sup = [k for k in group_keys if name_relation(k[1], jk[1]) == "superset"]
-        if not sup or (set(jk[1].split()) - set(sup[0][1].split())) & _NEGATION_TOKENS:
-            continue
-        if any(_EXCLUDED_NAME.search(f" {_base_name(r[4].get('school_name') or '')} ") for r in jrows):
-            continue
-        if any(name_relation(rk, jk[1]) in _NAME_RELATED for rk in others if rk):
-            continue
-        related = {vk for vk in known if vk[0] == jk[0] and name_relation(vk[1], jk[1]) in _NAME_RELATED}
-        if related <= set(group_keys):
-            cands.append(jrows)
-    if len(cands) != 1:
-        return [], None
-    rows = [r for r in cands[0] if any(abs(r[0] - s) <= TOL and abs(r[1] - e) <= TOL for s, e in voter_pairs)]
-    if not rows:
-        return [], None
-    if (max(r[0] for r in rows) - min(r[0] for r in rows) > TOL
-            or max(r[1] for r in rows) - min(r[1] for r in rows) > TOL):
-        return rows, "judge_disagrees"
-    return [min(rows, key=lambda r: (r[0], r[1]))], "judge_renamed"
+def judge_disagrees(rows):
+    """#1142/#1207: did the judge give ONE school (one grouping key) schedules more than TOL apart?
+    Order-independent: the spread (max - min) of starts and of ends, never a comparison with
+    whichever row came first. True -> the group is unresolved `judge_disagrees` (the judge answered,
+    with two schedules) instead of silently taking the first row. Within TOL the first row stands,
+    as a voter's first row does."""
+    return (max(r[0] for r in rows) - min(r[0] for r in rows) > TOL
+            or max(r[1] for r in rows) - min(r[1] for r in rows) > TOL)
 
 
 def consensus_school_facts(model_rows, judge_rows=None, context=None):
@@ -377,8 +308,7 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             elif key not in ident:
                 ident[key] = rinfo     # None (unmatched) or {"rule": "ambiguous", ...}
             groups.setdefault(key, {}).setdefault(model, []).append((s, e, r.get("start_time"), r.get("end_time"), r))
-    voter_keys = set(groups)   # #1142: before adjudication moves keys — every key a voter row produced
-    jgroups, jinfo = {}, {}
+    jgroups = {}
     if judge_rows:
         for model, rows in judge_rows.items():
             for r in rows:
@@ -387,10 +317,8 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 s, e = _to_min(r.get("start_time")), _to_min(r.get("end_time"))
                 e = _normalize_ambiguous_end(s, e)   # #716: uniform — judge rows too
                 if s is None or e is None: continue
-                jkey, jres = _resolve(b, r.get("school_name"))   # judge rows group by the SAME
+                jkey, _ = _resolve(b, r.get("school_name"))   # judge rows group by the SAME
                 jgroups.setdefault((b, jkey), []).append((s, e, r.get("start_time"), r.get("end_time"), r))
-                if jres:
-                    jinfo[(b, jkey)] = jres                    # #1205: resolved/ambiguous judge names
 
     accepted, unresolved = [], []
 
@@ -532,23 +460,19 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
         # judge tiebreak on the pair. #781: band adjudication may have MOVED this group's key —
         # the judge answered under the band it was actually consulted on, so the pre-adjudication
         # source keys (jalias) are checked when the adjudicated key itself has no judge row.
-        # #1142: a judge that renamed the school is found by judge_rows_for_group's fallback.
-        jrows, jrule = ([], None) if s_ok and e_ok else judge_rows_for_group(
-            [(band, nschool)] + jalias.get((band, nschool), []),
-            (ident.get((band, nschool)) or {}).get("school_id"),
-            [(v[0][0], v[0][1]) for v in per_model.values()], jgroups, jinfo, voter_keys, roster_recs)
-        if jrule == "judge_disagrees":
+        jkey = next((cand for cand in [(band, nschool)] + jalias.get((band, nschool), [])
+                     if cand in jgroups), None)
+        if not (s_ok and e_ok) and jkey is not None and judge_disagrees(jgroups[jkey]):
             unresolved.append({"band": band, "school": nschool, "reason": "judge_disagrees",
                                "starts": {m: v[0][2] for m, v in per_model.items()},
                                "ends": {m: v[0][3] for m, v in per_model.items()}})
             continue
-        if jrows:
-            # #1211: a name-guess answer persists as its own method (as #707's resolutions do)
-            start_m, end_m = jrows[0][0], jrows[0][1]
-            method = "judge_renamed" if jrule == "judge_renamed" else "judge"
+        if not (s_ok and e_ok) and jkey is not None:
+            js, je = jgroups[jkey][0][0], jgroups[jkey][0][1]
+            start_m, end_m, method = js, je, "judge"
             models = ["judge"]
-            ev = {"judge": _evidence_of(jrows[0][4])}
-            meta_rows = [jrows[0][4]]
+            ev = {"judge": _evidence_of(jgroups[jkey][0][4])}
+            meta_rows = [jgroups[jkey][0][4]]
         elif s_ok and e_ok:
             start_m = round(mean([v for _, v in sc[0]["members"]]))
             end_m   = round(mean([v for _, v in ec[0]["members"]]))
@@ -601,9 +525,6 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 fact["identity"] = info
             else:
                 fact["identity"] = {"roster": "unmatched"}
-            if jrule == "judge_renamed":
-                # #1211: the judge's own name rides identity_json to school_fact / gate@8
-                fact["identity"] = {**fact["identity"], "judge_school": jrows[0][4].get("school_name")}
         if _has_evidence(ev):   # only v2+ rows carry it; v1 accepted facts stay byte-identical
             fact["evidence"] = ev
         # #254 (v3): categorical corroboration — NEVER part of the (band, norm_school) grouping key
