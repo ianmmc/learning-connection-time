@@ -2,7 +2,7 @@
   "knob": "embed_host_categories",
   "purpose": "REQ-115 embed/iframe host categorization, read by BOTH capture_discovery.mjs::categorizeEmbedHost (Stage 3, writes fingerprint.embed_hosts) and common/embed_hosts.py::categorize_embed_host (the Python twin). Parity is pinned by embed_host_cases.json, which both test suites run (#1127).",
   "match": "Each pattern is a case-insensitive regular-expression SEARCH over the bare hostname, written in the subset JS and Python agree on. Categories are tried in the listed order and the first hit wins; no hit is 'other'. Every pattern is anchored on a host-label boundary: a short or generic domain is anchored at both ends ((?:^|\\.)x\\.com$), a brand token at the label start ((?:^|\\.)facebook\\.). doc-viewer is tried first so a document host can never be claimed by a social pattern.",
-  "provenance": {"added": "2026-12-03", "rationale": "#1127: the inline regexes were unanchored (x\\.com classed box.com, dropbox.com and wix.com as social), tested social before doc-viewer, and carried a google\\.com\\/calendar alternative that can never match a hostname. Moved to config-as-data with a Python twin and a shared case table.", "approved_by": "design", "loop_tier": 1},
+  "provenance": {"added": "2026-12-03", "amended": "2026-12-03 (#1172: youtube* and acrobat* brand labels, calendar anywhere in a label, so no host the old substrings classified falls to other; measured by 2026-12-03-embed-host-recategorisation-measure.py: 0 of 109 stored hosts change)", "rationale": "#1127:the inline regexes were unanchored (x\\.com classed box.com, dropbox.com and wix.com as social), tested social before doc-viewer, and carried a google\\.com\\/calendar alternative that can never match a hostname. Moved to config-as-data with a Python twin and a shared case table.", "approved_by": "design", "loop_tier": 1},
   "categories": [
     {
       "category": "doc-viewer",
@@ -18,7 +18,7 @@
         "(?:^|\\.)dropbox\\.com$",
         "(?:^|\\.)onedrive\\.",
         "(?:^|\\.)sharepoint\\.com$",
-        "(?:^|\\.)acrobat\\.",
+        "(?:^|\\.)acrobat[a-z0-9-]*\\.",
         "(?:^|\\.)documentcloud\\."
       ]
     },
@@ -30,7 +30,7 @@
         "(?:^|\\.)x\\.com$",
         "(?:^|\\.)instagram\\.",
         "(?:^|\\.)tiktok\\.",
-        "(?:^|\\.)youtube(?:-nocookie)?\\.",
+        "(?:^|\\.)youtube[a-z0-9-]*\\.",
         "(?:^|\\.)linkedin\\.",
         "(?:^|\\.)juicer\\.",
         "(?:^|\\.)curator\\.",
@@ -42,7 +42,7 @@
     {
       "category": "calendar",
       "patterns": [
-        "(?:^|[.-])calendar",
+        "(?:^|[.-])[a-z0-9-]*calendar",
         "(?:^|\\.)cal\\.",
         "(?:^|\\.)teamup\\.",
         "(?:^|\\.)localist\\.",

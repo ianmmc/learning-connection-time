@@ -19,6 +19,7 @@ from pathlib import Path
 
 SIDECAR_FILE = "page.dom.json.gz"
 VERSION = 1
+_NOT_CONTENT = {"non-body", "replaced-content"}
 
 
 def _absent(reason: str) -> dict:
@@ -49,8 +50,10 @@ def is_present(sc: dict) -> bool:
 
 
 def page_text(sc: dict):
-    """page.txt as captureInto persists the late read: "\\n" + main-frame full + "\\n" + each frame's text."""
-    if not is_present(sc):
+    """page.txt as captureInto persists the late read: "\\n" + main-frame full + "\\n" + each frame's text.
+    None unless page.txt holds this read (`text_phase == 'final'`, #1176): when the late read came back
+    empty and the early read was kept, the sidecar's `full` is not what page.txt holds."""
+    if not is_present(sc) or sc.get("text_phase") != "final":
         return None
     frames = "".join("\n" + f.get("text", "") for f in sc.get("frames", []) if "absent" not in f)
     return "\n" + sc["main_frame"].get("full", "") + frames
@@ -71,20 +74,25 @@ def chrome_text(sc: dict):
 
 def hidden_panel_text(sc: dict, has_time):
     """Text innerText cannot see (#685): hidden text nodes in the main frame and the same-origin frames,
-    grouped by the element that hides them, keeping only groups where `has_time(text)` is true.
-    Text hidden as part of <head>/<noscript> is not page content and is skipped. `has_time` is the
-    caller's clock-time predicate (this module carries no time policy). Groups in document order,
-    joined by a blank line; "" when nothing hidden carries a time."""
+    grouped by the element that hides them -- the writer records the OUTERMOST hiding ancestor, so a
+    hidden table is one group (#1170) -- keeping only groups where `has_time(text)` is true.
+    Not page content, so skipped: <head>/<noscript> text, media/canvas/object fallback text, and
+    <option> text (innerText already carries it, #1169). `has_time` is the caller's clock-time
+    predicate (this module carries no time policy). Groups in document order, joined by a blank line;
+    "" when nothing hidden carries a time."""
     if not is_present(sc):
         return None
     doms = [sc["main_frame"]] + [f["dom"] for f in sc.get("frames", [])
                                  if isinstance(f.get("dom"), dict) and "nodes" in f["dom"]]
     groups: dict = {}
     for fi, dom in enumerate(doms):
+        hiders = dom.get("hiders", [])
         for n in dom.get("nodes", []):
-            h = n.get("hidden")
-            if n.get("visible") or not h or h.get("how") == "non-body":
+            k = n.get("hidden")
+            if n.get("visible") or n.get("option") or not isinstance(k, int) or not 0 <= k < len(hiders):
                 continue
-            groups.setdefault((fi, h.get("path")), []).append(n["text"])
+            if hiders[k].get("how") in _NOT_CONTENT:
+                continue
+            groups.setdefault((fi, k), []).append(n["text"])
     texts = ["\n".join(v) for v in groups.values()]
     return "\n\n".join(t for t in texts if has_time(t))

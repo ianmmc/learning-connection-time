@@ -111,8 +111,25 @@ def test_a_failed_read_recorded_by_stage3_stays_absent_with_its_reason(tmp_path)
     assert DS.page_text(sc) is None
 
 
+def test_page_text_is_none_when_page_txt_holds_the_early_read(tmp_path):
+    """#1176: an empty late read leaves page.txt on the early read (text_phase 'early'); the sidecar's
+    full is not what page.txt holds, so page_text must not pretend it is."""
+    _write(tmp_path, {"schema": "dom_sidecar", "version": DS.VERSION, "status": "ok", "text_phase": "early",
+                      "main_frame": {"full": "", "main": "", "nodes": []}, "frames": []})
+    sc = DS.load(tmp_path)
+    assert DS.is_present(sc)
+    assert DS.page_text(sc) is None
+    assert DS.main_text(sc) == ""
+
+
+def test_hidden_table_is_one_group_with_its_label():
+    """#1170: grouping on the outermost hider keeps 'Elementary' with its times."""
+    groups = DS.hidden_panel_text(DS.load(FIXTURES / "hidden_table"), _has_time).split("\n\n")
+    assert groups == ["Elementary\n8:50\n3:50", "Middle\n8:20"]
+
+
 def test_failed_frame_contributes_no_text_and_cross_origin_frame_text_is_kept():
-    sc = {"status": "ok", "main_frame": {"full": "A", "main": "A", "nodes": []},
+    sc = {"status": "ok", "text_phase": "final", "main_frame": {"full": "A", "main": "A", "nodes": []},
           "frames": [{"url": "x", "absent": "detached"},
                      {"url": "https://other.example/", "text": "B", "dom": {"skipped": "cross_origin"}}]}
     assert DS.page_text(sc) == "\nA\nB"

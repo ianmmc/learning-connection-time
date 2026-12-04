@@ -18,6 +18,7 @@ import { chromium } from 'playwright';
 import {
   lateDomRead, buildDomSidecar, writeDomSidecar, writeSegments, resolvePersistedText, segmentChrome,
   readAnchors, findEmergentLinks, DE_CHROME_LANDMARKS, DOM_SIDECAR_FILE, DOM_SIDECAR_VERSION,
+  backfillSegmentsInto,
 } from './capture_discovery.mjs';
 
 const FIXTURES = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', '..', 'tests', 'fixtures', 'dom_sidecar');
@@ -122,7 +123,7 @@ test('#864: hidden nodes carry their mechanism, text-transform and <option> are 
     const c = CASES.find((x) => x.name === 'hidden_panels');
     await loadFixture(page, c.html);
     const { seg } = await lateDomRead(page);
-    const hiddenHow = (s) => seg.dom.nodes.find((n) => n.text.includes(s)).hidden;
+    const hiddenHow = (s) => seg.dom.hiders[seg.dom.nodes.find((n) => n.text.includes(s)).hidden];
     assert.equal(hiddenHow('Middle begins').how, 'display:none');
     assert.equal(hiddenHow('Middle begins').role, 'tabpanel');
     assert.equal(hiddenHow('Middle begins').controlled_by, 'tab');
@@ -210,5 +211,166 @@ test('#1126: a schedule link in the nav/footer reaches the emergent scan (anchor
     // The defect, pinned: after segmentation the chrome links are gone from the live DOM, which is
     // what the scan used to read.
     assert.deepEqual(findEmergentLinks(await readAnchors(page)), []);
+  });
+});
+
+// ----------------------------- PR #1166 review findings -----------------------------
+const hiderOf = (dom, s) => {
+  const n = dom.nodes.find((x) => x.text.includes(s));
+  assert.ok(n, `no node with "${s}"`);
+  return n.hidden === undefined ? null : dom.hiders[n.hidden];
+};
+
+test('#1167: a 25,000-node hidden subtree with aria-controls tabs reads fast (was 24.4 s)', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, `<!doctype html><html><body>
+      <div role="tablist"><button role="tab" aria-controls="big">Big</button></div>
+      <main><p>Visible 8:00 AM</p><ul id="big" role="tabpanel" style="display:none"></ul></main>
+      <script>
+        const ul = document.getElementById('big');
+        for (let i = 0; i < 25000; i++) {
+          const li = document.createElement('li'); li.id = 'li' + i;
+          const a = document.createElement('a'); a.href = '/p' + i; a.textContent = 'Item ' + i;
+          li.appendChild(a); ul.appendChild(li);
+        }
+      </script></body></html>`);
+    const t0 = Date.now();
+    const { seg } = await lateDomRead(page);
+    const ms = Date.now() - t0;
+    assert.ok(seg, 'the segment read survived');
+    assert.match(seg.full, /Visible 8:00 AM/);
+    assert.ok(ms < 8000, `read took ${ms} ms`);
+    const h = hiderOf(seg.dom, 'Item 24999');
+    assert.equal(h.how, 'display:none');
+    assert.equal(h.controlled_by, 'tab', 'the aria-controls lookup still resolves');
+    assert.equal(seg.dom.hiders.length, 1, 'one hider for the whole subtree');
+  });
+});
+
+test('#1167: an exhausted facts budget truncates the facts, never full/main (same evaluate)', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, `<!doctype html><html><body><header>HEAD</header><main>
+      ${Array.from({ length: 2000 }, (_, i) => `<p>Row ${i} 8:${String(i % 60).padStart(2, '0')}</p>`).join('')}
+      </main></body></html>`);
+    const seg = await segmentChrome(page, DE_CHROME_LANDMARKS, { factsBudgetMs: 0 });
+    assert.equal(seg.dom.budget_exhausted, true);
+    assert.ok(seg.dom.nodes.length < 2000, 'the facts stopped early');
+    assert.match(seg.full, /Row 1999/, 'full is complete');
+    assert.match(seg.main, /Row 1999/, 'main is complete');
+    assert.doesNotMatch(seg.main, /HEAD/);
+    const sc = buildDomSidecar({ seg });
+    assert.equal(sc.status, 'ok', 'a budget-truncated read is still a measured sidecar');
+  });
+});
+
+test('#1168: text inside a closed <details> child or a content-visibility:hidden subtree is hidden', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, CASES.find((x) => x.name === 'details_and_skipped_subtrees').html);
+    const { seg } = await lateDomRead(page);
+    assert.equal(hiderOf(seg.dom, 'Early release dismissal').how, 'details-closed');
+    assert.equal(hiderOf(seg.dom, 'Skipped block').how, 'content-visibility');
+    assert.equal(seg.dom.nodes.find((n) => n.text === 'Early release').visible, true, 'the summary renders');
+  });
+});
+
+test('#1170: hidden text groups on the OUTERMOST hiding ancestor', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, CASES.find((x) => x.name === 'hidden_table').html);
+    const { seg } = await lateDomRead(page);
+    const e = seg.dom.nodes.find((n) => n.text === 'Elementary').hidden;
+    assert.equal(e, seg.dom.nodes.find((n) => n.text === '8:50').hidden, 'cell label and cell time share one hider');
+    assert.equal(seg.dom.paths[seg.dom.hiders[e].path], 'html:1>body:1>main:1>div:1');
+    const m = seg.dom.nodes.find((n) => n.text === 'Middle').hidden;
+    assert.equal(m, seg.dom.nodes.find((n) => n.text === '8:20').hidden, 'visibility: the hidden div, not each span');
+    assert.equal(seg.dom.hiders[m].how, 'visibility');
+  });
+});
+
+test('#1171: display:contents keeps its own landmark and visibility', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, CASES.find((x) => x.name === 'display_contents').html);
+    const { seg } = await lateDomRead(page);
+    assert.equal(seg.dom.nodes.find((n) => n.text === 'Menu link').landmark, 'nav');
+    const ghost = seg.dom.nodes.find((n) => n.text.startsWith('Ghost'));
+    assert.equal(ghost.visible, false);
+    assert.equal(seg.dom.hiders[ghost.hidden].how, 'visibility');
+  });
+});
+
+test('#1174 + #1180: <title>/<noscript> are non-body; media/canvas/object fallback is not visible', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, CASES.find((x) => x.name === 'non_body_and_fallback').html);
+    const { seg } = await lateDomRead(page);
+    assert.equal(hiderOf(seg.dom, 'Bell 8:00').how, 'non-body');
+    assert.equal(hiderOf(seg.dom, 'Enable JS').how, 'non-body');
+    for (const s of ['Video fallback', 'Canvas fallback', 'Textarea', 'Iframe fallback']) {
+      assert.equal(hiderOf(seg.dom, s).how, 'replaced-content', s);
+      assert.doesNotMatch(seg.full, new RegExp(s), `${s} is not in innerText`);
+    }
+    // <object> with no data renders its fallback, and innerText has it: it stays visible
+    assert.match(seg.full, /Object fallback/);
+    assert.equal(seg.dom.nodes.find((n) => n.text.startsWith('Object fallback')).visible, true);
+    assert.equal(seg.dom.nodes.find((n) => n.text.startsWith('Visible')).visible, true);
+  });
+});
+
+test('#1175: hitting the container cap is recorded', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, `<!doctype html><html><body><nav>${
+      Array.from({ length: 400 }, () => '<ul><li>a</li><li>b</li><li>c</li></ul>').join('')}</nav>
+      <main><table><tr><td>1</td></tr><tr><td>2</td></tr><tr><td>3</td></tr></table></main></body></html>`);
+    const { seg } = await lateDomRead(page);
+    assert.equal(seg.dom.containers.length, 300);
+    assert.equal(seg.dom.containers_truncated, true);
+    await loadFixture(page, '<!doctype html><html><body><ul><li>a</li><li>b</li><li>c</li></ul></body></html>');
+    assert.equal((await lateDomRead(page)).seg.dom.containers_truncated, false);
+  });
+});
+
+test('#1179: an iframe with no src has an empty host, not the page host', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, CASES.find((x) => x.name === 'srcdoc_frame').html);
+    const { seg } = await lateDomRead(page);
+    assert.deepEqual(seg.dom.iframes.map((f) => f.host), ['']);
+  });
+});
+
+test('#1178: readAnchors gives up on a wedged main thread instead of hanging the worker', async (t) => {
+  await withPage(t, async (page) => {
+    await loadFixture(page, '<!doctype html><html><body><a href="/bell">Bell</a></body></html>');
+    await page.evaluate(() => { setTimeout(() => { const end = Date.now() + 3000; while (Date.now() < end) { /* wedge */ } }, 0); });
+    const t0 = Date.now();
+    assert.deepEqual(await readAnchors(page, { timeoutMs: 300 }), []);
+    assert.ok(Date.now() - t0 < 2000, 'returned at the deadline, not after the wedge');
+  });
+});
+
+test('#1173: backfill-segments re-reads segments without facts and marks an existing sidecar stale', async (t) => {
+  await withPage(t, async (page) => {
+    const html = CASES.find((x) => x.name === 'chrome_basic').html;
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'lct-bf-'));
+    const fresh = mkdtempSync(path.join(os.tmpdir(), 'lct-bf-'));
+    try {
+      await loadFixture(page, html);
+      await captureLike(page, dir);
+      assert.equal(readSidecar(dir).status, 'ok');
+      await loadFixture(page, html.replace('First bell 8:05 AM', 'First bell 8:15 AM'));
+      const rec = { files: {} };
+      await backfillSegmentsInto(page, dir, rec);
+      assert.match(readFileSync(path.join(dir, 'page.main.txt'), 'utf8'), /8:15/);
+      const sc = readSidecar(dir);
+      assert.equal(sc.status, 'absent');
+      assert.match(sc.reason, /superseded by backfill-segments/);
+      assert.equal(rec.dom_sidecar, 'absent');
+      assert.equal(rec.segmented, true);
+      await loadFixture(page, html);
+      const rec2 = { files: {} };
+      await backfillSegmentsInto(page, fresh, rec2);
+      assert.equal(existsSync(path.join(fresh, DOM_SIDECAR_FILE)), false, 'no sidecar is invented where none existed');
+      assert.equal(rec2.dom_sidecar, undefined);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+      rmSync(fresh, { recursive: true, force: true });
+    }
   });
 });

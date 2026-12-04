@@ -22,6 +22,11 @@
     {"host": "docs.google.com", "category": "doc-viewer", "why": "google doc viewer"},
     {"host": "issuu.com", "category": "doc-viewer", "why": "publication viewer"},
     {"host": "contoso-my.sharepoint.com", "category": "doc-viewer", "why": "tenant subdomain"},
+    {"host": "www.youtubeeducation.com", "category": "social", "why": "#1172: youtube* brand label (old substring classed it social)"},
+    {"host": "acrobatservices.adobe.com", "category": "doc-viewer", "why": "#1172: acrobat* brand label (old substring classed it doc-viewer)"},
+    {"host": "schoolcalendar.org", "category": "calendar", "why": "#1172: calendar inside a label (old substring classed it calendar)"},
+    {"host": "www.districtcalendar.k12.us", "category": "calendar", "why": "#1172: calendar inside a subdomain label"},
+    {"host": "notyoutube.com", "category": "other", "why": "brand token must still start a host label"},
     {"host": "example.k12.us", "category": "other", "why": "unknown host"},
     {"host": "", "category": "other", "why": "empty host"},
     {"host": "WWW.FACEBOOK.COM", "category": "social", "why": "case-insensitive"}

@@ -141,12 +141,15 @@ matching is dot-boundary, not a bare suffix check (#416):** the shared `hostMatc
 fixture, `common/config/cms_host_match_cases.json` (11 cases: exact match, dotted/deep subdomain,
 dotless-superstring negatives, edge cases), declared in `arch-manifest.json`'s `shared_config` and
 consumed by both `capture_fingerprint.test.mjs` and `tests/test_cms_host_parity.py`. **Iframe/embed
-detection (REQ-115):** `iframe_srcs[]`
-(categorized social/feed · calendar · doc-viewer · other) + `embed_present`, a structural, vendor-agnostic
+detection (REQ-115):** `iframe_hosts[]` (raw, cap 20) + `embed_hosts[]` (their categories:
+social/feed · calendar · doc-viewer · other) + `embed_present`, a structural, vendor-agnostic
 signal for the `embedded_feed`/embedded-calendar confounders Stage 5 screens for. The host table is
 config-as-data, `common/config/embed_host_categories.json` (#1127): host-label-anchored patterns, tried
 doc-viewer → social → calendar, so `box.com`/`dropbox.com`/`wix.com` are no longer social through an
-unanchored `x\.com`. Its Python twin `common/embed_hosts.py::categorize_embed_host` and
+unanchored `x\.com`; brand labels allow a suffix (`youtube*`, `acrobat*`) and `calendar` may sit
+anywhere in a label (#1172), so none of the 109 iframe hosts stored on disk changes category
+(`2026-12-03-embed-host-recategorisation-measure.py`). Records keep the category stored at capture time
+(#1177). Its Python twin `common/embed_hosts.py::categorize_embed_host` and
 `categorizeEmbedHost` both run the shared vectors in `embed_host_cases.json`
 (`capture_fingerprint.test.mjs`, `tests/test_embed_host_parity.py`). Direct PDF/image/Drive
 records get a reduced (no-DOM) fingerprint. Facts, not classification — real CMS ID is a later pure
@@ -154,14 +157,13 @@ function over these signals, refinable retroactively without re-capturing. `back
 `recompute-cms-hint` apply a human-approved `cms_hosts`/signal change to already-captured data with no
 browser, no re-capture.
 
-**Capture-completeness note:** both the live capture (`captureInto`, capture_discovery.mjs:608-610) and the
-fingerprint-backfill path (`htmlFingerprintFor`, lines 479-481) iterate `page.frames()` and concatenate
-`document.body.innerText` across the main document **and every accessible child frame**, not just the top
-document — so same-origin iframe content IS captured into `page.txt` today. Only a genuinely cross-origin
-frame is skipped (browser-blocked; caught by a per-frame try/catch and silently dropped, logged nowhere).
-For that residual cross-origin case, the visual path (screenshot → raster → tesseract OCR) still renders
-the iframe's content, so it remains recoverable via the vision/OCR tier even when `page.txt` can't see it.
-`embed_present`/`iframe_srcs[]` flag such pages so routing can prefer the visual rep when needed.
+**Capture-completeness note:** both the live capture (`captureInto`) and the fingerprint-backfill path
+(`htmlFingerprintFor`) go through `readFrameText`, which iterates `page.frames()` and concatenates
+`document.body.innerText` across the main document **and every child frame** — Playwright evaluates in
+cross-origin frames too (verified with a local two-origin fixture), so cross-origin iframe text IS in
+`page.txt`. A frame is dropped only when its evaluate throws (e.g. detached mid-read); the sidecar records
+that frame as `absent` with the reason (§2d-2). The visual path (screenshot → raster → tesseract OCR) still
+renders iframe content as a backstop. `embed_present`/`iframe_hosts[]` flag such pages.
 
 ### 2d. DOM de-chrome segmentation (REQ-091, measured)
 CMS chrome (a footer "Building Hours", a school-switcher nav, footer board/athletics links) injects false
@@ -241,24 +243,38 @@ Document (`version: 1`, `schema: "dom_sidecar"`): `status` `ok` | `absent` + `re
 `text_phase` (which read `page.txt` holds); `landmarks` (the selectors used); `main_frame` = the innerText
 strings `full`/`main`/`header`/`footer`/`nav` (stored, because visible nodes do not reconstruct
 innerText exactly — P0: `text-transform`, inline splits, `<select>` options) plus `paths` (interned
-`tag:nth` chains), `nodes`, `containers`, `iframes`, `truncated`; `frames[]` = per frame `url`, `text`
-(exactly what was appended to `page.txt`) and `dom` (render facts for a same-origin frame,
-`{skipped: "cross_origin"}` otherwise), or `absent` when its read failed. Per text node: `text`, `path`,
-`landmark` (innermost landmark's role or tag), `visible`, `font_px`, `font_weight`, `y`, and when they
-apply `hidden` {`how`: `display:none`|`hidden-attr`|`visibility`|`content-visibility`|`details-closed`|
-`zero-box`|`non-body`, hiding element's `tag`/`role`/`path`, `controlled_by` tab|expanded|other},
-`transform`, `option`, `aria_hidden`, `in_time`/`in_article`/`in_feed`, `container`. Per container
-(an element with ≥3 same-tag, same-class children): `path`, `item_tag`, `repeated`, `has_time`,
-`has_article`, `role`, `iframe_hosts`, `link_density`. Generic render facts only — no Stage-5 policy.
-Caps: 30,000 nodes (then `truncated: true`), 300 containers.
+`tag:nth` chains), `hiders` (one entry per hiding element: `how`, `tag`, `role`, `path`,
+`controlled_by` tab|expanded|other), `nodes`, `containers`, `iframes` (`host` empty when there is no
+`src`), `truncated` (node cap), `containers_truncated` (container cap), `budget_exhausted`; `frames[]` =
+per frame `url`, `text` (exactly what was appended to `page.txt`) and `dom` (render facts for a
+same-origin frame, `{skipped: "cross_origin"}` otherwise), or `absent` when its read failed. Per text
+node: `text`, `path`, `landmark` (innermost landmark's role or tag), `visible`, `font_px`, `font_weight`,
+`y`, and when they apply `hidden` (index into `hiders`), `transform`, `option`, `aria_hidden`,
+`in_time`/`in_article`/`in_feed`, `container`. Hidden state is decided top-down from the ancestors and
+recorded against the **outermost** hiding element (a hidden table is one hider, not one per cell), with
+`how` one of `display:none`, `hidden-attr`, `visibility` (undone by a `visibility:visible` descendant),
+`content-visibility` and `details-closed` (the content of such an element, not its own box), `zero-box`,
+`non-body` (`<head>` incl. `<title>`, `<noscript>`), `replaced-content` (text inside
+`video`/`audio`/`canvas`/`iframe`/`textarea`, which innerText does not render; not `<object>`, whose
+fallback renders). `display:contents` elements keep their own path, landmark and visibility and take only
+geometry from the parent. Per container (an element with ≥3 same-tag, same-class children): `path`,
+`item_tag`, `repeated`, `has_time`, `has_article`, `role`, `iframe_hosts`, `link_density`. Generic render
+facts only — no Stage-5 policy. Caps: 30,000 nodes, 300 containers, and a 10 s in-page facts budget
+(#1167): the evaluate is synchronous, so the deadline is checked inside the loops and the facts stop
+there; `full`/`main` are still read in the same evaluate, so the facts can never cost the segment read
+(a 25,000-node hidden subtree reads in about 1 s, pinned by test).
 
 Absence is three-valued and never a capture failure: no file (a capture made before the sidecar); a
 file with `status: "absent"` (the segment read rejected or hit `OP_TIMEOUT_MS`, or the facts collector
-threw — the early text is never substituted); a measured sidecar. The read is bounded by the existing
-`segmentWithTimeout`. Reader: `common/dom_sidecar.py` (`load` never raises; views `page_text`,
-`main_text`, `chrome_text`, `hidden_panel_text` with a caller-supplied clock-time predicate). Hidden text
-of every mechanism is recorded (#685's data); nothing reveals, scores or consumes it yet — Stage 4/5 are
-unchanged, and the sidecar is not in `files`. Parity: `tests/fixtures/dom_sidecar/parity_cases.json`,
+threw — the early text is never substituted; or `backfill-segments` re-read the segment files on a later
+visit, #1173, so a sidecar from the capture no longer matches them — backfill reads segments without
+facts and replaces an existing sidecar with this marker rather than write one that disagrees with the
+untouched `page.txt`); a measured sidecar. The read is bounded by the existing `segmentWithTimeout`, and
+the emergent-link anchor read by its own `OP_TIMEOUT_MS` (#1178). Reader: `common/dom_sidecar.py` (`load`
+never raises; views `page_text` — None unless `text_phase` is `final` — `main_text`, `chrome_text`,
+`hidden_panel_text` with a caller-supplied clock-time predicate, skipping `non-body`, `replaced-content`
+and `<option>` text). Hidden text of every mechanism is recorded (#685's data); nothing reveals, scores
+or consumes it yet — Stage 4/5 are unchanged, and the sidecar is not in `files`. Parity: `tests/fixtures/dom_sidecar/parity_cases.json`,
 run by `capture_dom_sidecar.test.mjs` (sidecar strings == flat files; committed capture dirs current) and
 `tests/test_dom_sidecar.py` (derived views == flat files). Declared in `arch-manifest.json`
 `file_dispatches.sidecars`. Not retroactive.
