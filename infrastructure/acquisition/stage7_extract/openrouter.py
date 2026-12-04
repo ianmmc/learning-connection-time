@@ -122,13 +122,6 @@ def _error_detail(e: Exception) -> str:
     return " | ".join(parts)
 
 
-# App attribution (optional per the docs; identifies the app on openrouter.ai rankings/activity).
-ATTRIBUTION_HEADERS = {
-    "HTTP-Referer": "https://github.com/ianmmc/learning-connection-time",
-    "X-Title": "Learning Connection Time",
-}
-
-
 def _body_content_size(request_body: dict) -> tuple:
     """(text chars, image-part count) across an assembled request body's messages. The base64 length
     of an image is NOT counted as chars (base64 chars are not tokens) — each image contributes the
@@ -190,6 +183,11 @@ class CallResult:
     max_tokens_sent: int = 0             # #801: the max_tokens the FINAL attempt actually sent
     #                                      (post-clamp, post-retry) — the effective ceiling the run
     #                                      log must report; the global constant may be double it
+    provider: Optional[str] = None       # #1132: the provider OpenRouter routed THIS call to (the
+    #                                      chunk's top-level `provider`) — the Council Lab's scorecard
+    #                                      reports it per call (a model's price and output vary by
+    #                                      provider). Not part of Stage 7's receipt row (`_call_record`
+    #                                      builds that field by field).
 
     @property
     def truncated(self) -> bool:
@@ -218,8 +216,7 @@ def _client(api_key: str, timeout: int):
     fixture clearing this each test — else a prior test's cached fake client would be served (same
     (key, timeout))."""
     import openai
-    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout,
-                         default_headers=ATTRIBUTION_HEADERS)
+    return openai.OpenAI(base_url=OPENROUTER_BASE_URL, api_key=api_key, timeout=timeout)
 
 
 def resolve_key(explicit: Optional[str] = None) -> Optional[str]:
@@ -286,7 +283,8 @@ def _accumulate(prior: "CallResult", latest: "CallResult") -> "CallResult":
 
 
 def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DEFAULT_TIMEOUT,
-         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: float = DEFAULT_TEMPERATURE) -> CallResult:
+         max_tokens: int = DEFAULT_MAX_TOKENS, temperature: Optional[float] = DEFAULT_TEMPERATURE,
+         extra_body: Optional[dict] = None) -> CallResult:
     """Execute one OpenRouter chat completion over an SSE STREAM. `request_body` is a
     `stage6_handoff.requests` body ({model, messages}); temperature/max_tokens/usage-telemetry/
     stream are layered on here. Deltas are accumulated to the full content (the caller still sees
@@ -294,6 +292,9 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     error event ends the call as non-ok but KEEPS the partial content. Callers pre-size `max_tokens`
     from the rep (see `size_max_tokens`, #180); a truncated reply (`finish_reason == "length"`) below
     the ceiling is still retried ONCE at `MAX_TOKENS_CEILING` to recover the dropped tail (#169).
+    `extra_body` (#1132, Council Lab only — Stage 7 never passes it, so its request is unchanged) adds
+    OpenRouter body fields such as `provider` routing and `seed`; usage telemetry stays forced on.
+    `temperature=None` omits the field (a lab request frozen without it, #1185); Stage 7 never passes None.
     Returns a `CallResult`; raises `BillingAuthError` on 401/402."""
     import openai
 
@@ -318,15 +319,17 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     client = _client(key, timeout)
 
     def _stream_once(mt: int) -> CallResult:
-        body = {"temperature": temperature, "max_tokens": mt, **request_body,
-                "stream": True, "extra_body": {"usage": {"include": True}}}
+        body = {**({"temperature": temperature} if temperature is not None else {}), "max_tokens": mt,
+                **request_body,
+                "stream": True, "extra_body": {**(extra_body or {}), "usage": {"include": True}}}
         t0 = time.monotonic()
         parts: list = []
-        finish = usage = mid_err = gen_id = None
+        finish = usage = mid_err = gen_id = provider = None
         try:
             stream = client.chat.completions.create(**body)
             for chunk in stream:
                 gen_id = gen_id or getattr(chunk, "id", None)     # the gen-... generation id
+                provider = provider or (getattr(chunk, "model_extra", None) or {}).get("provider")
                 u = getattr(chunk, "usage", None)
                 if u is not None:
                     usage = u                                     # the final chunk carries usage
@@ -379,7 +382,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             prompt_tokens=(getattr(usage, "prompt_tokens", 0) or 0) if usage else 0,
             completion_tokens=(getattr(usage, "completion_tokens", 0) or 0) if usage else 0,
             cost_usd=_usage_cost(usage), latency_ms=_ms(t0), finish_reason=finish,
-            generation_id=gen_id, max_tokens_sent=mt)
+            generation_id=gen_id, max_tokens_sent=mt, provider=provider)
         if mid_err or finish == "error":
             msg = (mid_err or {}).get("message") if isinstance(mid_err, dict) else str(mid_err or "stream error")
             # #803: a provider can reject on context AFTER the stream opens (the router accepted,

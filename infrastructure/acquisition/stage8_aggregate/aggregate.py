@@ -138,6 +138,21 @@ def _normalize_ambiguous_end(s, e):
     return e
 
 
+def normalize_row(r):
+    """(band, start_min, end_min) for ONE extracted row, or None when consensus would drop it: the band
+    must be a known band, both times must parse, and an ambiguous 12-hour END is normalised (#716).
+    The ONE per-row gate `consensus_school_facts` applies to voter and judge rows alike; exported so a
+    solo read is scored on the same rows a council read is (Council Lab, #1191)."""
+    b = r.get("grade_level")
+    if b not in BANDS:
+        return None
+    s, e = _to_min(r.get("start_time")), _to_min(r.get("end_time"))
+    e = _normalize_ambiguous_end(s, e)
+    if s is None or e is None:
+        return None
+    return b, s, e
+
+
 def is_plausible(gross):
     """THE plausibility gate (REQ-055): is a gross bell-to-bell minutes/day value inside PLAUSIBLE?
     One predicate, shared by the council path (consensus_school_facts) and the human-override path
@@ -280,11 +295,9 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                   #                     "rules":{raw_key: rule}} | {"rule":"ambiguous",...} | None
     for model, rows in model_rows.items():
         for r in rows:
-            b = r.get("grade_level");
-            if b not in BANDS: continue
-            s, e = _to_min(r.get("start_time")), _to_min(r.get("end_time"))
-            e = _normalize_ambiguous_end(s, e)   # #716: 12h echo -> 24h, before clustering
-            if s is None or e is None: continue
+            nr = normalize_row(r)                # band gate + #716 12h echo -> 24h, before clustering
+            if nr is None: continue
+            b, s, e = nr
             rkey, rinfo = _resolve(b, r.get("school_name"))
             key = (b, rkey)
             if rinfo and rinfo.get("school_id"):
@@ -302,11 +315,9 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
     if judge_rows:
         for model, rows in judge_rows.items():
             for r in rows:
-                b = r.get("grade_level")
-                if b not in BANDS: continue
-                s, e = _to_min(r.get("start_time")), _to_min(r.get("end_time"))
-                e = _normalize_ambiguous_end(s, e)   # #716: uniform — judge rows too
-                if s is None or e is None: continue
+                nr = normalize_row(r)            # #716: uniform — judge rows too
+                if nr is None: continue
+                b, s, e = nr
                 jkey, _ = _resolve(b, r.get("school_name"))   # judge rows group by the SAME
                 jgroups.setdefault((b, jkey), []).append((s, e, r.get("start_time"), r.get("end_time"), r))
 

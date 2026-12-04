@@ -498,7 +498,7 @@ APPROVED directives into real back-edge work. Two mechanisms (§3F):
   bug, filed as GitHub #82. **Fixed 2026-07-04**: the judge was swapped to the vision-capable
   `qwen/qwen3-vl-235b-a22b-instruct` (third family, distinct from the Google/Mistral voters) + a
   `councils.validate()` vision-capability guard was added so a text-only model can never again be
-  assigned to an image-input council. A judge-replay measurement (Council Lab, `council_lab.py`) over
+  assigned to an image-input council. A judge-replay measurement (Council Lab, then `council_lab.py`, now `council_lab/judge_replay.py`) over
   the same 33 escalated reps confirmed the fix: **32/33 calls succeeded**, resolving **21/145**
   disagreements and improving accuracy to **89.1% band / 98.2% school** (see
   `COUNCIL_LAB_DESIGN.md` §0 for the full scorecard). #82 is closed.
@@ -915,7 +915,7 @@ image-vs-text comparison → the request-detection engine → gate@7 console. Ke
   - Full detail + regression tests for each: PR merging commit `b8eec03` (main); the `#143` transaction
     fix landed as a same-day follow-up (`27dc8a7`/`c4e1ac1`) after CI caught it live.
 - **Qwen-VL image-judge swap measured + #82 closed (2026-07-04).** The Council Lab's judge-replay harness
-  (`council_lab.py`) replayed the new `qwen/qwen3-vl-235b-a22b-instruct` judge over the same 33 escalated
+  (then `council_lab.py`, now `council_lab/judge_replay.py`) replayed the new `qwen/qwen3-vl-235b-a22b-instruct` judge over the same 33 escalated
   reps DeepSeek V3.2 had 404'd on: **32/33 calls succeeded**, resolving **21/145** prior disagreements and
   improving image-council accuracy to **89.1% band / 98.2% school** (from 88.5%/98.1%) without regressing
   it. Two follow-on reads, both already tracked: resolution concentrates on small disagreements — dense

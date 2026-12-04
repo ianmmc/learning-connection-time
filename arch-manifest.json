@@ -204,6 +204,18 @@
         "stage": 9,
         "producer": "infrastructure/acquisition/stage9_incorporate/incorporate.py",
         "role": "per-district receipt after LCT incorporation"
+      },
+      {
+        "basename": "council_lab_screen",
+        "stage": null,
+        "producer": "infrastructure/acquisition/process_governance/council_lab/scorecard.py",
+        "role": "Council Lab screen scorecard (one per run, not per district): reference fingerprint, decision-rule metrics, spend; cited by a council config's provenance block; audit-only, never read by a pipeline stage"
+      },
+      {
+        "basename": "council_lab_extract_image",
+        "stage": null,
+        "producer": "infrastructure/acquisition/process_governance/council_lab/scorecard.py",
+        "role": "Council Lab extract-image scorecard (one per run): candidate solo/council recall vs gate@8-approved facts, spend; audit-only"
       }
     ],
     "sidecars": [
