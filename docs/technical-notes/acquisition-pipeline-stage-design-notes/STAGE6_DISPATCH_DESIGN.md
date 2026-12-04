@@ -453,7 +453,7 @@ fill each slot, settled by re-benchmarking on clean data) and **storage**. Schem
 | config | voters (2 families) | judge |
 |---|---|---|
 | **low-cost text** | Gemini 2.5 Flash-Lite + Mistral Small 24B | Qwen3-235B-2507 |
-| **image** | Gemini 2.5 Flash + Mistral Large 2512 | ~~DeepSeek V3.2~~ **Qwen3-VL-235B** (swapped 2026-07-04) |
+| **image** | Qwen 3.8 Flash + Gemini 2.5 Flash-Lite (re-composed 2026-12-04, Council Lab; was Gemini 2.5 Flash + Mistral Large 2512) | **GPT-6 Luna** (was Qwen3-VL-235B; before that DeepSeek V3.2) |
 
 These are *starting* configs on the candidate-6 roster, **to be re-validated** — the prior model picks were
 made against a heavily-polluted input pool; now that Stages 1–5 deliver clean reps, Stage 7 re-benchmarks
@@ -481,7 +481,7 @@ wrong answer ~60% of the time (vs 33% chance), same-family far worse, and a judg
 extra voter (−35.9% hallucination vs +32.7% for majority vote). Family buckets for our roster: **Google**
 (Flash, Flash-Lite) · **Mistral** (Small 24B, Large 2512) · **DeepSeek** (V3.2) · **Qwen** (235B-2507,
 235B-VL-instruct — the latter added 2026-07-04, the #82 image-judge swap). Both seed councils satisfy this
-(low-cost: Google+Mistral→Qwen; image: Google+Mistral→Qwen-VL, was DeepSeek). *The first test
+(low-cost: Google+Mistral→Qwen; image: Qwen+Google→OpenAI since 2026-12-04, was Google+Mistral→Qwen-VL). *The first test
 in slice 1 is this validator.* (Why 2-and-a-judge, not a standing 3-voter panel: the research's "3>2" result
 is for a *fixed parallel* council; ours is a **cascade** — 2 voters on the easy majority, the third-family
 judge only on disagreement — which is the research's own preferred cost shape, §4.)
