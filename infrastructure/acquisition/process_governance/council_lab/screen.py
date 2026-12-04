@@ -92,15 +92,17 @@ DEFAULT_SETTINGS = {"temperature": True, "seed": True, "max_tokens": 3000, "extr
 DEFAULT_MODELS = tuple(MODEL_SETTINGS)
 # Lab candidates beyond the bake-off's four (same prompt; settings chosen like the bake-off's for a
 # reasoning model: low effort + 3000-token headroom). Kept apart so MODEL_SETTINGS stays the v1 copy.
+# qwen3.7-flash, measured 2026-12-03: every call 404'd "No endpoints found that can handle the requested
+# parameters" (no provider serves the strict-schema + require_parameters v1 request) at $0.
 LAB_MODEL_SETTINGS = {
     "qwen/qwen3.7-flash": {"temperature": True, "seed": True, "max_tokens": 3000,
                            "extra": {"reasoning": {"effort": "low"}}},
 }
+MIN_STRATUM_N = 20          # a tier / CMS / page-type cell is reported only at or above this n
 
 
 def settings_for(model: str) -> dict:
     return MODEL_SETTINGS.get(model) or LAB_MODEL_SETTINGS.get(model) or DEFAULT_SETTINGS
-MIN_STRATUM_N = 20          # a tier / CMS / page-type cell is reported only at or above this n
 
 
 # ------------------------------------------------------------------ the request
@@ -180,6 +182,91 @@ def decide(v1, v2, judge=None) -> dict:
             return {"final": "keep" if val else "reject", "path": "judge_decided", "judge": j,
                     "judge_called": judge is not None}
     return {"final": "hold", "path": "no_two_of_three", "judge": j, "judge_called": judge is not None}
+
+
+RULES = ("judge", "either_keeps", "any_of_three", "disagreement_to_human")
+
+
+def decide_rule(rule: str, v1, v2, third=None) -> dict:
+    """The candidate decision rules over two voters and an optional third model (`third` is a zero-arg
+    callable, called only where the rule needs it). final in keep | reject | hold | human.
+      judge                  the 2-of-3 council rule (`decide`): third consulted on non-agreement
+      either_keeps           keep if either voter says yes, reject only on two no's; no third model;
+                             an unparseable voter holds
+      any_of_three           as either_keeps, but a double no consults the third model; reject only on
+                             three no's; an unparseable answer anywhere it is needed holds
+      disagreement_to_human  agreement stands; any non-agreement goes to a human (the reference design)"""
+    if rule == "judge":
+        return decide(v1, v2, third)
+    if rule == "disagreement_to_human":
+        if v1 is not None and v1 == v2:
+            return {"final": "keep" if v1 else "reject", "path": "voters_agree", "judge_called": False}
+        return {"final": "human", "path": "disagreement", "judge_called": False}
+    if rule not in ("either_keeps", "any_of_three"):
+        raise ValueError(f"unknown rule {rule!r}; one of {RULES}")
+    if v1 is None or v2 is None:
+        return {"final": "hold", "path": "unparseable_voter", "judge_called": False}
+    if v1 or v2:
+        return {"final": "keep", "path": "a_voter_keeps", "judge_called": False}
+    if rule == "either_keeps":
+        return {"final": "reject", "path": "two_no", "judge_called": False}
+    j = third() if third is not None else None
+    if j is None:
+        return {"final": "hold", "path": "third_silent", "judge_called": third is not None}
+    return {"final": "keep" if j else "reject", "path": "third_decides", "judge_called": True}
+
+
+def rule_outcomes(rows, comp, verdicts, rule: str) -> list:
+    """Per-record outcome of `rule` for comp=(voter_a, voter_b, third); a record whose needed responses
+    are not all cached is unmeasured (never a hold — nothing was asked)."""
+    a, b, j = comp
+    out = []
+    for r in rows:
+        rk = r["rec_key"]
+        ra, rb = verdicts[a].get(rk), verdicts[b].get(rk)
+        if ra is None or rb is None or ra.get("refused") or rb.get("refused"):
+            out.append({"rec": r, "unmeasured": True})
+            continue
+        rj = verdicts[j].get(rk) if j else None
+        d = decide_rule(rule, verdict_of(ra), verdict_of(rb), lambda: verdict_of(rj))
+        if d["judge_called"] and (rj is None or rj.get("refused")):
+            out.append({"rec": r, "unmeasured": True})
+            continue
+        calls = [ra, rb] + ([rj] if d["judge_called"] else [])
+        out.append({"rec": r, "unmeasured": False, **d, "cost": sum(c.get("cost") or 0.0 for c in calls)})
+    return out
+
+
+def rule_metrics(outs, with_residuals: bool = True) -> dict:
+    """Recall / specificity END TO END with every hold and human-routed record resolved correctly by the
+    reviewer (both go to a person), plus the auto-only figures; the auto-kept / auto-rejected / review
+    shares; errors; cost per 1,000 records from the cached call costs (a third call counted only where
+    the rule made it); and where the remaining false rejects sit."""
+    m = [o for o in outs if not o["unmeasured"]]
+    pos = [o for o in m if o["rec"]["cls"] == "pos"]
+    neg = [o for o in m if o["rec"]["cls"] == "neg"]
+    review = ("hold", "human")
+    fr = [o for o in pos if o["final"] == "reject"]
+    fk = [o for o in neg if o["final"] == "keep"]
+    out = {
+        "n": len(m), "n_pos": len(pos), "n_neg": len(neg), "n_unmeasured": len(outs) - len(m),
+        "recall": rate(len(pos) - len(fr), len(pos)), "specificity": rate(len(neg) - len(fk), len(neg)),
+        "recall_auto": rate(sum(1 for o in pos if o["final"] == "keep"),
+                            sum(1 for o in pos if o["final"] not in review)),
+        "specificity_auto": rate(sum(1 for o in neg if o["final"] == "reject"),
+                                 sum(1 for o in neg if o["final"] not in review)),
+        "auto_kept": rate(sum(1 for o in m if o["final"] == "keep"), len(m)),
+        "auto_rejected": rate(sum(1 for o in m if o["final"] == "reject"), len(m)),
+        "to_review": rate(sum(1 for o in m if o["final"] in review), len(m)),
+        "third_model_calls": sum(1 for o in m if o["judge_called"]),
+        "false_rejects": len(fr), "false_keeps": len(fk),
+        "cost_per_1000_records_usd": round(1000 * sum(o["cost"] for o in m) / len(m), 4) if m else None,
+    }
+    if with_residuals:
+        out["residual_false_rejects"] = {
+            "by_tier": dict(Counter(str(o["rec"].get("tier")) for o in fr)),
+            "by_page_type": dict(Counter(str(o["rec"].get("page_type")) for o in fr))}
+    return out
 
 
 def compositions(models, judges=None) -> list:

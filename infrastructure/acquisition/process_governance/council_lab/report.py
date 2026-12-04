@@ -46,6 +46,18 @@ def print_report(out: dict) -> None:
                 for v, c in t[sk]["cells"].items():
                     print(f"       {sk[3:]:9s} {v:28s} n={c['n']:4d} R {_r(c['recall_auto'])} "
                           f"S {_r(c['specificity_auto'])} hold {_r(c['hold_rate'])}")
+        if out.get("rule_comparison"):
+            print("\n   TEST decision rules (recall/specificity e2e: review resolved correctly; kept/rejected/review shares):")
+        for t in out.get("rule_comparison") or []:
+            third = f" third {_short(t['third'])}" if t["third"] else ""
+            print(f"   {t['rule']:22s} {_short(t['voters'][0])} + {_short(t['voters'][1])}{third}")
+            print(f"      R {_r(t['recall'])}  S {_r(t['specificity'])}  kept {_r(t['auto_kept'])}  "
+                  f"rejected {_r(t['auto_rejected'])}  review {_r(t['to_review'])}")
+            print(f"      FR {t['false_rejects']} FK {t['false_keeps']}  $/1k {t['cost_per_1000_records_usd']}  "
+                  f"third calls {t['third_model_calls']}  residual FR {t['residual_false_rejects']}")
+            for tier, c in t["by_tier"].items():
+                print(f"      tier {tier}: R {_r(c['recall'])}  S {_r(c['specificity'])}  review {_r(c['to_review'])}"
+                      f"  FR {c['false_rejects']} FK {c['false_keeps']}")
         for split, tel in (out.get("model_telemetry") or {}).items():
             for t in tel:
                 print(f"   [{split}] {_short(t['model']):28s} n={t['n']:4d} R {_r(t['recall_solo'])} "

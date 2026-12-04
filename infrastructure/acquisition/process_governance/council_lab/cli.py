@@ -169,8 +169,10 @@ def run_screen(args, rows=None) -> dict:
                      # unknown offline (no catalog loaded): None, not a false "no"
                      "seed_sent": (bool(SCR.settings_for(model)["seed"]
                                         and CLI.supports(catalog.get(model, {}), "seed")) if catalog else None)})
-    n_measured = sum(t["n"] for t in test_cards)
+    rules_cmp = _rule_comparison(args, test, verdicts, models)
+    n_measured = sum(t["n"] for t in test_cards) + sum(t["n"] for t in rules_cmp)
     body = {"prompt_version": SCR.PROMPT_VERSION,
+            "rule_comparison": rules_cmp,
             "planning_bar": {"recall": args.bar_recall, "specificity": args.bar_spec},
             "decision_rule": "2-of-3: voters agree -> stands; else judge; judge silent/unparseable -> HOLD",
             "selection": "DEV ranking: meets both bars (auto-decided) > lowest hold rate > fewest errors > cost",
@@ -188,6 +190,28 @@ def run_screen(args, rows=None) -> dict:
     payload = SC.build("screen", rid, reference, n_measured, body, _spend_block(gov, lab, usage_before))
     payload["receipt_path"] = str(SC.write("screen", payload)) if not args.no_receipt else None
     return payload
+
+
+def _rule_comparison(args, test, verdicts, models) -> list:
+    """`--rules` x `--rule-pair` on TEST: each decision rule per voter pair; rules that use a third model
+    are scored once per third-family model in the pool. Every row is also cut by tier."""
+    rules = [r for r in (args.rules or "").split(",") if r]
+    if not rules:
+        return []
+    fam = C6.family_of
+    pairs = [tuple(p.split(",")) for p in args.rule_pair] if args.rule_pair else \
+        sorted({tuple(c[:2]) for c in SCR.compositions(models)})
+    out = []
+    for a, b in pairs:
+        thirds = [m for m in models if m not in (a, b) and fam(m) not in (fam(a), fam(b))]
+        for rule in rules:
+            for j in (thirds if rule in ("judge", "any_of_three") else [None]):
+                outs = SCR.rule_outcomes(test, (a, b, j), verdicts, rule)
+                by_tier = {t: SCR.rule_metrics([o for o in outs if o["rec"].get("tier") == t], with_residuals=False)
+                           for t in sorted({str(r.get("tier")) for r in test})}
+                out.append({"rule": rule, "voters": [a, b], "third": j, **SCR.rule_metrics(outs),
+                            "by_tier": by_tier})
+    return out
 
 
 # ------------------------------------------------------------------ extract-image
@@ -321,6 +345,8 @@ def main(argv=None):
     s.add_argument("--bar-spec", type=float, default=0.95)
     s.add_argument("--pin-sample", type=int, default=200)
     s.add_argument("--sample", type=int, help="seeded sample of the reference rows (a pilot)")
+    s.add_argument("--rules", help=f"compare decision rules on TEST: comma list of {','.join(SCR.RULES)}")
+    s.add_argument("--rule-pair", action="append", help="VOTER_A,VOTER_B for --rules (default: every pair)")
     s.add_argument("--report-also", action="append",
                    help="VOTER_A,VOTER_B,JUDGE also scored on TEST as a comparator (not selected on DEV)")
     x = sub.add_parser("extract-image")

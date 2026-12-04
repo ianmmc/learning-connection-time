@@ -283,7 +283,7 @@ def _args(**kw):
     import argparse
     base = dict(spend=False, cap_usd=None, scope=None, workers=1, pin=None, no_receipt=False,
                 models="a/x,b/y,c/z", judges=None, bar_recall=0.97, bar_spec=0.95, pin_sample=10,
-                report_also=None, sample=None)
+                report_also=None, sample=None, rules=None, rule_pair=None)
     base.update(kw)
     return argparse.Namespace(**base)
 
@@ -302,6 +302,25 @@ def test_run_screen_offline_end_to_end(tmp_path, monkeypatch):
     rec = out["test_scorecards"][0]
     assert rec["rank"] == "recommended" and rec["n"] == 12 and rec["recall_auto"]["p"] == 1.0
     assert out["reference"]["fingerprint"] and Path(out["receipt_path"]).exists()
+    assert out["rule_comparison"] == []                          # no --rules: nothing compared
+
+
+def test_run_screen_rule_comparison_on_test(tmp_path, monkeypatch):
+    monkeypatch.setattr(CACHE, "ROOT", tmp_path / "lab")
+    monkeypatch.setattr(SC, "RECEIPT_DIR", tmp_path / "receipts")
+    rows = [_row(f"D{i}:{j}", "pos" if j % 2 else "neg", split="dev" if i < 2 else "test",
+                 tier="A" if j < 3 else "B") for i in range(4) for j in range(6)]
+    for r in rows:
+        for m in ("a/x", "b/y", "c/z"):
+            key = CACHE.screen_key(m, SCR.PROMPT_VERSION, r["payload"])
+            CACHE.ResponseCache(tmp_path / "lab", "screen").put(key, _v(r["cls"] == "pos", model=m))
+    out = CLIMOD.run_screen(_args(rules="judge,either_keeps,any_of_three,disagreement_to_human",
+                                  rule_pair=["a/x,b/y"]), rows=rows)
+    got = {(t["rule"], t["third"]) for t in out["rule_comparison"]}
+    assert got == {("judge", "c/z"), ("either_keeps", None), ("any_of_three", "c/z"),
+                   ("disagreement_to_human", None)}
+    for t in out["rule_comparison"]:
+        assert t["n"] == 12 and t["recall"]["p"] == 1.0 and set(t["by_tier"]) == {"A", "B"}
 
 
 def test_run_screen_with_no_rows_writes_a_nothing_measured_receipt(tmp_path, monkeypatch):
@@ -432,3 +451,43 @@ def test_image_telemetry_is_receipt_serializable_with_mixed_error_kinds(tmp_path
     tel = XI._telemetry(calls)
     assert tel["error_kinds"] == {"transient": 1, "refused(budget)": 1}
     SC.write("extract-image", SC.build("extract-image", "r", {"fingerprint": "f"}, 1, {"t": tel}, {}), ddir=tmp_path)
+
+
+# ------------------------------------------------------------------ screen: alternative decision rules
+@pytest.mark.parametrize("rule,v1,v2,third,final,called", [
+    ("either_keeps", True, False, None, "keep", False),
+    ("either_keeps", False, False, None, "reject", False),
+    ("either_keeps", True, None, None, "hold", False),          # an unparseable voter holds
+    ("any_of_three", True, False, None, "keep", False),
+    ("any_of_three", False, False, True, "keep", True),         # third model only on a double no
+    ("any_of_three", False, False, False, "reject", True),      # reject only on three no's
+    ("any_of_three", False, False, None, "hold", True),
+    ("any_of_three", None, True, None, "hold", False),
+    ("disagreement_to_human", True, True, None, "keep", False),
+    ("disagreement_to_human", True, False, None, "human", False),
+    ("disagreement_to_human", None, False, None, "human", False),
+    ("judge", True, False, False, "reject", True),
+    ("judge", True, False, None, "hold", True),
+])
+def test_decision_rules(rule, v1, v2, third, final, called):
+    asked = []
+    d = SCR.decide_rule(rule, v1, v2, lambda: asked.append(1) or third)
+    assert d["final"] == final and d["judge_called"] == called and bool(asked) == called
+
+
+def test_rule_metrics_send_holds_and_human_to_review_and_count_residual_false_rejects():
+    rows = [_row("D1:a", "pos", tier="A"), _row("D1:b", "pos", tier="B"), _row("D2:c", "neg"),
+            _row("D2:d", "neg")]
+    rows[1]["page_type"] = "target_other_shape"
+    V = {"a/x": {"D1:a": _v(True), "D1:b": _v(False), "D2:c": _v(False), "D2:d": _v(True)},
+         "b/y": {"D1:a": _v(False), "D1:b": _v(False), "D2:c": _v(False), "D2:d": _v(True)},
+         "c/z": {"D1:b": _v(False, cost=0.01), "D2:c": _v(False, cost=0.01)}}
+    m = SCR.rule_metrics(SCR.rule_outcomes(rows, ("a/x", "b/y", "c/z"), V, "any_of_three"))
+    assert m["auto_kept"]["k"] == 2 and m["auto_rejected"]["k"] == 2 and m["to_review"]["k"] == 0
+    assert m["false_rejects"] == 1 and m["false_keeps"] == 1
+    assert m["recall"] == rate(1, 2) and m["specificity"] == rate(1, 2)
+    assert m["residual_false_rejects"] == {"by_tier": {"B": 1}, "by_page_type": {"target_other_shape": 1}}
+    assert m["cost_per_1000_records_usd"] == pytest.approx(1000 * (8 * 0.001 + 2 * 0.01) / 4, abs=1e-3)
+    h = SCR.rule_metrics(SCR.rule_outcomes(rows, ("a/x", "b/y", "c/z"), V, "disagreement_to_human"))
+    assert h["to_review"]["k"] == 1 and h["recall"] == rate(1, 2) and h["false_rejects"] == 1
+    assert h["cost_per_1000_records_usd"] == pytest.approx(1000 * 8 * 0.001 / 4, abs=1e-3)   # no third call
