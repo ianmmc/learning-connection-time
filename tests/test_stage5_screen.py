@@ -120,6 +120,7 @@ def test_shipped_config_is_the_authorized_composition():
     assert cfg["voters"] == [DSK, GEM]
     assert cfg["pins"] == {DSK: {"order": ["Sail Research"], "allow_fallbacks": False}}
     assert cfg["decision_rule"] == "hold_on_disagreement" and "judge" not in cfg
+    assert "untracked" in cfg["provenance"]["measured_sent_params_source"].lower()
     assert cfg["prompt_version"] == S5.PROMPT_VERSION
     assert cfg["provenance"]["lab_run_id"] == "screen-20261204T062503Z-3c18a9a2"
     assert cfg["provenance"]["reference_fingerprint"].startswith("3c18a9a2")
@@ -146,6 +147,10 @@ def _cfg(**over):
     ({"provenance": {"lab_run_id": "x"}}, "provenance needs"),
     ({"provenance": None}, "provenance needs"),
     ({"id": ""}, "non-empty string 'id'"),
+    ({"measured_sent_params": None}, "measured_sent_params"),
+    ({"measured_sent_params": {DSK: ["model"]}}, "measured_sent_params"),
+    ({"measured_sent_params": {DSK: ["model"], GEM: ["model", "messages"]}}, "measured_sent_params"),
+    ({"measured_sent_params": {DSK: ["model"], GEM: []}}, "measured_sent_params"),
 ])
 def test_an_invalid_config_fails_fast(over, needle):
     with pytest.raises(S5S.ScreenConfigError, match=needle):
@@ -169,6 +174,83 @@ def test_config_id_follows_the_composition_not_its_name_or_provenance():
     assert S5S.config_id(base) == S5S.config_id({**base, "provenance": {"lab_run_id": "a", "reference_fingerprint": "b"}})
     assert S5S.config_id(base) != S5S.config_id({**base, "pins": {}})
     assert S5S.config_id(base) != S5S.config_id({**base, "voters": [GEM, DSK]})
+
+
+MEASURED = {DSK: ["max_tokens", "model", "provider", "reasoning", "response_format", "seed", "temperature", "usage"],
+            GEM: ["max_tokens", "model", "provider", "response_format", "seed", "temperature", "usage"]}
+
+
+def test_the_recorded_parameter_sets_are_the_measured_ones_and_enter_the_config_id():
+    """#1269: the shipped entry carries the bake-off cache tally (one set per voter), and changing a recorded
+    set changes the derived id (order inside a set does not)."""
+    cfg = S5S.load_config()
+    assert cfg["measured_sent_params"] == MEASURED
+    assert cfg["screen_config_id"] == "screen-v1@d9e0b1f1"
+    base = _cfg()
+    fewer = {**MEASURED, DSK: [p for p in MEASURED[DSK] if p != "reasoning"]}
+    assert S5S.config_id(base) != S5S.config_id({**base, "measured_sent_params": fewer})
+    shuffled = {m: list(reversed(ps)) for m, ps in MEASURED.items()}
+    assert S5S.config_id(base) == S5S.config_id({**base, "measured_sent_params": shuffled})
+
+
+def test_the_comparison_uses_the_labs_function_like_for_like():
+    """`provider` is in every measured set because every screen request carries `provider.require_parameters`
+    (pinned or not); a pin only adds keys INSIDE `provider`, and `stream` is added later by openrouter.call,
+    so neither changes the set. The pinned DeepSeek request and the unpinned one yield the same set."""
+    assert SCR.sent_params is S5.sent_params
+    pin = S5S.load_config()["pins"][DSK]
+    assert S5.sent_params(DSK, "p", ENTRY, pin) == S5.sent_params(DSK, "p", ENTRY, None) == MEASURED[DSK]
+    assert S5.sent_params(GEM, "p", ENTRY, None) == MEASURED[GEM]
+    assert "stream" not in S5.sent_params(GEM, "p", ENTRY, None)
+    assert S5.request_json(GEM, "p", {"supported_parameters": []})["provider"] == {"require_parameters": True}
+
+
+# realistic catalog entries: the live catalog lists many more parameters than the screen ever sends
+REAL_SHAPED = {
+    DSK: {"pricing": ENTRY["pricing"], "supported_parameters": [
+        "frequency_penalty", "include_reasoning", "logit_bias", "logprobs", "max_tokens", "min_p", "presence_penalty",
+        "reasoning", "repetition_penalty", "response_format", "seed", "stop", "structured_outputs", "temperature",
+        "tool_choice", "tools", "top_k", "top_logprobs", "top_p"]},
+    GEM: {"pricing": ENTRY["pricing"], "supported_parameters": [
+        "include_reasoning", "max_tokens", "reasoning", "response_format", "seed", "stop", "structured_outputs",
+        "temperature", "tool_choice", "tools", "top_p"]},
+}
+
+
+def test_todays_real_shaped_entries_pass_the_check(env, monkeypatch):
+    serve(monkeypatch, [ans(True), ans(True)])
+    out = env["run"](dids=["D2"], fetcher=lambda: REAL_SHAPED)
+    assert out["districts"]["D2"]["screened"] == 1
+
+
+def test_the_issue_scenario_an_entry_listing_only_response_format_is_refused_with_zero_calls(env, monkeypatch):
+    sent = serve(monkeypatch, [])
+    thin = {m: {"pricing": ENTRY["pricing"], "supported_parameters": ["response_format"]} for m in (DSK, GEM)}
+    with pytest.raises(S5S.ScreenRefused) as e:
+        env["run"](fetcher=lambda: thin, call=lambda *a: pytest.fail("called"))
+    msg = str(e.value)
+    assert f"{DSK}: would not send ['reasoning', 'seed', 'temperature'], would add []" in msg
+    assert f"{GEM}: would not send ['seed', 'temperature'], would add []" in msg
+    assert sent == [] and env["store"] == {} and env["calls"] == []
+    with pytest.raises(S5S.ScreenRefused):                     # a report-only run is refused too
+        env["run"](spend=False, fetcher=lambda: thin)
+
+
+def test_one_voter_losing_one_measured_parameter_is_refused_and_named(env, monkeypatch):
+    sent = serve(monkeypatch, [])
+    cat = {DSK: {**REAL_SHAPED[DSK], "supported_parameters": [p for p in REAL_SHAPED[DSK]["supported_parameters"]
+                                                                if p != "reasoning"]},
+           GEM: REAL_SHAPED[GEM]}
+    with pytest.raises(S5S.ScreenRefused, match=r"deepseek-v4\.1-flash-1017: would not send \['reasoning'\]") as e:
+        env["run"](fetcher=lambda: cat)
+    assert GEM not in str(e.value) and sent == []
+
+
+def test_a_parameter_the_measured_screen_never_sent_is_refused(env, monkeypatch):
+    serve(monkeypatch, [])
+    monkeypatch.setitem(S5.MODEL_SETTINGS[GEM]["extra"], "reasoning", {"effort": "low"})
+    with pytest.raises(S5S.ScreenRefused, match=r"gemini-3\.1-flash-lite: would not send \[\], would add \['reasoning'\]"):
+        env["run"](fetcher=lambda: REAL_SHAPED)
 
 
 def test_screen_caps_are_their_own_budget_entries():

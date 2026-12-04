@@ -23,7 +23,9 @@ interrupted call at its estimate and writes a receipt naming why it halted (#127
 Before any paid call: the config is validated, the OpenRouter catalog is fetched and every voter must be
 in it (`model_catalog.check_catalog_liveness`, the ONE refusal rule). Unlike Stage 7 the catalog check
 FAILS CLOSED: the request's optional parameters are chosen from each voter's catalog entry
-(`screen.build_request`), so without the entry the measured request cannot be reproduced.
+(`screen.build_request`), so without the entry the measured request cannot be reproduced — and when the
+parameter set the entry yields differs from the set recorded as measured (`measured_sent_params`), the run
+is refused too (#1269).
 
 Spend: the screen's own caps in `budget.json` (`screen_per_district_usd`, `screen_per_run_usd`), held by the
 same `BudgetGovernor` Stage 7 uses, checked before each record against the worst-case estimate of its two
@@ -148,6 +150,12 @@ def validate_config(cfg: dict) -> None:
                                 f"prompt the code defines ({S5.PROMPT_VERSION!r})")
     if cfg.get("decision_rule") != RULE:
         raise ScreenConfigError(f"screen '{cid}': decision_rule must be {RULE!r}, got {cfg.get('decision_rule')!r}")
+    msp = cfg.get("measured_sent_params")
+    if (not isinstance(msp, dict) or set(msp) != set(voters)
+            or not all(isinstance(ps, list) and ps and all(isinstance(x, str) and x for x in ps)
+                       and len(set(ps)) == len(ps) and "messages" not in ps for ps in msp.values())):
+        raise ScreenConfigError(f"screen '{cid}': measured_sent_params needs, for each voter and only the voters, the "
+                                f"non-empty list of request parameter names the measured screen sent (#1269), got {msp!r}")
     prov = cfg.get("provenance")
     bad = [k for k in C6.PROVENANCE_KEYS
            if not isinstance((prov or {}).get(k), str) or not (prov or {}).get(k).strip()]
@@ -157,9 +165,11 @@ def validate_config(cfg: dict) -> None:
 
 
 def config_id(cfg: dict) -> str:
-    """`<id>@<h8>` over what changes the verdict (voters, pins, prompt version, rule) — so an edit to the
-    composition can never reuse a verdict made by another one, whatever the entry's id says."""
+    """`<id>@<h8>` over what changes the verdict (voters, pins, prompt version, rule, the measured request
+    parameter sets) — so an edit to the composition can never reuse a verdict made by another one, whatever
+    the entry's id says."""
     core = {k: cfg.get(k) for k in ("voters", "pins", "prompt_version", "decision_rule")}
+    core["measured_sent_params"] = {m: sorted(ps) for m, ps in (cfg.get("measured_sent_params") or {}).items()}
     h = hashlib.sha256(json.dumps(core, sort_keys=True, separators=(",", ":")).encode()).hexdigest()[:8]
     return f"{cfg['id']}@{h}"
 
@@ -177,6 +187,25 @@ def load_config(doc: dict = None) -> dict:
     for e in entries:
         validate_config(e)
     return {**active[0], "screen_config_id": config_id(active[0])}
+
+
+def check_request_params(cfg: dict, entries: dict) -> None:
+    """Refuse (ScreenRefused) when, for any voter, the request parameter set this run would send differs from
+    the set the measured screen sent (#1269). Computed with `screen.sent_params` — the SAME function the lab
+    records `sent_params` with — over the voter's live catalog entry and its pin. Like for like: the set is
+    the request's top-level keys minus `messages`; `provider` is always one of them (every screen request
+    carries `provider.require_parameters`), so a pin changes the contents of `provider`, never the set; and
+    `stream`, added later by `openrouter.call`, is in neither."""
+    bad = []
+    for m in cfg["voters"]:
+        got = set(S5.sent_params(m, "", entries[m], (cfg.get("pins") or {}).get(m)))
+        want = set(cfg["measured_sent_params"][m])
+        if got != want:
+            bad.append(f"{m}: would not send {sorted(want - got)}, would add {sorted(got - want)}")
+    if bad:
+        raise ScreenRefused("the request differs from the measured screen request — " + "; ".join(bad) +
+                            ". The catalog no longer offers what was measured; re-measure in the Council Lab "
+                            "before screening (#1269)")
 
 
 def load_catalog(fetcher=None) -> dict:
@@ -423,6 +452,7 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
     check_catalog_liveness({cfg["screen_config_id"]: {"voters": cfg["voters"], "judge": None}},
                            catalog={"ids": set(catalog), "status": "checked"})
     entries = {v: catalog[v] for v in cfg["voters"]}
+    check_request_params(cfg, entries)      # fail closed before any call (#1269)
     if spend and not OR.has_key():
         raise ScreenRefused("no OPENROUTER_API_KEY (env or config/secrets.local.json) — the screen is paid")
     if spend:
