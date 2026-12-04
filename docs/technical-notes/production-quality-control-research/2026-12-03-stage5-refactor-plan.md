@@ -390,3 +390,21 @@ default; `--fetch` reloads pages).
    lower Wilson bounds ≥95% / ≥93%. Measured for the pair with a human on disagreements: 99.1% / 96.7%.
 3. Every band changed or lost by a screen reject is listed at gate@8 with the rejected record, so the
    loss is visible rather than silent.
+
+### Correction (2026-12-03, Ian): what the acceptance replay measures from
+
+The 98.1% band figure above is measured from the 254 records that supplied facts to written bands —
+records a human tagged as targets. It sees only loss from screen rejects, never pages the new rule
+would newly admit. It is a one-sided planning figure, not the acceptance measure.
+
+**The acceptance replay starts from the full Stage 4 output** for the written districts, labels hidden:
+tiers → screen → hub tie-break decide the send set; stored facts are reused where `send_hash` matches,
+newly sent records get a fresh extraction (paid, inside the $8).
+
+- **Primary measure (Ian): how many districts end with every band they serve complete** — whether or
+  not the supporting representations are the ones a human tagged.
+- Secondary: band values against the paired baseline (same code, same day), counting both bands lost
+  and bands changed by newly admitted pages; plus the hand-checked seeded sample of newly sent records
+  that produced accepted facts.
+- The band bar stays OPEN until this replay runs in P2b; 97% is a planning figure. The screen bar
+  (item 2 above) can be set now — it was measured on kept and rejected records alike.
