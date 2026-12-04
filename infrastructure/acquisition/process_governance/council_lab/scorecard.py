@@ -37,4 +37,6 @@ def write(task: str, payload: dict, ddir: Path = None) -> Path:
         return RCPT.write_receipt(RECEIPT_OWNER, "", "council_lab_screen", payload, ddir=d)
     if task == "extract-image":
         return RCPT.write_receipt(RECEIPT_OWNER, "", "council_lab_extract_image", payload, ddir=d)
+    if task == "image-designs":
+        return RCPT.write_receipt(RECEIPT_OWNER, "", "council_lab_image_designs", payload, ddir=d)
     raise ValueError(f"no scorecard receipt basename for task {task!r}")
