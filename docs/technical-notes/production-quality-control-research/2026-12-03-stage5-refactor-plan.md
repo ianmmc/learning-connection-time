@@ -3,6 +3,11 @@
 **Status: PLAN — approved by Ian 2026-12-03.** Design of record for the refactor until each phase
 lands; present-state docs (`STAGE5_FILTER_DESIGN.md`, `ACQUISITION_PIPELINE.md`, `METHODOLOGY.md`)
 change only as the code does. Corrections are appended and dated, not rewritten in place.
+**Read the dated sections at the end first.** They supersede parts of the body, which is kept as
+approved: "Decisions already made" items 1 and 5, the screen's judge in "Target design" 5c, the
+hub tie-break under "Substitutes", the "proposed" figures in "Spend", and the "Image-council voter:
+NOT decided" line. A consolidated successor note is planned once the Stage 4 to Stage 7 data flow
+is agreed (see the last section).
 Evidence: `2026-12-01-acquisition-pipeline-audit.md` and the `2026-12-01/02-*-measure.py` scripts in
 this folder; `docs/research/fresh_look_20261202/README.md`.
 
@@ -505,3 +510,53 @@ Open, not decided here:
 - **Different councils per class** is a Council Lab question (composition is never guessed).
 - **Ledger entry.** Not yet written to `REQUIREMENTS.yaml`; whether this amends REQ-113 / REQ-116
   or stands alone is Ian's call once the data flow is agreed.
+
+### Decisions and corrections (2026-12-04)
+
+Each item names the earlier text it supersedes. Nothing above is edited.
+
+**Decided (Ian):**
+- **Image council composition.** Voters `qwen/qwen3.8-flash` + `google/gemini-2.5-flash-lite`, judge
+  `openai/gpt-6-luna`, accepted "for now"; the two-voters-plus-judge shape stays. Supersedes "Image-
+  council voter: NOT decided" in the 2026-12-03 screening decision. Evidence and caveats (chosen
+  with TEST results in view; truth from approved text reads): PR #1225 and its tracked receipt
+  `council_lab_image_designs.20261204T091511Z.py-1827dfcb.json`; the config edit is PR #1260. No
+  measured design beat the best single reader on recall. Whether the rare image path merits a
+  council of more expensive models is a later Council Lab question, not scheduled.
+- **Screen operating caps approved:** $0.25 per district, $5 per run. Supersedes "proposed ... for
+  Ian's approval in P2b" under "Spend".
+- **Screening composition edit authorized.** The exact DeepSeek id is
+  `deepseek/deepseek-v4.1-flash-1017`, pinned to one provider with no fallback. The pinned pair has
+  not been scored as a pair: the scorecard was measured unpinned, and the pin agreed with unpinned
+  answers on 198 of 200 records.
+- **Council Lab receipts are tracked in git.** Pipeline stage receipts stay regenerable; lab
+  receipts are the evidence behind composition decisions (REQ-165). New to this plan.
+- **Topology is record-grain coverage** (previous section).
+
+**Corrections from measurement:**
+- **Acceptance baseline.** Of the 57 written districts, 35 have every served band complete today
+  (`2026-12-04-unresolved-group-band-cost-measure.py`). The primary acceptance measure in the
+  2026-12-03 correction is read against 35 of 57, not against 57.
+- **Screen storage has two tables.** `screen_verdict` as described in "Target design" 5c, plus
+  `screen_call`, which records each paid call as it returns so an answer is never bought twice and
+  a failed call is never a reusable verdict. A run halts on a rate limit from the pinned provider
+  and after three consecutive voter errors (a setting beside the caps). The measured request
+  parameter set per voter is part of the composition and of the verdict key (PR #1265).
+- **Development spend.** $2.74 of the $8 is used (job-a $0.85, job-b $0.02, the wider image test
+  $1.86). "Proposed" under "Spend" is superseded: the $8 was accepted at approval.
+
+**Open, not decided:**
+- **Model backends.** "Decisions already made" item 5 ("Models via OpenRouter only") is under
+  reconsideration: Ian wants model and council use to be configurable, inspectable data that can
+  also reach a cloud instance we control and the self-hosted server. Design question #1244; item 5
+  stands until that is decided.
+- **Hub tie-break.** "Substitutes" lists a deterministic tie-break for hub-priority, and the P0
+  results call it required work. The coverage rule in the topology requirement replaces the hub
+  rule itself. Whether the tie-break is dropped or built as an interim fallback is undecided.
+- **Whether a model step is needed to list a page's schools** (previous section).
+- **The Stage 4 to Stage 7 data flow.** To be agreed from a `.drawio` flowchart Ian draws, compared
+  against a trace of what the code does today for a hub page, a school page and a handbook.
+
+**Successor note.** When that data flow is agreed, a new dated plan note states the design as it
+then stands. This note is then frozen as the record of what was approved on 2026-12-03 and how it
+changed, with a pointer to its successor.
