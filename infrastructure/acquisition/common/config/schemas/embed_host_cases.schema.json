@@ -1,0 +1,24 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Cross-language golden-vector fixture: embed-host categorization",
+  "description": "Parity vectors for categorizeEmbedHost (JS) and categorize_embed_host (Python) over embed_host_categories.json. Consumed by capture_fingerprint.test.mjs and tests/test_embed_host_parity.py (#1127).",
+  "type": "object",
+  "required": ["knob", "cases"],
+  "properties": {
+    "knob": {"const": "embed_host_cases"},
+    "purpose": {"type": "string"},
+    "cases": {
+      "type": "array",
+      "minItems": 10,
+      "items": {
+        "type": "object",
+        "required": ["host", "category", "why"],
+        "properties": {
+          "host": {"type": "string"},
+          "category": {"type": "string", "minLength": 1},
+          "why": {"type": "string", "minLength": 1}
+        }
+      }
+    }
+  }
+}

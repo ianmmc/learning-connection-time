@@ -74,6 +74,9 @@ def test_replay_refuses_text_only_judge_on_image_reps(tmp_path, monkeypatch):
     monkeypatch.setattr(R7, "district_dirs", lambda ids: {})
     called = []
     monkeypatch.setattr(R7, "_call", lambda *a, **k: called.append(a) or None)
+    from infrastructure.acquisition.process_governance.council_lab import cache as CACHE
+    from infrastructure.acquisition.process_governance.council_lab.runner import Lab
     with pytest.raises(ValueError, match="not vision-capable"):
-        CL.replay_judge("zzimg", judge_model="deepseek/deepseek-v3.2", root=tmp_path)
+        CL.replay_judge("zzimg", judge_model="deepseek/deepseek-v3.2", root=tmp_path,
+                        lab=Lab(governor=None, catalog={}), cache=CACHE.ResponseCache(tmp_path, "j"))
     assert called == []      # refused BEFORE any paid call

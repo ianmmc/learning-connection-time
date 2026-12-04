@@ -23,7 +23,8 @@ detection is still valid and is exactly how we test this logic against a known c
 from __future__ import annotations
 
 from infrastructure.acquisition.common.model_families import (
-    DEGRADED_LOOPED, DEGRADED_TRUNCATED, rep_degraded_kinds, strongest_kind)
+    DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_LOOPED, DEGRADED_TRUNCATED, DEGRADED_UNAVAILABLE,
+    rep_degraded_kinds, strongest_kind)
 
 BANDS = ("elementary", "middle", "high")
 
@@ -310,6 +311,7 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
         explain["suppressed_degraded_reps"] = 0
         explain["suppressed_truncated_reps"] = 0
         explain["suppressed_looped_reps"] = 0
+        explain["suppressed_unavailable_reps"] = 0     # #1156: a dead council model, not a document
     for rec_key, n_acc in _accepted_by_record(result).items():
         degraded = rec_key in degraded_kinds
         kind = strongest_kind(degraded_kinds[rec_key]) if degraded else None
@@ -358,6 +360,13 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
                             f"so the {n_acc} accepted fact(s) are not known to be the whole "
                             f"document (a dropped tail or a repetition loop, #812); ")
                            + _alt_reason(sent, ranked))})
+            continue
+        if kind in (DEGRADED_UNAVAILABLE, DEGRADED_JUDGE_UNAVAILABLE):
+            # #1156: a dead council model never read this rep, so no remedy at the DOCUMENT altitude
+            # (alternate rep, recapture) can help — it would spend ladder rungs and a recapture on a
+            # document nobody read. The fix is the council config; the count keeps the run log honest.
+            if explain is not None:
+                explain["suppressed_unavailable_reps"] += 1
             continue
         if no_fillable_gap:
             # #170/#176: every fillable band already covered (or none exists) — no barren-rep remedy

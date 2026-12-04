@@ -85,6 +85,9 @@ def test_manifest_schema():
         assert {"loader", "why", "forbidden_scope"} <= set(ldr), f"cli_only_loaders entry incomplete: {ldr}"
     for ar in MANIFEST["file_dispatches"]["audit_receipts"]:
         assert {"basename", "stage", "producer", "role"} <= set(ar), f"audit_receipts entry incomplete: {ar}"
+    for sc in MANIFEST["file_dispatches"]["sidecars"]:
+        assert {"artifact", "stage", "writer", "readers", "role"} <= set(sc), f"sidecars entry incomplete: {sc}"
+        assert sc["readers"], f"sidecars[{sc['artifact']!r}].readers must not be empty"
     for root in MANIFEST["scan"]["python_roots"]:
         assert (REPO / root).is_dir(), f"scan.python_roots entry does not exist: {root}"
 
@@ -101,6 +104,8 @@ def test_manifest_enforced_sections_are_nonempty():
         "cli_only_loaders emptied — the #526 receipt-as-transport check would vanish"
     assert MANIFEST["file_dispatches"]["audit_receipts"], \
         "audit_receipts emptied — the REQ-164 both-ways receipt-coverage check would vanish"
+    assert MANIFEST["file_dispatches"]["sidecars"], \
+        "sidecars emptied — the #864 Node-writer/Python-reader edge check would vanish"
 
 
 # ----------------------------- external programs -----------------------------
@@ -390,3 +395,23 @@ def test_audit_receipt_producer_matches_bidirectionally():
         assert not undeclared, (
             f"NEW undeclared producer(s) of audit receipt {basename!r}: {sorted(undeclared)} — add them "
             f"to file_dispatches.audit_receipts in arch-manifest.json (that edit is the review surface)")
+
+
+# ----------------------------- Node-written, Python-read sidecars (#864) -----------------------------
+@pytest.mark.parametrize("sidecar", MANIFEST["file_dispatches"]["sidecars"],
+                         ids=[s["artifact"] for s in MANIFEST["file_dispatches"]["sidecars"]])
+def test_sidecar_edges_match_bidirectionally(sidecar):
+    """The declared Node writer spells the artifact name, every declared Python reader references it,
+    and no UNDECLARED Python module under scan.python_roots does — a new reader is a manifest edit."""
+    artifact = sidecar["artifact"]
+    quoted = (f'"{artifact}"', f"'{artifact}'")
+    writer = (REPO / sidecar["writer"]).read_text()
+    assert any(q in writer for q in quoted), f"{sidecar['writer']} never names {artifact!r}"
+    actual = {p.relative_to(REPO).as_posix() for p in _scanned_py_files()
+              if any(q in p.read_text() for q in quoted)}
+    missing = set(sidecar["readers"]) - actual
+    assert not missing, f"declared reader(s) of {artifact!r} never reference it: {sorted(missing)}"
+    undeclared = actual - set(sidecar["readers"])
+    assert not undeclared, (
+        f"NEW undeclared reader(s) of {artifact!r}: {sorted(undeclared)} — add them to "
+        f"file_dispatches.sidecars in arch-manifest.json (that edit is the review surface)")

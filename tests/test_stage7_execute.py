@@ -465,7 +465,7 @@ def test_execute_alternate_dispatch_flips_and_records(gov_session, monkeypatch):
     monkeypatch.setattr(EX.PKG6, "assemble_package", lambda di, c, cm, ov: {
         "districts": [{"district_id": "ZZ76D"}], "cost": {"total_usd": 0.01, "n_reps": 1, "provenance": "test"},
         "generated_at": "t"})
-    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by: {"handoff_hash": "NEW76",
+    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by, **k: {"handoff_hash": "NEW76",
                         "created_at": "t", "created_by": created_by, "districts": pkg["districts"],
                         "cost": pkg["cost"], "councils": c})
     monkeypatch.setattr(EX.HND, "handoff_filename", lambda doc: "handoff_NEW76_t.json")
@@ -540,7 +540,7 @@ def test_bundle_multiple_7to6_into_one_round(gov_session, monkeypatch):
         captured["files"] = [r["send"][0]["file"] for r in records]
         return {"districts": [{"district_id": "ZZB"}], "cost": {"total_usd": 0.01, "n_reps": len(records), "provenance": "t"}, "generated_at": "t"}
     monkeypatch.setattr(EX.PKG6, "assemble_package", _assemble)
-    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by: {"handoff_hash": "BUND1",
+    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by, **k: {"handoff_hash": "BUND1",
                         "created_at": "t", "created_by": created_by, "districts": pkg["districts"], "cost": pkg["cost"], "councils": c})
     monkeypatch.setattr(EX.HND, "handoff_filename", lambda doc: "handoff_BUND1_t.json")
     monkeypatch.setattr(EX.HND, "write", lambda doc, root=None: None)
@@ -1243,7 +1243,7 @@ def test_bundle_never_rebuys_a_rep_a_production_run_already_extracted(gov_sessio
         return {"districts": [{"district_id": "ZZ904"}],
                 "cost": {"total_usd": 0.01, "n_reps": len(records), "provenance": "t"}, "generated_at": "t"}
     monkeypatch.setattr(EX.PKG6, "assemble_package", _assemble)
-    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by: {"handoff_hash": "B904",
+    monkeypatch.setattr(EX.HND, "freeze", lambda pkg, c, fp, created_by, **k: {"handoff_hash": "B904",
                         "created_at": "t", "created_by": created_by, "districts": pkg["districts"],
                         "cost": pkg["cost"], "councils": c})
     monkeypatch.setattr(EX.HND, "handoff_filename", lambda doc: "handoff_B904_t.json")
