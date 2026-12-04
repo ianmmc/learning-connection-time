@@ -408,3 +408,28 @@ newly sent records get a fresh extraction (paid, inside the $8).
   that produced accepted facts.
 - The band bar stays OPEN until this replay runs in P2b; 97% is a planning figure. The screen bar
   (item 2 above) can be set now — it was measured on kept and rejected records alike.
+
+### Decision (2026-12-03, Ian): the screening council holds disagreements for a human
+
+Supersedes "Decisions already made" item 1 and the Stage 5 clause of "Council rule" for the SCREEN
+only (Stage 7 extraction keeps 2-of-3-or-escalate). Measured by the Council Lab on a held-out set of
+1,274 human-labelled tier A/B records (74 districts), receipt
+`council_lab_screen.20261204T045524Z.py-6b57cd0c.json`:
+
+| Rule on voter disagreement (deepseek-v4.1-flash + gemini-3.1-flash-lite) | Recall | Specificity | To a human |
+|---|---|---|---|
+| Third-family judge decides | .940 [.917, .957] | .956 [.938, .968] | 0.3% |
+| Either voter's yes keeps | .982 [.967, .990] | .914 [.891, .932] | 0.9% |
+| Disagreement held for a human | .982 [.967, .990] | .970 [.954, .980] | 6.6% |
+
+- **Rule:** both voters yes → keep; both no → reject; disagreement or an unparseable answer → HOLD for
+  the human spot-check queue. No judge in the screen. Reasoning (Ian): Stage 5 exists to raise Stage 7's
+  yield, and holding one resource rarely blocks a band at Stage 8, so the conservative rule costs little.
+- The spot-check stratum "judge-decided" becomes "voters disagreed" (100% reviewed); the others stand.
+- Composition to promote (human edit, with provenance): voters `deepseek/deepseek-v4.1-flash` (provider
+  pinned) and `google/gemini-3.1-flash-lite`. gemini-3.1-flash-lite must be in the pair: without it
+  25–37 of 553 real schedules are rejected.
+- Screen bar met at the point estimate and the lower bounds (recall ≥97%/≥95%, specificity ≥95%/≥93%).
+- Image-council voter: NOT decided — Ian asked for a wider test (first run: 4 candidates, one fixed
+  voter and judge; every council scored below its best single reader).
+- Production OpenRouter calls stop sending `HTTP-Referer` / `X-Title` (Ian).
