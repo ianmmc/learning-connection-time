@@ -2156,7 +2156,8 @@ def handoff_candidates():
                     GROUP BY district_id
                 ) ext ON ext.district_id = d.district_id
                 ORDER BY n_send DESC, n_hold DESC, d.district_id"""),
-            {"targets": targets, "floor": SY.BELL_VALIDITY_FLOOR_YEAR,
+            {"targets": targets, "nonswap": sorted(REL.NON_SWAPPABLE_SOURCES),
+             "floor": SY.BELL_VALIDITY_FLOOR_YEAR,
              "gt": f"{BM.BENCHMARK_URL_SCHEME}%"}).mappings().all()
         return [dict(r) for r in rows]
 

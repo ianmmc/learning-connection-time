@@ -250,13 +250,16 @@ NON_SWAPPABLE_SOURCES = frozenset(CHROME_SOURCES) | BS.SLICE_SOURCES
 # so the gate@6 candidate counts stop counting a tier-A record that `decide()` rejects for having
 # nothing to send. best_send is non-empty iff the record has a usable text rep outside
 # NON_SWAPPABLE_SOURCES (`sendable_text_reps`), or any image, or any pdf (its degenerate fallbacks).
-# A slice is not counted on its own: best_send reaches one only through select_slice, which SQL
-# cannot evaluate; measured live 2026-12-03, no canonical record carries a slice without also
-# carrying a rep this predicate counts (5,169 records, 0 disagreements with best_send). `r` = record.
+# The caller binds `:nonswap` = sorted(NON_SWAPPABLE_SOURCES) as an array. `r` = record.
+# KNOWN GAP: a slice is not counted on its own — best_send reaches one only through select_slice,
+# which SQL cannot evaluate — so a record whose ONLY sendable rep is a slice reads as sendable in
+# Python and not here (pinned as a named exception in tests/test_release_core_parity.py). Whether
+# any live record has that shape is measured, not asserted:
+# docs/technical-notes/production-quality-control-research/2026-12-03-release-core-parity-measure.py
 HAS_SENDABLE_REP_WHERE = (
     "EXISTS (SELECT 1 FROM representation rep WHERE rep.rec_key = r.rec_key AND rep.filename <> '' "
     "AND (rep.file_kind IN ('image', 'pdf') OR (rep.file_kind = 'text' AND COALESCE(rep.usable, 0) <> 0 "
-    "AND COALESCE(rep.source, '') NOT IN (" + ", ".join(f"'{s}'" for s in sorted(NON_SWAPPABLE_SOURCES)) + "))))")
+    "AND COALESCE(rep.source, '') <> ALL(:nonswap))))")
 
 
 def alternates(reps: list, exclude: set) -> list:
@@ -391,7 +394,7 @@ def decide(rec: dict) -> dict:
     """The release decision for one canonical record. Returns {decision, reason, send, alternates}."""
     sig = rec.get("signals") or {}
     facets = rec.get("facets") or {}
-    reps = rec.get("reps", [])
+    reps = rec.get("reps") or []
     send = best_send(reps, sig, facets)
     decision, reason = release_core(rec.get("label"), human_held_out_of_window(facets), rec.get("tier"),
                                     sig.get("content_school_year"), bool(send))
