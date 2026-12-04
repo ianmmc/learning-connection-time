@@ -240,6 +240,49 @@ def _has_evidence(ev):
                or e.get("school_year") or e.get("applies_to")
                for e in ev.values())
 
+def _tokens_related(a, b):
+    ta, tb = set(a.split()), set(b.split())
+    return bool(ta and tb) and (ta < tb or tb < ta)
+
+
+def judge_rows_for_group(group_keys, voter_pairs, jgroups, voter_keys):
+    """#1142: the judge's answer for one voter group -> (rows, rule).
+
+    The judge extracts the whole document again, so it may name a school differently from the
+    voters ('Lakeside Block' for 'LAKESIDE'). Under the group's own key (or a #781 alias) its
+    first row is its answer, as a voter's first row is: rule 'exact'. Otherwise a judge key is
+    taken as the same school only when ALL hold:
+      * same band, and its token set is a strict subset or superset of the group key's;
+      * no voter row has that key (a judge row already answering another group is never borrowed);
+      * it is not degenerate (norm_school_strict empty) — the #707 rule: never mint from a referent;
+      * it relates to no other voter key in the band (one-to-one; a combined 'Milagro and Ortiz'
+        row answers neither school).
+    Measured (2026-12-04-school-name-matching-measure.py): equal times are NOT identity — schools
+    across a district share bell schedules — so names decide which rows are candidates. The
+    candidate rows must agree with each other within TOL, else rule 'judge_disagrees' (the judge
+    answered, ambiguously); and the agreed pair must match a voter's (start, end) within TOL, else
+    no answer — a token-subset guess is only trusted when the judge's reading corroborates it
+    (the district-level 'Northwestern Community Unit Schools' row does not). Rule 'name_subset'."""
+    for k in group_keys:
+        if k in jgroups:
+            return jgroups[k][:1], "exact"
+    rows = []
+    for jk, jrows in jgroups.items():
+        if jk in voter_keys or not _norm_school_strict(jk[1]):
+            continue
+        related = {vk for vk in voter_keys if vk[0] == jk[0] and _tokens_related(vk[1], jk[1])}
+        if related and related <= set(group_keys):
+            rows.extend(jrows)
+    if not rows:
+        return [], None
+    s0, e0 = rows[0][0], rows[0][1]
+    if any(abs(r[0] - s0) > TOL or abs(r[1] - e0) > TOL for r in rows):
+        return rows, "judge_disagrees"
+    if not any(abs(s - s0) <= TOL and abs(e - e0) <= TOL for s, e in voter_pairs):
+        return [], None
+    return rows[:1], "name_subset"
+
+
 def consensus_school_facts(model_rows, judge_rows=None, context=None):
     """model_rows: {model_name: [ {grade_level, start_time, end_time, school_name}, ... ]}.
     Group every model's rows by (band, normalized-school-name); within each group the council
@@ -298,6 +341,7 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             elif key not in ident:
                 ident[key] = rinfo     # None (unmatched) or {"rule": "ambiguous", ...}
             groups.setdefault(key, {}).setdefault(model, []).append((s, e, r.get("start_time"), r.get("end_time"), r))
+    voter_keys = set(groups)   # #1142: before adjudication moves keys — every key a voter row produced
     jgroups = {}
     if judge_rows:
         for model, rows in judge_rows.items():
@@ -450,14 +494,20 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
         # judge tiebreak on the pair. #781: band adjudication may have MOVED this group's key —
         # the judge answered under the band it was actually consulted on, so the pre-adjudication
         # source keys (jalias) are checked when the adjudicated key itself has no judge row.
-        jkey = next((cand for cand in [(band, nschool)] + jalias.get((band, nschool), [])
-                     if cand in jgroups), None)
-        if not (s_ok and e_ok) and jkey is not None:
-            js, je = jgroups[jkey][0][0], jgroups[jkey][0][1]
-            start_m, end_m, method = js, je, "judge"
+        # #1142: a judge that renamed the school is found by judge_rows_for_group's fallback.
+        jrows, jrule = ([], None) if s_ok and e_ok else judge_rows_for_group(
+            [(band, nschool)] + jalias.get((band, nschool), []),
+            [(v[0][0], v[0][1]) for v in per_model.values()], jgroups, voter_keys)
+        if jrule == "judge_disagrees":
+            unresolved.append({"band": band, "school": nschool, "reason": "judge_disagrees",
+                               "starts": {m: v[0][2] for m, v in per_model.items()},
+                               "ends": {m: v[0][3] for m, v in per_model.items()}})
+            continue
+        if jrows:
+            start_m, end_m, method = jrows[0][0], jrows[0][1], "judge"
             models = ["judge"]
-            ev = {"judge": _evidence_of(jgroups[jkey][0][4])}
-            meta_rows = [jgroups[jkey][0][4]]
+            ev = {"judge": _evidence_of(jrows[0][4])}
+            meta_rows = [jrows[0][4]]
         elif s_ok and e_ok:
             start_m = round(mean([v for _, v in sc[0]["members"]]))
             end_m   = round(mean([v for _, v in ec[0]["members"]]))
@@ -498,6 +548,8 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 "start": f"{start_m//60:02d}:{start_m%60:02d}",
                 "end": f"{end_m//60:02d}:{end_m%60:02d}",
                 "gross": gross, "models": models, "method": method}
+        if jrule == "name_subset":
+            fact["judge_school"] = jrows[0][4].get("school_name")   # receipt-visible: the judge's own name
         if degenerate:
             fact["resolved_from"] = nschool    # the raw referent, auditable on the fact itself
         elif roster_recs:

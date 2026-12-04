@@ -1146,3 +1146,114 @@ class TestReviewRound777to791:
                            "end_time": "14:30", "school_name": name}]}
             acc, unres = A.consensus_school_facts(rows, context=ctx)
             assert not acc and unres[0]["reason"] == "excluded_school_type", name
+
+
+JUDGE = "anthropic/claude-3-5-haiku"
+
+
+def _row(band, start, end, name):
+    return {"grade_level": band, "start_time": start, "end_time": end, "school_name": name}
+
+
+class TestJudgeRenamedSchool1142:
+    """#1142: a judge that names the school differently ('Lakeside Block' for the voters'
+    'LAKESIDE') read as silent. The fallback is name-related (token subset), orphan-only,
+    one-to-one, corroborated by a voter's pair, and refuses disagreeing judge rows."""
+
+    def test_renamed_judge_row_is_found(self):
+        rows = {GEM: [_row("high", "08:40", "16:05", "LAKESIDE")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "16:05", "Lakeside Block")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not unres and len(acc) == 1
+        f = acc[0]
+        assert (f["school"], f["method"], f["start"], f["end"]) == ("lakeside", "judge", "08:40", "16:05")
+        assert f["judge_school"] == "Lakeside Block"
+
+    def test_exact_key_judge_fact_carries_no_marker(self):
+        rows = {GEM: [_row("high", "08:40", "16:05", "Lakeside")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "16:05", "Lakeside High")]}
+        acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
+        assert acc[0]["method"] == "judge" and "judge_school" not in acc[0]
+
+    def test_renamed_row_not_corroborated_by_a_voter_stays_unresolved(self):
+        """The Northwestern shape: the judge's district-level row ('Northwestern Community Unit
+        Schools') is a token superset of the school but its times match no voter — not this school."""
+        rows = {GEM: [_row("elementary", "07:45", "15:00", "Northwestern Elementary")], MIS: []}
+        judge = {JUDGE: [_row("elementary", "08:10", "15:00", "Northwestern Community Unit Schools")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and len(unres) == 1 and "reason" not in unres[0]
+
+    def test_disagreeing_renamed_rows_are_unresolved_with_reason(self):
+        rows = {GEM: [_row("high", "08:40", "16:05", "Lakeside")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "14:35", "Lakeside Block"),
+                         _row("high", "08:40", "16:05", "Lakeside Block")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and len(unres) == 1
+        assert unres[0]["reason"] == "judge_disagrees" and unres[0]["school"] == "lakeside"
+        assert unres[0]["starts"] == {GEM: "08:40"}
+
+    def test_agreeing_renamed_rows_accept_the_first(self):
+        rows = {GEM: [_row("high", "08:40", "16:05", "Lakeside")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:45", "16:05", "Lakeside Block"),
+                         _row("high", "08:40", "16:00", "Lakeside Campus")]}
+        acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
+        assert len(acc) == 1 and (acc[0]["start"], acc[0]["end"]) == ("08:45", "16:05")
+
+    def test_judge_row_of_another_voter_group_is_not_borrowed(self):
+        """'Stroudsburg' belongs to its own voter group, so it cannot also answer the voters'
+        schedule-variant group even though its tokens are a subset."""
+        rows = {GEM: [_row("high", "07:30", "14:20", "Stroudsburg Normal AM MCTI Schedule"),
+                      _row("high", "07:30", "14:20", "Stroudsburg High School")],
+                MIS: [_row("high", "07:35", "14:20", "Stroudsburg High School")]}
+        judge = {JUDGE: [_row("high", "07:30", "14:20", "Stroudsburg High School")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert [f["school"] for f in acc] == ["stroudsburg"] and acc[0]["method"] == "council_agree"
+        assert [u["school"] for u in unres] == ["stroudsburg normal am mcti schedule"]
+
+    def test_judge_name_related_to_two_groups_is_ambiguous(self):
+        """A combined row ('Milagro and Ortiz Middle Schools') relates to both one-voter groups:
+        it answers neither."""
+        rows = {GEM: [_row("middle", "08:40", "16:00", "Milagro Middle")],
+                MIS: [_row("middle", "08:40", "16:00", "Ortiz Middle")]}
+        judge = {JUDGE: [_row("middle", "08:40", "16:00", "Milagro and Ortiz Middle Schools")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and sorted(u["school"] for u in unres) == ["milagro", "ortiz"]
+
+    def test_unrelated_name_with_matching_times_is_not_used(self):
+        """Schools across a district share bell schedules: equal times never make two names one
+        school ('Killarney' does not answer for 'Aloma')."""
+        rows = {GEM: [_row("elementary", "08:45", "15:00", "Aloma Elementary")], MIS: []}
+        judge = {JUDGE: [_row("elementary", "08:45", "15:00", "Killarney Elementary")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and len(unres) == 1 and "reason" not in unres[0]
+
+    def test_degenerate_judge_name_is_never_used(self):
+        rows = {GEM: [_row("high", "08:00", "15:00", "Unified")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:00", "15:00", "Unified School District")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and len(unres) == 1 and "reason" not in unres[0]
+
+    def test_other_band_judge_row_is_not_used(self):
+        rows = {GEM: [_row("middle", "08:40", "16:05", "Lakeside")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "16:05", "Lakeside Block")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge)
+        assert not acc and len(unres) == 1
+
+    def test_exact_key_still_takes_the_first_row(self):
+        """Unchanged: under the group's own key the judge's first row is its answer, exactly as
+        a voter's first row is (the fallback alone requires its rows to agree)."""
+        rows = {GEM: [_row("high", "08:40", "16:05", "Lakeside")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "14:35", "Lakeside"),
+                         _row("high", "08:40", "16:05", "Lakeside")]}
+        acc, _ = A.consensus_school_facts(rows, judge_rows=judge)
+        assert len(acc) == 1 and acc[0]["end"] == "14:35"
+
+    def test_fallback_resolves_through_the_roster_key(self):
+        """With a roster the voter group carries the roster key; the judge's unmatched variant is
+        still related to it by tokens."""
+        ctx = {"roster_recs": {"high": _recs(("Lakeside Junior High School", "L1"))}}
+        rows = {GEM: [_row("high", "08:40", "16:05", "LAKESIDE")], MIS: []}
+        judge = {JUDGE: [_row("high", "08:40", "16:05", "Lakeside Block")]}
+        acc, unres = A.consensus_school_facts(rows, judge_rows=judge, context=ctx)
+        assert not unres and len(acc) == 1
+        assert acc[0]["method"] == "judge" and acc[0]["identity"]["school_id"] == "L1"
