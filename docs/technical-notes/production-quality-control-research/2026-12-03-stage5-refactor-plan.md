@@ -473,9 +473,15 @@ Known limit: naming a school is not carrying its times. Coverage is a claim abou
 could yield, checked by what Stage 7 returns.
 
 Open, not decided here:
-- **How coverage is read.** Deterministic roster-name matching is the starting point. Whether a paid
-  school-listing step is needed, and whether it is separate from the screening council, waits on
-  measuring the deterministic set against the schools Stage 7 actually returned.
+- **How coverage is read.** Measured (`2026-12-04-record-coverage-vs-extracted-measure.py`, 479
+  representations sent to Stage 7): the stored roster-name signal is not sufficient. It names 353
+  of 698 extracted schools (50.6%), and 160 of 428 productive pages have no name hit. Two causes
+  (#1246): it scores de-chromed main text, and it uses a roster about half the size of the one
+  Stage 7 resolves against. Correcting both reaches 77.4% of extracted schools but names 7,005
+  schools of which 523 were extracted, because site navigation lists every school. A model step
+  that lists the schools a page gives times for is therefore likely needed; it would be separate
+  from the yes/no screen. Untested: page title, top heading and URL as a free identity signal.
+  The data flow is to be agreed with Ian before anything is built.
 - **Different councils per class** is a Council Lab question (composition is never guessed).
 - **Ledger entry.** Not yet written to `REQUIREMENTS.yaml`; whether this amends REQ-113 / REQ-116
   or stands alone is Ian's call once the data flow is agreed.
