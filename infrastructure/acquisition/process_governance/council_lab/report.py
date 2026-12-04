@@ -76,6 +76,8 @@ def print_report(out: dict) -> None:
                   f"{t['accepted_unjudgeable']})")
             print(f"     unresolved {t['unresolved_schools']}  judge rate {_r(t['judge_rate'])}  "
                   f"$/1k {t['cost_per_1000_records_usd']}  latency {t['latency_ms']}")
+            if "verifier_verdicts" in t:
+                print(f"     VERIFIER {t['verifier_verdicts']}")
             if "loss_diagnosis" in t:
                 print(f"     LOSS DIAGNOSIS {t['loss_diagnosis']}")
     else:
