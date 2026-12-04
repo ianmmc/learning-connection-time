@@ -18,6 +18,7 @@ from pathlib import Path
 
 from infrastructure.acquisition.common.benchmark import effective_dispatch_type
 from infrastructure.acquisition.common import paths
+from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common.timeutil import utcnow as _now
 
 DEFAULT_ROOT = paths.HANDOFFS_DIR   # ONE spelling — base-layer readers (#717) use paths directly
@@ -90,12 +91,23 @@ def package_identity(package: dict) -> str:
                        .encode("utf-8")).hexdigest()[:12]
 
 
-def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = "human") -> dict:
-    """Build the immutable handoff doc from a package + the council registry + per-district fingerprints."""
+def check_liveness(package: dict, councils: dict, catalog: dict = None) -> str:
+    """#1120: refuse (ModelAbsentError) a dispatch whose USED councils name a model absent from the
+    OpenRouter catalog; returns the status to hand to `freeze(catalog_check=...)`. Every `freeze` caller
+    runs this BEFORE opening its governance session (pass the `MC.load_catalog()` result as `catalog`),
+    so no network call ever sits inside a transaction (#1160)."""
+    return MC.check_catalog_liveness(_councils_used(package, councils), catalog=catalog)
+
+
+def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = "human",
+           catalog_check: str = None) -> dict:
+    """Build the immutable handoff doc from a package + the council registry + per-district fingerprints.
+    `catalog_check` (#1159) is the liveness status, stamped on the doc OUTSIDE the identity hash — a
+    receipt of whether the check ran, not part of what was dispatched."""
     used = _councils_used(package, councils)
     identity = _identity(package, used, fingerprints)
     h = hashlib.md5(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
-    return {
+    doc = {
         "handoff_hash": h, "created_at": _now(), "created_by": created_by,
         "verified_only": bool(package.get("verified_only", False)),
         # #618: the frozen doc RECORDS its own type, so the artifact on disk is self-describing —
@@ -108,6 +120,9 @@ def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = 
         "fingerprints": fingerprints, "councils": used,
         "cost": package.get("cost"), "districts": package.get("districts", []),
     }
+    if catalog_check:
+        doc["catalog_check"] = catalog_check      # #1159: NOT in _identity — the hash is unchanged
+    return doc
 
 
 def handoff_filename(doc: dict) -> str:

@@ -586,14 +586,16 @@ def record_dispatch(session, doc: dict, path, actor: str = "human", metas: dict 
 
 def dispatch_handoff(session, district_ids, created_by: str = "human", root=None,
                      councils=None, cost_model=None, overrides=None, verified_only=False,
-                     dispatch_type=BM.DISPATCH_PRODUCTION, bundle=None, redo=False):
+                     dispatch_type=BM.DISPATCH_PRODUCTION, bundle=None, redo=False, catalog=None):
     """Freeze + record a dispatch (up to — not including — the paid Stage-7 calls): build the package
     from the DB release decision, freeze it, RECORD the index row + state events (atomic on `session`),
     then write the immutable file LAST — so any DB failure rolls back cleanly with no orphaned record,
     and a same-identity collision (FileExistsError) leaves the prior dispatch intact. `verified_only` =
     gate@6 training-grade mode (labeled targets only), frozen into the doc's identity. `redo` (#717)
     likewise: it changes WHICH reps compose, so it must be frozen into the identity — a dispatch that
-    redoes and a dispatch that does not are different artifacts. Returns (doc, path)."""
+    redoes and a dispatch that does not are different artifacts. `catalog` (#1160): the caller's
+    `model_catalog.load_catalog()`, fetched BEFORE the session opened — this function runs inside a
+    transaction and must not itself wait on the network. Returns (doc, path)."""
     councils = councils or C6.load_configs()
     cost_model = cost_model or COST6.load_cost_model()
     # #659: reuse the caller's assembly when it has one (the staleness gate just built it), so the
@@ -617,7 +619,8 @@ def dispatch_handoff(session, district_ids, created_by: str = "human", root=None
     # dispatch_type is unrecoverable. Raising here rolls the session back with nothing written, the
     # same posture as the 0-district refusal above.
     assert_dispatch_type_allowed(session, package)
-    doc = HND.freeze(package, councils, fingerprints, created_by=created_by)
+    catalog_check = HND.check_liveness(package, councils, catalog)    # #1120: refuse a delisted model
+    doc = HND.freeze(package, councils, fingerprints, created_by=created_by, catalog_check=catalog_check)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     record_dispatch(session, doc, path, actor=created_by, metas=metas)
     HND.write(doc, root=root)            # the immutable file LAST (commit-order: DB record, then disk)
