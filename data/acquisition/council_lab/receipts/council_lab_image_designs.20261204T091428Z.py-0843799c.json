@@ -1,0 +1,342 @@
+{
+  "lab": "council-lab",
+  "task": "image-designs",
+  "run_id": "image-designs-20261204T091420Z-3d86ee8e",
+  "generated_at": "2026-12-04T09:14:28Z",
+  "verdict": "MEASURED",
+  "n_measured": 851,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts; production's best image",
+    "fingerprint": "3d86ee8e10b0ffc54e884aa2c5ee4b64b5e19d9fcd266ce928754038ea597b64",
+    "n_records_run": 159,
+    "split": "test",
+    "n_truth_facts_run": 463
+  },
+  "spend": {
+    "mode": "offline",
+    "cache_hits": 873,
+    "paid_calls": 0,
+    "refused": 0,
+    "errors": 0,
+    "param_mismatch": 0
+  },
+  "designs": [
+    {
+      "design": "d3",
+      "models": [
+        "google/gemini-2.5-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 340,
+        "n": 463,
+        "p": 0.7343,
+        "ci95": [
+          0.6923,
+          0.7725
+        ]
+      },
+      "precision": {
+        "k": 340,
+        "n": 451,
+        "p": 0.7539,
+        "ci95": [
+          0.7121,
+          0.7914
+        ]
+      },
+      "accepted_correct": 340,
+      "accepted_wrong": 111,
+      "accepted_unjudgeable": 131,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 0.3446,
+      "latency_ms": {
+        "p50": 3380,
+        "p90": 7962
+      }
+    },
+    {
+      "design": "d3",
+      "models": [
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 309,
+        "n": 463,
+        "p": 0.6674,
+        "ci95": [
+          0.6232,
+          0.7088
+        ]
+      },
+      "precision": {
+        "k": 309,
+        "n": 339,
+        "p": 0.9115,
+        "ci95": [
+          0.8765,
+          0.9373
+        ]
+      },
+      "accepted_correct": 309,
+      "accepted_wrong": 30,
+      "accepted_unjudgeable": 110,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 1.1272,
+      "latency_ms": {
+        "p50": 6014,
+        "p90": 10629
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "google/gemini-2.5-flash-lite",
+        "mistralai/mistral-large-2512",
+        "qwen/qwen3-vl-235b-a22b-instruct"
+      ],
+      "n_records": 134,
+      "n_truth_facts": 420,
+      "n_unmeasured": 25,
+      "fact_recall": {
+        "k": 233,
+        "n": 420,
+        "p": 0.5548,
+        "ci95": [
+          0.5069,
+          0.6016
+        ]
+      },
+      "precision": {
+        "k": 233,
+        "n": 262,
+        "p": 0.8893,
+        "ci95": [
+          0.8456,
+          0.9218
+        ]
+      },
+      "accepted_correct": 233,
+      "accepted_wrong": 29,
+      "accepted_unjudgeable": 9,
+      "unresolved_schools": 232,
+      "judge_rate": {
+        "k": 87,
+        "n": 134,
+        "p": 0.6493,
+        "ci95": [
+          0.5653,
+          0.7249
+        ]
+      },
+      "cost_per_1000_records_usd": 3.4056,
+      "latency_ms": {
+        "p50": 13020,
+        "p90": 44711
+      },
+      "loss_diagnosis": {
+        "a_naming": 43,
+        "b_times_disagree": 25,
+        "c_voter_silent_judge_silent": 23,
+        "d_row_gate": 3,
+        "e_other": 4,
+        "f_judge_times_disagree": 2,
+        "g_band_disagree": 8
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "openai/gpt-6-luna",
+        "mistralai/mistral-large-2512",
+        "qwen/qwen3-vl-235b-a22b-instruct"
+      ],
+      "n_records": 134,
+      "n_truth_facts": 420,
+      "n_unmeasured": 25,
+      "fact_recall": {
+        "k": 268,
+        "n": 420,
+        "p": 0.6381,
+        "ci95": [
+          0.5911,
+          0.6826
+        ]
+      },
+      "precision": {
+        "k": 268,
+        "n": 294,
+        "p": 0.9116,
+        "ci95": [
+          0.8736,
+          0.9389
+        ]
+      },
+      "accepted_correct": 268,
+      "accepted_wrong": 26,
+      "accepted_unjudgeable": 62,
+      "unresolved_schools": 127,
+      "judge_rate": {
+        "k": 80,
+        "n": 134,
+        "p": 0.597,
+        "ci95": [
+          0.5124,
+          0.6762
+        ]
+      },
+      "cost_per_1000_records_usd": 4.1298,
+      "latency_ms": {
+        "p50": 14370,
+        "p90": 44403
+      },
+      "loss_diagnosis": {
+        "a_naming": 12,
+        "b_times_disagree": 10,
+        "c_voter_silent_judge_silent": 8,
+        "d_row_gate": 2,
+        "e_other": 2,
+        "f_judge_times_disagree": 1,
+        "g_band_disagree": 5
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "anthropic/claude-haiku-5.5",
+        "mistralai/mistral-large-2512",
+        "qwen/qwen3-vl-235b-a22b-instruct"
+      ],
+      "n_records": 131,
+      "n_truth_facts": 417,
+      "n_unmeasured": 28,
+      "fact_recall": {
+        "k": 226,
+        "n": 417,
+        "p": 0.542,
+        "ci95": [
+          0.494,
+          0.5892
+        ]
+      },
+      "precision": {
+        "k": 226,
+        "n": 251,
+        "p": 0.9004,
+        "ci95": [
+          0.8571,
+          0.9316
+        ]
+      },
+      "accepted_correct": 226,
+      "accepted_wrong": 25,
+      "accepted_unjudgeable": 12,
+      "unresolved_schools": 211,
+      "judge_rate": {
+        "k": 77,
+        "n": 131,
+        "p": 0.5878,
+        "ci95": [
+          0.5022,
+          0.6684
+        ]
+      },
+      "cost_per_1000_records_usd": 3.7561,
+      "latency_ms": {
+        "p50": 12903,
+        "p90": 39032
+      },
+      "loss_diagnosis": {
+        "a_naming": 16,
+        "b_times_disagree": 12,
+        "c_voter_silent_judge_silent": 45,
+        "e_other": 2,
+        "f_judge_times_disagree": 1,
+        "g_band_disagree": 4
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "meta-llama/llama-4-scout",
+        "mistralai/mistral-large-2512",
+        "qwen/qwen3-vl-235b-a22b-instruct"
+      ],
+      "n_records": 134,
+      "n_truth_facts": 420,
+      "n_unmeasured": 25,
+      "fact_recall": {
+        "k": 216,
+        "n": 420,
+        "p": 0.5143,
+        "ci95": [
+          0.4666,
+          0.5617
+        ]
+      },
+      "precision": {
+        "k": 216,
+        "n": 245,
+        "p": 0.8816,
+        "ci95": [
+          0.8352,
+          0.9163
+        ]
+      },
+      "accepted_correct": 216,
+      "accepted_wrong": 29,
+      "accepted_unjudgeable": 7,
+      "unresolved_schools": 178,
+      "judge_rate": {
+        "k": 97,
+        "n": 134,
+        "p": 0.7239,
+        "ci95": [
+          0.6427,
+          0.7925
+        ]
+      },
+      "cost_per_1000_records_usd": 3.499,
+      "latency_ms": {
+        "p50": 12903,
+        "p90": 44403
+      },
+      "loss_diagnosis": {
+        "a_naming": 14,
+        "b_times_disagree": 5,
+        "c_voter_silent_judge_silent": 50,
+        "e_other": 3,
+        "f_judge_times_disagree": 1,
+        "g_band_disagree": 6
+      }
+    }
+  ],
+  "definitions": "Council Lab task `image-designs`: image-council DESIGNS scored from single reads, plus the loss\ndiagnosis that explains why a council scores below its best single reader.\n\nDesigns (each scored per school (start, end) within \u00b115 min against the gate@8-approved facts, the\n`extract_image` reference):\n  d1  A,B,J  production shape \u2014 two cross-family voters through production consensus, the judge J\n             (third family) consulted only when the pair leaves schools unresolved\n  d2  A,B,C  three cross-family readers through production consensus, no judge: a school is accepted when\n             >= 2 readers of >= 2 families agree. NB consensus clusters START and END separately, so the\n             start and end agreement may come from different pairs of readers.\n  d3  A      one reader alone: its rows after the consensus row gate (`aggregate.normalize_row`)\n  d4  A,V    reader A, then a different-family VERIFIER V shown the image and A's normalised rows, which\n             answers per row confirm / correct / not_visible (times only; it never computes minutes).\n             Scored twice: d4a accepts confirmed rows; d4b also accepts V's corrected times.\n\nA design's reads are the same cached single reads `extract-image` makes (one per model per image), so\ndesigns differ only in how reads are combined \u2014 plus the judge calls d1 makes where it needs them.\n\nPRECISION (`precision`): an accepted fact is CORRECT when the recall match pairs it with an approved fact\n((start, end) within \u00b115, one-to-one, named-first), WRONG when its school is an approved school of that\nrecord but no approved fact matches its times, and UNJUDGEABLE otherwise (a school not in the approved set,\nor named so that it resolves elsewhere). School identity = production's roster resolution of the name, for\napproved, council and solo facts alike (a council fact's name is already resolved; a solo fact's is raw).\nLimits: the approved set is what a human approved from the TEXT read, so a school visible only in the image,\na correctly read school the receipt does not hold, or a name variant all land in UNJUDGEABLE, never in\nWRONG \u2014 precision here is an upper-bound-leaning estimate over the judgeable part.\n\nLOSS DIAGNOSIS (`diagnose_loss`): a voter READ an approved fact when one of its raw rows is paired with it by\nthe recall match (`XI.match`: one-to-one, named-first, \u00b115 on production's normalised times \u2014 the 12-hour\nend included \u2014 whatever the row's band). For every approved fact some voter read but the council did not\naccept, one reason: (a) the readers named the school differently (or the judge did), (b) the readers named\nit the same, in the same band, but disagreed on times beyond \u00b115, (c) only one voter read it and the other\nwas silent or errored, and the judge was silent or not consulted, (d) the reading row was dropped by the\nconsensus row gate (no known band \u2014 a row whose times do not parse cannot be shown to have read anything,\nso it never reaches this count), (e) other (same school and both within \u00b115 of truth but > 15 apart, the\nplausibility gate, a degenerate name, a non-representative row), (f) the judge was consulted and named the\nschool but read other times, (g) the same name under different bands (voters, or a voter and the judge).\nSchool identity here is (band, normalised name) \u2014 production's roster resolution can merge names this\napproximation keeps apart, so (a) is an upper bound.\n",
+  "tolerance_min": 15,
+  "pins": {},
+  "unreadable": [],
+  "verify_prompt": null
+}

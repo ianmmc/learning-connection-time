@@ -1,0 +1,1483 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T070951Z-1a92e7f1",
+  "generated_at": "2026-12-04T07:11:50Z",
+  "verdict": "MEASURED",
+  "n_measured": 30,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their override-effective times; record read as production's best image",
+    "fingerprint": "1a92e7f10fc8ecf0ad914bfee0dab5fd786da3ed69294792f0369f6a7bff1b6e",
+    "n_records_total": 254,
+    "n_records_run": 30,
+    "n_truth_facts_run": 37,
+    "split": "dev",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "page.png": 29,
+      "raster": 1
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-a-wide",
+    "cap_usd": 1.2,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.025706,
+    "scope_total_usd": 1.029665,
+    "refused_for_budget": 44,
+    "cache_hits": 164,
+    "paid_calls": 32,
+    "refused": 44,
+    "errors": 0,
+    "param_mismatch": 0,
+    "key_usage_before": 46.938193055,
+    "key_usage_after": 46.960501588,
+    "key_usage_delta": 0.022309
+  },
+  "council": "image",
+  "mode": "solo",
+  "fixed_voter": null,
+  "judge": null,
+  "candidates": [
+    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-3-flash-preview",
+    "amazon/nova-2-lite-v1",
+    "meta-llama/llama-4-maverick",
+    "qwen/qwen3-vl-235b-a22b-instruct",
+    "mistralai/mistral-small-2603",
+    "minimax/minimax-m3.1-flash"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "google/gemini-3.1-flash-lite": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 30,
+        "n": 37,
+        "p": 0.8108,
+        "ci95": [
+          0.658,
+          0.9052
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 25,
+        "n": 37,
+        "p": 0.6757,
+        "ci95": [
+          0.5146,
+          0.8037
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 25,
+        "n": 30,
+        "p": 0.8333,
+        "ci95": [
+          0.6644,
+          0.9266
+        ]
+      },
+      "solo_unmatched_extracted": 9,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 30
+      },
+      "cost_per_1000_docs_usd": 0.7063,
+      "latency_ms": {
+        "p50": 1917,
+        "p90": 2482
+      },
+      "error_kinds": {}
+    },
+    "google/gemini-3.5-flash-lite": {
+      "role": "candidate",
+      "n_records": 17,
+      "n_truth_facts": 21,
+      "solo_fact_recall": {
+        "k": 15,
+        "n": 21,
+        "p": 0.7143,
+        "ci95": [
+          0.5004,
+          0.8619
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 11,
+        "n": 21,
+        "p": 0.5238,
+        "ci95": [
+          0.3237,
+          0.7166
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 13,
+        "n": 17,
+        "p": 0.7647,
+        "ci95": [
+          0.5274,
+          0.9044
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 17,
+        "n": 30,
+        "p": 0.5667,
+        "ci95": [
+          0.392,
+          0.7262
+        ]
+      },
+      "schema_valid": {
+        "k": 17,
+        "n": 30,
+        "p": 0.5667,
+        "ci95": [
+          0.392,
+          0.7262
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 17,
+        "None": 13
+      },
+      "cost_per_1000_docs_usd": 0.5344,
+      "latency_ms": {
+        "p50": 1671,
+        "p90": 2163
+      },
+      "error_kinds": {
+        "refused(budget)": 13
+      }
+    },
+    "google/gemini-3-flash-preview": {
+      "role": "candidate",
+      "n_records": 11,
+      "n_truth_facts": 12,
+      "solo_fact_recall": {
+        "k": 10,
+        "n": 12,
+        "p": 0.8333,
+        "ci95": [
+          0.552,
+          0.953
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 5,
+        "n": 12,
+        "p": 0.4167,
+        "ci95": [
+          0.1933,
+          0.6805
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 9,
+        "n": 11,
+        "p": 0.8182,
+        "ci95": [
+          0.523,
+          0.9486
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 11,
+        "n": 30,
+        "p": 0.3667,
+        "ci95": [
+          0.2187,
+          0.5449
+        ]
+      },
+      "schema_valid": {
+        "k": 11,
+        "n": 30,
+        "p": 0.3667,
+        "ci95": [
+          0.2187,
+          0.5449
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "None": 19,
+        "Google": 11
+      },
+      "cost_per_1000_docs_usd": 0.5392,
+      "latency_ms": {
+        "p50": 2467,
+        "p90": 3232
+      },
+      "error_kinds": {
+        "refused(budget)": 19
+      }
+    },
+    "amazon/nova-2-lite-v1": {
+      "role": "candidate",
+      "n_records": 18,
+      "n_truth_facts": 23,
+      "solo_fact_recall": {
+        "k": 17,
+        "n": 23,
+        "p": 0.7391,
+        "ci95": [
+          0.5353,
+          0.8745
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 12,
+        "n": 23,
+        "p": 0.5217,
+        "ci95": [
+          0.3296,
+          0.7076
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 14,
+        "n": 18,
+        "p": 0.7778,
+        "ci95": [
+          0.5479,
+          0.91
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 18,
+        "n": 30,
+        "p": 0.6,
+        "ci95": [
+          0.4232,
+          0.7541
+        ]
+      },
+      "schema_valid": {
+        "k": 18,
+        "n": 30,
+        "p": 0.6,
+        "ci95": [
+          0.4232,
+          0.7541
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Amazon Bedrock": 18,
+        "None": 12
+      },
+      "cost_per_1000_docs_usd": 0.437,
+      "latency_ms": {
+        "p50": 2578,
+        "p90": 3695
+      },
+      "error_kinds": {
+        "refused(budget)": 12
+      }
+    },
+    "meta-llama/llama-4-maverick": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 29,
+        "n": 37,
+        "p": 0.7838,
+        "ci95": [
+          0.628,
+          0.8861
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 26,
+        "n": 37,
+        "p": 0.7027,
+        "ci95": [
+          0.5422,
+          0.8251
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Parasail": 30
+      },
+      "cost_per_1000_docs_usd": 1.1173,
+      "latency_ms": {
+        "p50": 2642,
+        "p90": 3900
+      },
+      "error_kinds": {}
+    },
+    "qwen/qwen3-vl-235b-a22b-instruct": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 29,
+        "n": 37,
+        "p": 0.7838,
+        "ci95": [
+          0.628,
+          0.8861
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 26,
+        "n": 37,
+        "p": 0.7027,
+        "ci95": [
+          0.5422,
+          0.8251
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 8,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 28,
+        "n": 30,
+        "p": 0.9333,
+        "ci95": [
+          0.7868,
+          0.9815
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Parasail": 17,
+        "DeepInfra": 13
+      },
+      "cost_per_1000_docs_usd": 0.8419,
+      "latency_ms": {
+        "p50": 4049,
+        "p90": 7098
+      },
+      "error_kinds": {}
+    },
+    "mistralai/mistral-small-2603": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 14,
+        "n": 37,
+        "p": 0.3784,
+        "ci95": [
+          0.2406,
+          0.539
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 11,
+        "n": 37,
+        "p": 0.2973,
+        "ci95": [
+          0.1749,
+          0.4578
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 12,
+        "n": 30,
+        "p": 0.4,
+        "ci95": [
+          0.2459,
+          0.5768
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Mistral": 30
+      },
+      "cost_per_1000_docs_usd": 0.4658,
+      "latency_ms": {
+        "p50": 1933,
+        "p90": 3041
+      },
+      "error_kinds": {}
+    },
+    "minimax/minimax-m3.1-flash": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 27,
+        "n": 37,
+        "p": 0.7297,
+        "ci95": [
+          0.5702,
+          0.846
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 24,
+        "n": 37,
+        "p": 0.6486,
+        "ci95": [
+          0.4876,
+          0.7817
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 22,
+        "n": 30,
+        "p": 0.7333,
+        "ci95": [
+          0.5555,
+          0.8582
+        ]
+      },
+      "solo_unmatched_extracted": 12,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Inferact vLLM": 10,
+        "Parasail": 6,
+        "Together": 5,
+        "Nebius": 4,
+        "DigitalOcean": 3,
+        "Fireworks": 1,
+        "SambaNova": 1
+      },
+      "cost_per_1000_docs_usd": 0.8808,
+      "latency_ms": {
+        "p50": 3027,
+        "p90": 7294
+      },
+      "error_kinds": {}
+    }
+  },
+  "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3502370:11e2c8d070",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:8bc5dc9934",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair",
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair",
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:92e5ca87d3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:79c73d619a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          null
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:162d872bcf",
+      "file": "raster_p-1.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named",
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          null,
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null,
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named",
+          null,
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:a48d8df4a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:b0d4b6727e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ae4aed3dab",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:99696e5b91",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0500012:30be5394ca",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          null,
+          null,
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          null,
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          null,
+          null,
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          null,
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null,
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null,
+          null,
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ad7a91b356",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:f275e83d2c",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5968fef1b6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:683c4e8a5d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:8d0cab8a04",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:b038abfbf7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:0aca323467",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named",
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          "named",
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named",
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:9159694d85",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:141838b26e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5330f1a596",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:1fc9a421a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5bbcc7d3de",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0509000:2ab113e99e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:efa7cb519e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          null
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:bc76843606",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:968c60e461",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named",
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named",
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:fd892f18a1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          null
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:31170892b5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "2900601:d880a9f87b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:2fcee65b72",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": null,
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ]
+      },
+      "council": {}
+    }
+  ]
+}

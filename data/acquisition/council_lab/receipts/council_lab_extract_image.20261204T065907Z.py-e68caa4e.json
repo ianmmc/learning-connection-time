@@ -1,0 +1,515 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T065542Z-0b9f442c",
+  "generated_at": "2026-12-04T06:59:07Z",
+  "verdict": "MEASURED",
+  "n_measured": 15,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their override-effective times; record read as production's best image",
+    "fingerprint": "0b9f442cf88f1177064272f1ab8816d01cf40c854b8a5942d28d0e441e150c94",
+    "n_records_total": 254,
+    "n_records_run": 15,
+    "n_truth_facts_run": 20,
+    "split": "dev",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "page.png": 14,
+      "raster": 1
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-a-wide",
+    "cap_usd": 1.2,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.095264,
+    "scope_total_usd": 0.477099,
+    "refused_for_budget": 0,
+    "cache_hits": 9,
+    "paid_calls": 36,
+    "refused": 0,
+    "errors": 0,
+    "param_mismatch": 0,
+    "key_usage_before": 46.527396653000004,
+    "key_usage_after": 46.629307033,
+    "key_usage_delta": 0.10191
+  },
+  "council": "image",
+  "mode": "solo",
+  "fixed_voter": null,
+  "judge": null,
+  "candidates": [
+    "bytedance-seed/seed-2.0-lite",
+    "moonshotai/kimi-k2.5",
+    "qwen/qwen3.8-27b"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "bytedance-seed/seed-2.0-lite": {
+      "role": "candidate",
+      "n_records": 15,
+      "n_truth_facts": 20,
+      "solo_fact_recall": {
+        "k": 13,
+        "n": 20,
+        "p": 0.65,
+        "ci95": [
+          0.4329,
+          0.8188
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 10,
+        "n": 20,
+        "p": 0.5,
+        "ci95": [
+          0.2993,
+          0.7007
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 10,
+        "n": 15,
+        "p": 0.6667,
+        "ci95": [
+          0.4171,
+          0.8482
+        ]
+      },
+      "solo_unmatched_extracted": 7,
+      "call_ok": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Seed": 15
+      },
+      "cost_per_1000_docs_usd": 2.9871,
+      "latency_ms": {
+        "p50": 22188,
+        "p90": 35578
+      },
+      "error_kinds": {}
+    },
+    "moonshotai/kimi-k2.5": {
+      "role": "candidate",
+      "n_records": 15,
+      "n_truth_facts": 20,
+      "solo_fact_recall": {
+        "k": 13,
+        "n": 20,
+        "p": 0.65,
+        "ci95": [
+          0.4329,
+          0.8188
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 8,
+        "n": 20,
+        "p": 0.4,
+        "ci95": [
+          0.2188,
+          0.6134
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 10,
+        "n": 15,
+        "p": 0.6667,
+        "ci95": [
+          0.4171,
+          0.8482
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Amazon Bedrock": 15
+      },
+      "cost_per_1000_docs_usd": 2.6674,
+      "latency_ms": {
+        "p50": 2678,
+        "p90": 16549
+      },
+      "error_kinds": {}
+    },
+    "qwen/qwen3.8-27b": {
+      "role": "candidate",
+      "n_records": 15,
+      "n_truth_facts": 20,
+      "solo_fact_recall": {
+        "k": 13,
+        "n": 20,
+        "p": 0.65,
+        "ci95": [
+          0.4329,
+          0.8188
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 9,
+        "n": 20,
+        "p": 0.45,
+        "ci95": [
+          0.2582,
+          0.6579
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 10,
+        "n": 15,
+        "p": 0.6667,
+        "ci95": [
+          0.4171,
+          0.8482
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 15,
+        "n": 15,
+        "p": 1.0,
+        "ci95": [
+          0.7961,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Wafer": 8,
+        "Reka": 3,
+        "River": 1,
+        "Tenstorrent": 1,
+        "Modal": 1,
+        "Near AI": 1
+      },
+      "cost_per_1000_docs_usd": 2.7683,
+      "latency_ms": {
+        "p50": 5761,
+        "p90": 9262
+      },
+      "error_kinds": {}
+    }
+  },
+  "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3502370:11e2c8d070",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "pair"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "pair"
+        ],
+        "qwen/qwen3.8-27b": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:8bc5dc9934",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "pair",
+          "pair"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "pair",
+          "pair"
+        ],
+        "qwen/qwen3.8-27b": [
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:92e5ca87d3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:79c73d619a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          null
+        ],
+        "moonshotai/kimi-k2.5": [
+          null
+        ],
+        "qwen/qwen3.8-27b": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:162d872bcf",
+      "file": "raster_p-1.png",
+      "n_truth": 3,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named",
+          null,
+          null
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named",
+          null,
+          null
+        ],
+        "qwen/qwen3.8-27b": [
+          "named",
+          null,
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:a48d8df4a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:b0d4b6727e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ae4aed3dab",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          null
+        ],
+        "moonshotai/kimi-k2.5": [
+          null
+        ],
+        "qwen/qwen3.8-27b": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:99696e5b91",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0500012:30be5394ca",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          null,
+          null,
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          null,
+          null,
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          null,
+          null,
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ad7a91b356",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "pair"
+        ],
+        "qwen/qwen3.8-27b": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:f275e83d2c",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          null
+        ],
+        "moonshotai/kimi-k2.5": [
+          null
+        ],
+        "qwen/qwen3.8-27b": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5968fef1b6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:683c4e8a5d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "named"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:8d0cab8a04",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "bytedance-seed/seed-2.0-lite": [
+          "named"
+        ],
+        "moonshotai/kimi-k2.5": [
+          "pair"
+        ],
+        "qwen/qwen3.8-27b": [
+          "named"
+        ]
+      },
+      "council": {}
+    }
+  ]
+}

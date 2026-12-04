@@ -1,0 +1,2818 @@
+{
+  "lab": "council-lab",
+  "task": "screen",
+  "run_id": "screen-20261204T040230Z-3c18a9a2",
+  "generated_at": "2026-12-04T04:04:48Z",
+  "verdict": "MEASURED",
+  "n_measured": 2548,
+  "reference": {
+    "name": "gate@5 human labels, tier A/B, canonical non-benchmark",
+    "fingerprint": "3c18a9a24047bca4f56c3427a3b999224c6578fc08c5ac5fecf0ac4765454fab",
+    "n_records": 1874,
+    "n_screenable": 1874,
+    "n_dev": 600,
+    "n_test": 1274,
+    "n_districts_dev": 34,
+    "n_districts_test": 74,
+    "unscreenable": {},
+    "split": {
+      "seed": 20261203,
+      "dev_fraction": 0.3,
+      "forced_dev": [
+        "0601869",
+        "0602057",
+        "0602559",
+        "0802070",
+        "1000080",
+        "1201440"
+      ]
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-b",
+    "cap_usd": 2.0,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.023476,
+    "scope_total_usd": 0.023476,
+    "refused_for_budget": 0,
+    "cache_hits": 7496,
+    "paid_calls": 200,
+    "refused": 0,
+    "errors": 0,
+    "key_usage_before": 45.280763516,
+    "key_usage_after": 45.302737926,
+    "key_usage_delta": 0.021974
+  },
+  "prompt_version": "v1-2026-12-01",
+  "planning_bar": {
+    "recall": 0.97,
+    "specificity": 0.95
+  },
+  "decision_rule": "2-of-3: voters agree -> stands; else judge; judge silent/unparseable -> HOLD",
+  "selection": "DEV ranking: meets both bars (auto-decided) > lowest hold rate > fewest errors > cost",
+  "dev_compositions": [
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "deepseek/deepseek-v4.1-flash-1017"
+      ],
+      "judge": "openai/gpt-oss-120b",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 312,
+        "n": 342,
+        "p": 0.9123,
+        "ci95": [
+          0.8775,
+          0.9379
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 254,
+        "p": 0.9449,
+        "ci95": [
+          0.9096,
+          0.9669
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 315,
+        "n": 345,
+        "p": 0.913,
+        "ci95": [
+          0.8786,
+          0.9384
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 241,
+        "n": 255,
+        "p": 0.9451,
+        "ci95": [
+          0.91,
+          0.967
+        ]
+      },
+      "false_rejects": 30,
+      "false_keeps": 14,
+      "errors_by_path": {
+        "judge_decided:false_reject": 24,
+        "voters_agree:false_keep": 8,
+        "voters_agree:false_reject": 6,
+        "judge_decided:false_keep": 6
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 247,
+          "n": 255,
+          "p": 0.9686,
+          "ci95": [
+            0.9393,
+            0.984
+          ]
+        },
+        "human_rate": {
+          "k": 51,
+          "n": 600,
+          "p": 0.085,
+          "ci95": [
+            0.0652,
+            0.11
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 4,
+        "n": 600,
+        "p": 0.0067,
+        "ci95": [
+          0.0026,
+          0.017
+        ]
+      },
+      "judge_rate": {
+        "k": 51,
+        "n": 600,
+        "p": 0.085,
+        "ci95": [
+          0.0652,
+          0.11
+        ]
+      },
+      "judge_decided": 47,
+      "cost_per_1000_records_usd": 0.8364,
+      "council_latency_ms": {
+        "p50": 2278,
+        "p90": 6619
+      }
+    },
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "deepseek/deepseek-v4.1-flash-1017"
+      ],
+      "judge": "google/gemini-3.1-flash-lite",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 325,
+        "n": 343,
+        "p": 0.9475,
+        "ci95": [
+          0.9186,
+          0.9666
+        ]
+      },
+      "specificity_auto": {
+        "k": 239,
+        "n": 254,
+        "p": 0.9409,
+        "ci95": [
+          0.9049,
+          0.9639
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 327,
+        "n": 345,
+        "p": 0.9478,
+        "ci95": [
+          0.919,
+          0.9667
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 18,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "voters_agree:false_keep": 8,
+        "judge_decided:false_reject": 12,
+        "voters_agree:false_reject": 6,
+        "judge_decided:false_keep": 7
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 247,
+          "n": 255,
+          "p": 0.9686,
+          "ci95": [
+            0.9393,
+            0.984
+          ]
+        },
+        "human_rate": {
+          "k": 51,
+          "n": 600,
+          "p": 0.085,
+          "ci95": [
+            0.0652,
+            0.11
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 3,
+        "n": 600,
+        "p": 0.005,
+        "ci95": [
+          0.0017,
+          0.0146
+        ]
+      },
+      "judge_rate": {
+        "k": 51,
+        "n": 600,
+        "p": 0.085,
+        "ci95": [
+          0.0652,
+          0.11
+        ]
+      },
+      "judge_decided": 48,
+      "cost_per_1000_records_usd": 0.8802,
+      "council_latency_ms": {
+        "p50": 2278,
+        "p90": 6601
+      }
+    },
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "judge": "deepseek/deepseek-v4.1-flash-1017",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 325,
+        "n": 343,
+        "p": 0.9475,
+        "ci95": [
+          0.9186,
+          0.9666
+        ]
+      },
+      "specificity_auto": {
+        "k": 239,
+        "n": 254,
+        "p": 0.9409,
+        "ci95": [
+          0.9049,
+          0.9639
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 327,
+        "n": 345,
+        "p": 0.9478,
+        "ci95": [
+          0.919,
+          0.9667
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 18,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "voters_agree:false_keep": 14,
+        "voters_agree:false_reject": 16,
+        "judge_decided:false_keep": 1,
+        "judge_decided:false_reject": 2
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 329,
+          "n": 345,
+          "p": 0.9536,
+          "ci95": [
+            0.926,
+            0.9713
+          ]
+        },
+        "specificity": {
+          "k": 241,
+          "n": 255,
+          "p": 0.9451,
+          "ci95": [
+            0.91,
+            0.967
+          ]
+        },
+        "human_rate": {
+          "k": 49,
+          "n": 600,
+          "p": 0.0817,
+          "ci95": [
+            0.0623,
+            0.1063
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 3,
+        "n": 600,
+        "p": 0.005,
+        "ci95": [
+          0.0017,
+          0.0146
+        ]
+      },
+      "judge_rate": {
+        "k": 49,
+        "n": 600,
+        "p": 0.0817,
+        "ci95": [
+          0.0623,
+          0.1063
+        ]
+      },
+      "judge_decided": 46,
+      "cost_per_1000_records_usd": 1.2774,
+      "council_latency_ms": {
+        "p50": 1501,
+        "p90": 3498
+      }
+    },
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "judge": "openai/gpt-oss-120b",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 307,
+        "n": 340,
+        "p": 0.9029,
+        "ci95": [
+          0.8668,
+          0.9301
+        ]
+      },
+      "specificity_auto": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 312,
+        "n": 345,
+        "p": 0.9043,
+        "ci95": [
+          0.8687,
+          0.9311
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "false_rejects": 33,
+      "false_keeps": 18,
+      "errors_by_path": {
+        "voters_agree:false_keep": 14,
+        "voters_agree:false_reject": 16,
+        "judge_decided:false_reject": 17,
+        "judge_decided:false_keep": 4
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 329,
+          "n": 345,
+          "p": 0.9536,
+          "ci95": [
+            0.926,
+            0.9713
+          ]
+        },
+        "specificity": {
+          "k": 241,
+          "n": 255,
+          "p": 0.9451,
+          "ci95": [
+            0.91,
+            0.967
+          ]
+        },
+        "human_rate": {
+          "k": 49,
+          "n": 600,
+          "p": 0.0817,
+          "ci95": [
+            0.0623,
+            0.1063
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 5,
+        "n": 600,
+        "p": 0.0083,
+        "ci95": [
+          0.0036,
+          0.0194
+        ]
+      },
+      "judge_rate": {
+        "k": 49,
+        "n": 600,
+        "p": 0.0817,
+        "ci95": [
+          0.0623,
+          0.1063
+        ]
+      },
+      "judge_decided": 44,
+      "cost_per_1000_records_usd": 1.2438,
+      "council_latency_ms": {
+        "p50": 1501,
+        "p90": 3137
+      }
+    },
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "deepseek/deepseek-v4.1-flash-1017",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 312,
+        "n": 342,
+        "p": 0.9123,
+        "ci95": [
+          0.8775,
+          0.9379
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 254,
+        "p": 0.9449,
+        "ci95": [
+          0.9096,
+          0.9669
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 315,
+        "n": 345,
+        "p": 0.913,
+        "ci95": [
+          0.8786,
+          0.9384
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 241,
+        "n": 255,
+        "p": 0.9451,
+        "ci95": [
+          0.91,
+          0.967
+        ]
+      },
+      "false_rejects": 30,
+      "false_keeps": 14,
+      "errors_by_path": {
+        "judge_decided:false_reject": 6,
+        "voters_agree:false_keep": 12,
+        "voters_agree:false_reject": 24,
+        "judge_decided:false_keep": 2
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 321,
+          "n": 345,
+          "p": 0.9304,
+          "ci95": [
+            0.8986,
+            0.9528
+          ]
+        },
+        "specificity": {
+          "k": 243,
+          "n": 255,
+          "p": 0.9529,
+          "ci95": [
+            0.9196,
+            0.9729
+          ]
+        },
+        "human_rate": {
+          "k": 58,
+          "n": 600,
+          "p": 0.0967,
+          "ci95": [
+            0.0755,
+            0.1229
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 4,
+        "n": 600,
+        "p": 0.0067,
+        "ci95": [
+          0.0026,
+          0.017
+        ]
+      },
+      "judge_rate": {
+        "k": 58,
+        "n": 600,
+        "p": 0.0967,
+        "ci95": [
+          0.0755,
+          0.1229
+        ]
+      },
+      "judge_decided": 54,
+      "cost_per_1000_records_usd": 0.6102,
+      "council_latency_ms": {
+        "p50": 1649,
+        "p90": 4022
+      }
+    },
+    {
+      "voters": [
+        "anthropic/claude-haiku-5.5",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "google/gemini-3.1-flash-lite",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 307,
+        "n": 340,
+        "p": 0.9029,
+        "ci95": [
+          0.8668,
+          0.9301
+        ]
+      },
+      "specificity_auto": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 312,
+        "n": 345,
+        "p": 0.9043,
+        "ci95": [
+          0.8687,
+          0.9311
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "false_rejects": 33,
+      "false_keeps": 18,
+      "errors_by_path": {
+        "voters_agree:false_keep": 12,
+        "voters_agree:false_reject": 24,
+        "judge_decided:false_reject": 9,
+        "judge_decided:false_keep": 6
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 321,
+          "n": 345,
+          "p": 0.9304,
+          "ci95": [
+            0.8986,
+            0.9528
+          ]
+        },
+        "specificity": {
+          "k": 243,
+          "n": 255,
+          "p": 0.9529,
+          "ci95": [
+            0.9196,
+            0.9729
+          ]
+        },
+        "human_rate": {
+          "k": 58,
+          "n": 600,
+          "p": 0.0967,
+          "ci95": [
+            0.0755,
+            0.1229
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 5,
+        "n": 600,
+        "p": 0.0083,
+        "ci95": [
+          0.0036,
+          0.0194
+        ]
+      },
+      "judge_rate": {
+        "k": 58,
+        "n": 600,
+        "p": 0.0967,
+        "ci95": [
+          0.0755,
+          0.1229
+        ]
+      },
+      "judge_decided": 53,
+      "cost_per_1000_records_usd": 0.6148,
+      "council_latency_ms": {
+        "p50": 1649,
+        "p90": 3398
+      }
+    },
+    {
+      "voters": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "judge": "openai/gpt-oss-120b",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 21,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "judge_decided:false_reject": 15,
+        "voters_agree:false_keep": 9,
+        "voters_agree:false_reject": 6,
+        "judge_decided:false_keep": 6
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 246,
+          "n": 255,
+          "p": 0.9647,
+          "ci95": [
+            0.9343,
+            0.9813
+          ]
+        },
+        "human_rate": {
+          "k": 39,
+          "n": 600,
+          "p": 0.065,
+          "ci95": [
+            0.0479,
+            0.0876
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 0,
+        "n": 600,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0064
+        ]
+      },
+      "judge_rate": {
+        "k": 39,
+        "n": 600,
+        "p": 0.065,
+        "ci95": [
+          0.0479,
+          0.0876
+        ]
+      },
+      "judge_decided": 39,
+      "cost_per_1000_records_usd": 1.1382,
+      "council_latency_ms": {
+        "p50": 1966,
+        "p90": 6371
+      }
+    },
+    {
+      "voters": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "judge": "anthropic/claude-haiku-5.5",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 325,
+        "n": 343,
+        "p": 0.9475,
+        "ci95": [
+          0.9186,
+          0.9666
+        ]
+      },
+      "specificity_auto": {
+        "k": 239,
+        "n": 254,
+        "p": 0.9409,
+        "ci95": [
+          0.9049,
+          0.9639
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 327,
+        "n": 345,
+        "p": 0.9478,
+        "ci95": [
+          0.919,
+          0.9667
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 18,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "voters_agree:false_keep": 9,
+        "judge_decided:false_reject": 12,
+        "voters_agree:false_reject": 6,
+        "judge_decided:false_keep": 6
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 246,
+          "n": 255,
+          "p": 0.9647,
+          "ci95": [
+            0.9343,
+            0.9813
+          ]
+        },
+        "human_rate": {
+          "k": 39,
+          "n": 600,
+          "p": 0.065,
+          "ci95": [
+            0.0479,
+            0.0876
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 3,
+        "n": 600,
+        "p": 0.005,
+        "ci95": [
+          0.0017,
+          0.0146
+        ]
+      },
+      "judge_rate": {
+        "k": 39,
+        "n": 600,
+        "p": 0.065,
+        "ci95": [
+          0.0479,
+          0.0876
+        ]
+      },
+      "judge_decided": 36,
+      "cost_per_1000_records_usd": 1.1643,
+      "council_latency_ms": {
+        "p50": 1960,
+        "p90": 6619
+      }
+    },
+    {
+      "voters": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "anthropic/claude-haiku-5.5",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 312,
+        "n": 342,
+        "p": 0.9123,
+        "ci95": [
+          0.8775,
+          0.9379
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 254,
+        "p": 0.9449,
+        "ci95": [
+          0.9096,
+          0.9669
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 315,
+        "n": 345,
+        "p": 0.913,
+        "ci95": [
+          0.8786,
+          0.9384
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 241,
+        "n": 255,
+        "p": 0.9451,
+        "ci95": [
+          0.91,
+          0.967
+        ]
+      },
+      "false_rejects": 30,
+      "false_keeps": 14,
+      "errors_by_path": {
+        "voters_agree:false_reject": 6,
+        "voters_agree:false_keep": 8,
+        "judge_decided:false_reject": 24,
+        "judge_decided:false_keep": 6
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 247,
+          "n": 255,
+          "p": 0.9686,
+          "ci95": [
+            0.9393,
+            0.984
+          ]
+        },
+        "human_rate": {
+          "k": 67,
+          "n": 600,
+          "p": 0.1117,
+          "ci95": [
+            0.0889,
+            0.1394
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 4,
+        "n": 600,
+        "p": 0.0067,
+        "ci95": [
+          0.0026,
+          0.017
+        ]
+      },
+      "judge_rate": {
+        "k": 67,
+        "n": 600,
+        "p": 0.1117,
+        "ci95": [
+          0.0889,
+          0.1394
+        ]
+      },
+      "judge_decided": 63,
+      "cost_per_1000_records_usd": 0.5038,
+      "council_latency_ms": {
+        "p50": 2119,
+        "p90": 7073
+      }
+    },
+    {
+      "voters": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "google/gemini-3.1-flash-lite",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 21,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "voters_agree:false_reject": 6,
+        "voters_agree:false_keep": 8,
+        "judge_decided:false_reject": 15,
+        "judge_decided:false_keep": 7
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 339,
+          "n": 345,
+          "p": 0.9826,
+          "ci95": [
+            0.9626,
+            0.992
+          ]
+        },
+        "specificity": {
+          "k": 247,
+          "n": 255,
+          "p": 0.9686,
+          "ci95": [
+            0.9393,
+            0.984
+          ]
+        },
+        "human_rate": {
+          "k": 67,
+          "n": 600,
+          "p": 0.1117,
+          "ci95": [
+            0.0889,
+            0.1394
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 0,
+        "n": 600,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0064
+        ]
+      },
+      "judge_rate": {
+        "k": 67,
+        "n": 600,
+        "p": 0.1117,
+        "ci95": [
+          0.0889,
+          0.1394
+        ]
+      },
+      "judge_decided": 67,
+      "cost_per_1000_records_usd": 0.5169,
+      "council_latency_ms": {
+        "p50": 2119,
+        "p90": 6655
+      }
+    },
+    {
+      "voters": [
+        "google/gemini-3.1-flash-lite",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "deepseek/deepseek-v4.1-flash-1017",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_auto": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 324,
+        "n": 345,
+        "p": 0.9391,
+        "ci95": [
+          0.9087,
+          0.9598
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 240,
+        "n": 255,
+        "p": 0.9412,
+        "ci95": [
+          0.9052,
+          0.964
+        ]
+      },
+      "false_rejects": 21,
+      "false_keeps": 15,
+      "errors_by_path": {
+        "judge_decided:false_reject": 6,
+        "voters_agree:false_keep": 14,
+        "voters_agree:false_reject": 15,
+        "judge_decided:false_keep": 1
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 330,
+          "n": 345,
+          "p": 0.9565,
+          "ci95": [
+            0.9295,
+            0.9735
+          ]
+        },
+        "specificity": {
+          "k": 241,
+          "n": 255,
+          "p": 0.9451,
+          "ci95": [
+            0.91,
+            0.967
+          ]
+        },
+        "human_rate": {
+          "k": 64,
+          "n": 600,
+          "p": 0.1067,
+          "ci95": [
+            0.0844,
+            0.1339
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 0,
+        "n": 600,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0064
+        ]
+      },
+      "judge_rate": {
+        "k": 64,
+        "n": 600,
+        "p": 0.1067,
+        "ci95": [
+          0.0844,
+          0.1339
+        ]
+      },
+      "judge_decided": 64,
+      "cost_per_1000_records_usd": 0.9129,
+      "council_latency_ms": {
+        "p50": 1377,
+        "p90": 3280
+      }
+    },
+    {
+      "voters": [
+        "google/gemini-3.1-flash-lite",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "anthropic/claude-haiku-5.5",
+      "n": 600,
+      "n_pos": 345,
+      "n_neg": 255,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 307,
+        "n": 340,
+        "p": 0.9029,
+        "ci95": [
+          0.8668,
+          0.9301
+        ]
+      },
+      "specificity_auto": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 312,
+        "n": 345,
+        "p": 0.9043,
+        "ci95": [
+          0.8687,
+          0.9311
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 237,
+        "n": 255,
+        "p": 0.9294,
+        "ci95": [
+          0.8912,
+          0.9549
+        ]
+      },
+      "false_rejects": 33,
+      "false_keeps": 18,
+      "errors_by_path": {
+        "voters_agree:false_keep": 14,
+        "voters_agree:false_reject": 15,
+        "judge_decided:false_reject": 18,
+        "judge_decided:false_keep": 4
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 330,
+          "n": 345,
+          "p": 0.9565,
+          "ci95": [
+            0.9295,
+            0.9735
+          ]
+        },
+        "specificity": {
+          "k": 241,
+          "n": 255,
+          "p": 0.9451,
+          "ci95": [
+            0.91,
+            0.967
+          ]
+        },
+        "human_rate": {
+          "k": 64,
+          "n": 600,
+          "p": 0.1067,
+          "ci95": [
+            0.0844,
+            0.1339
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 5,
+        "n": 600,
+        "p": 0.0083,
+        "ci95": [
+          0.0036,
+          0.0194
+        ]
+      },
+      "judge_rate": {
+        "k": 64,
+        "n": 600,
+        "p": 0.1067,
+        "ci95": [
+          0.0844,
+          0.1339
+        ]
+      },
+      "judge_decided": 59,
+      "cost_per_1000_records_usd": 0.9158,
+      "council_latency_ms": {
+        "p50": 1377,
+        "p90": 2898
+      }
+    }
+  ],
+  "test_scorecards": [
+    {
+      "rank": "recommended",
+      "voters": [
+        "deepseek/deepseek-v4.1-flash-1017",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "google/gemini-3.1-flash-lite",
+      "n": 1274,
+      "n_pos": 553,
+      "n_neg": 721,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 516,
+        "n": 553,
+        "p": 0.9331,
+        "ci95": [
+          0.9091,
+          0.9511
+        ]
+      },
+      "specificity_auto": {
+        "k": 684,
+        "n": 720,
+        "p": 0.95,
+        "ci95": [
+          0.9316,
+          0.9637
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 516,
+        "n": 553,
+        "p": 0.9331,
+        "ci95": [
+          0.9091,
+          0.9511
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 685,
+        "n": 721,
+        "p": 0.9501,
+        "ci95": [
+          0.9316,
+          0.9637
+        ]
+      },
+      "false_rejects": 37,
+      "false_keeps": 36,
+      "errors_by_path": {
+        "judge_decided:false_keep": 17,
+        "voters_agree:false_reject": 32,
+        "voters_agree:false_keep": 19,
+        "judge_decided:false_reject": 5
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 521,
+          "n": 553,
+          "p": 0.9421,
+          "ci95": [
+            0.9195,
+            0.9587
+          ]
+        },
+        "specificity": {
+          "k": 702,
+          "n": 721,
+          "p": 0.9736,
+          "ci95": [
+            0.9592,
+            0.9831
+          ]
+        },
+        "human_rate": {
+          "k": 76,
+          "n": 1274,
+          "p": 0.0597,
+          "ci95": [
+            0.0479,
+            0.074
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 1,
+        "n": 1274,
+        "p": 0.0008,
+        "ci95": [
+          0.0001,
+          0.0044
+        ]
+      },
+      "judge_rate": {
+        "k": 76,
+        "n": 1274,
+        "p": 0.0597,
+        "ci95": [
+          0.0479,
+          0.074
+        ]
+      },
+      "judge_decided": 75,
+      "cost_per_1000_records_usd": 0.5515,
+      "council_latency_ms": {
+        "p50": 1936,
+        "p90": 6917
+      },
+      "meets_planning_bar": false,
+      "by_tier": {
+        "cells": {
+          "A": {
+            "n": 556,
+            "n_pos": 441,
+            "n_neg": 115,
+            "recall_auto": {
+              "k": 426,
+              "n": 441,
+              "p": 0.966,
+              "ci95": [
+                0.9446,
+                0.9793
+              ]
+            },
+            "specificity_auto": {
+              "k": 101,
+              "n": 115,
+              "p": 0.8783,
+              "ci95": [
+                0.806,
+                0.9261
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 556,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0069
+              ]
+            },
+            "false_rejects": 15,
+            "false_keeps": 14
+          },
+          "B": {
+            "n": 718,
+            "n_pos": 112,
+            "n_neg": 606,
+            "recall_auto": {
+              "k": 90,
+              "n": 112,
+              "p": 0.8036,
+              "ci95": [
+                0.7205,
+                0.8666
+              ]
+            },
+            "specificity_auto": {
+              "k": 583,
+              "n": 605,
+              "p": 0.9636,
+              "ci95": [
+                0.9456,
+                0.9759
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 718,
+              "p": 0.0014,
+              "ci95": [
+                0.0002,
+                0.0078
+              ]
+            },
+            "false_rejects": 22,
+            "false_keeps": 22
+          }
+        },
+        "below_min_n": {},
+        "min_n": 20
+      },
+      "by_cms": {
+        "cells": {
+          "apptegy.net": {
+            "n": 337,
+            "n_pos": 76,
+            "n_neg": 261,
+            "recall_auto": {
+              "k": 64,
+              "n": 76,
+              "p": 0.8421,
+              "ci95": [
+                0.744,
+                0.9073
+              ]
+            },
+            "specificity_auto": {
+              "k": 247,
+              "n": 261,
+              "p": 0.9464,
+              "ci95": [
+                0.912,
+                0.9678
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 337,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0113
+              ]
+            },
+            "false_rejects": 12,
+            "false_keeps": 14
+          },
+          "finalsite.net": {
+            "n": 511,
+            "n_pos": 266,
+            "n_neg": 245,
+            "recall_auto": {
+              "k": 258,
+              "n": 266,
+              "p": 0.9699,
+              "ci95": [
+                0.9418,
+                0.9847
+              ]
+            },
+            "specificity_auto": {
+              "k": 237,
+              "n": 245,
+              "p": 0.9673,
+              "ci95": [
+                0.9369,
+                0.9834
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 511,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0075
+              ]
+            },
+            "false_rejects": 8,
+            "false_keeps": 8
+          },
+          "none": {
+            "n": 296,
+            "n_pos": 133,
+            "n_neg": 163,
+            "recall_auto": {
+              "k": 117,
+              "n": 133,
+              "p": 0.8797,
+              "ci95": [
+                0.8135,
+                0.9246
+              ]
+            },
+            "specificity_auto": {
+              "k": 154,
+              "n": 162,
+              "p": 0.9506,
+              "ci95": [
+                0.9056,
+                0.9748
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 296,
+              "p": 0.0034,
+              "ci95": [
+                0.0006,
+                0.0189
+              ]
+            },
+            "false_rejects": 16,
+            "false_keeps": 8
+          },
+          "sharpschool.com": {
+            "n": 89,
+            "n_pos": 53,
+            "n_neg": 36,
+            "recall_auto": {
+              "k": 52,
+              "n": 53,
+              "p": 0.9811,
+              "ci95": [
+                0.9006,
+                0.9967
+              ]
+            },
+            "specificity_auto": {
+              "k": 33,
+              "n": 36,
+              "p": 0.9167,
+              "ci95": [
+                0.7817,
+                0.9713
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 89,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0414
+              ]
+            },
+            "false_rejects": 1,
+            "false_keeps": 3
+          },
+          "thrillshare.com": {
+            "n": 22,
+            "n_pos": 13,
+            "n_neg": 9,
+            "recall_auto": {
+              "k": 13,
+              "n": 13,
+              "p": 1.0,
+              "ci95": [
+                0.7719,
+                1.0
+              ]
+            },
+            "specificity_auto": {
+              "k": 6,
+              "n": 9,
+              "p": 0.6667,
+              "ci95": [
+                0.3542,
+                0.8794
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 22,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.1487
+              ]
+            },
+            "false_rejects": 0,
+            "false_keeps": 3
+          }
+        },
+        "below_min_n": {
+          "docs.google.com": 2,
+          "edl.io": 2,
+          "edlioschool.com": 9,
+          "educationalnetworks.net": 4,
+          "sites.google.com": 2
+        },
+        "min_n": 20
+      },
+      "by_page_type": {
+        "cells": {
+          "school_bell_table": {
+            "n": 219,
+            "n_pos": 106,
+            "n_neg": 113,
+            "recall_auto": {
+              "k": 100,
+              "n": 106,
+              "p": 0.9434,
+              "ci95": [
+                0.882,
+                0.9738
+              ]
+            },
+            "specificity_auto": {
+              "k": 104,
+              "n": 112,
+              "p": 0.9286,
+              "ci95": [
+                0.8654,
+                0.9634
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 219,
+              "p": 0.0046,
+              "ci95": [
+                0.0008,
+                0.0254
+              ]
+            },
+            "false_rejects": 6,
+            "false_keeps": 8
+          },
+          "school_start_end_list": {
+            "n": 363,
+            "n_pos": 321,
+            "n_neg": 42,
+            "recall_auto": {
+              "k": 315,
+              "n": 321,
+              "p": 0.9813,
+              "ci95": [
+                0.9598,
+                0.9914
+              ]
+            },
+            "specificity_auto": {
+              "k": 32,
+              "n": 42,
+              "p": 0.7619,
+              "ci95": [
+                0.6147,
+                0.8652
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 363,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0105
+              ]
+            },
+            "false_rejects": 6,
+            "false_keeps": 10
+          },
+          "school_start_end_prose": {
+            "n": 236,
+            "n_pos": 68,
+            "n_neg": 168,
+            "recall_auto": {
+              "k": 60,
+              "n": 68,
+              "p": 0.8824,
+              "ci95": [
+                0.7847,
+                0.9392
+              ]
+            },
+            "specificity_auto": {
+              "k": 159,
+              "n": 168,
+              "p": 0.9464,
+              "ci95": [
+                0.9013,
+                0.9716
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 236,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.016
+              ]
+            },
+            "false_rejects": 8,
+            "false_keeps": 9
+          },
+          "target_other_shape": {
+            "n": 454,
+            "n_pos": 56,
+            "n_neg": 398,
+            "recall_auto": {
+              "k": 40,
+              "n": 56,
+              "p": 0.7143,
+              "ci95": [
+                0.5852,
+                0.8158
+              ]
+            },
+            "specificity_auto": {
+              "k": 389,
+              "n": 398,
+              "p": 0.9774,
+              "ci95": [
+                0.9576,
+                0.9881
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 454,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0084
+              ]
+            },
+            "false_rejects": 16,
+            "false_keeps": 9
+          }
+        },
+        "below_min_n": {
+          "explicit_instructional_time": 2
+        },
+        "min_n": 20
+      }
+    },
+    {
+      "rank": "runner_up",
+      "voters": [
+        "google/gemini-3.1-flash-lite",
+        "openai/gpt-oss-120b"
+      ],
+      "judge": "deepseek/deepseek-v4.1-flash-1017",
+      "n": 1274,
+      "n_pos": 553,
+      "n_neg": 721,
+      "n_unmeasured": 0,
+      "recall_auto": {
+        "k": 516,
+        "n": 553,
+        "p": 0.9331,
+        "ci95": [
+          0.9091,
+          0.9511
+        ]
+      },
+      "specificity_auto": {
+        "k": 684,
+        "n": 720,
+        "p": 0.95,
+        "ci95": [
+          0.9316,
+          0.9637
+        ]
+      },
+      "recall_e2e_human_on_hold": {
+        "k": 516,
+        "n": 553,
+        "p": 0.9331,
+        "ci95": [
+          0.9091,
+          0.9511
+        ]
+      },
+      "specificity_e2e_human_on_hold": {
+        "k": 685,
+        "n": 721,
+        "p": 0.9501,
+        "ci95": [
+          0.9316,
+          0.9637
+        ]
+      },
+      "false_rejects": 37,
+      "false_keeps": 36,
+      "errors_by_path": {
+        "voters_agree:false_keep": 33,
+        "voters_agree:false_reject": 11,
+        "judge_decided:false_reject": 26,
+        "judge_decided:false_keep": 3
+      },
+      "pair_human_on_disagreement": {
+        "recall": {
+          "k": 542,
+          "n": 553,
+          "p": 0.9801,
+          "ci95": [
+            0.9647,
+            0.9889
+          ]
+        },
+        "specificity": {
+          "k": 688,
+          "n": 721,
+          "p": 0.9542,
+          "ci95": [
+            0.9364,
+            0.9672
+          ]
+        },
+        "human_rate": {
+          "k": 95,
+          "n": 1274,
+          "p": 0.0746,
+          "ci95": [
+            0.0614,
+            0.0903
+          ]
+        }
+      },
+      "hold_rate": {
+        "k": 1,
+        "n": 1274,
+        "p": 0.0008,
+        "ci95": [
+          0.0001,
+          0.0044
+        ]
+      },
+      "judge_rate": {
+        "k": 95,
+        "n": 1274,
+        "p": 0.0746,
+        "ci95": [
+          0.0614,
+          0.0903
+        ]
+      },
+      "judge_decided": 94,
+      "cost_per_1000_records_usd": 1.0162,
+      "council_latency_ms": {
+        "p50": 1284,
+        "p90": 2327
+      },
+      "meets_planning_bar": false,
+      "by_tier": {
+        "cells": {
+          "A": {
+            "n": 556,
+            "n_pos": 441,
+            "n_neg": 115,
+            "recall_auto": {
+              "k": 426,
+              "n": 441,
+              "p": 0.966,
+              "ci95": [
+                0.9446,
+                0.9793
+              ]
+            },
+            "specificity_auto": {
+              "k": 101,
+              "n": 115,
+              "p": 0.8783,
+              "ci95": [
+                0.806,
+                0.9261
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 556,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0069
+              ]
+            },
+            "false_rejects": 15,
+            "false_keeps": 14
+          },
+          "B": {
+            "n": 718,
+            "n_pos": 112,
+            "n_neg": 606,
+            "recall_auto": {
+              "k": 90,
+              "n": 112,
+              "p": 0.8036,
+              "ci95": [
+                0.7205,
+                0.8666
+              ]
+            },
+            "specificity_auto": {
+              "k": 583,
+              "n": 605,
+              "p": 0.9636,
+              "ci95": [
+                0.9456,
+                0.9759
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 718,
+              "p": 0.0014,
+              "ci95": [
+                0.0002,
+                0.0078
+              ]
+            },
+            "false_rejects": 22,
+            "false_keeps": 22
+          }
+        },
+        "below_min_n": {},
+        "min_n": 20
+      },
+      "by_cms": {
+        "cells": {
+          "apptegy.net": {
+            "n": 337,
+            "n_pos": 76,
+            "n_neg": 261,
+            "recall_auto": {
+              "k": 64,
+              "n": 76,
+              "p": 0.8421,
+              "ci95": [
+                0.744,
+                0.9073
+              ]
+            },
+            "specificity_auto": {
+              "k": 247,
+              "n": 261,
+              "p": 0.9464,
+              "ci95": [
+                0.912,
+                0.9678
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 337,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0113
+              ]
+            },
+            "false_rejects": 12,
+            "false_keeps": 14
+          },
+          "finalsite.net": {
+            "n": 511,
+            "n_pos": 266,
+            "n_neg": 245,
+            "recall_auto": {
+              "k": 258,
+              "n": 266,
+              "p": 0.9699,
+              "ci95": [
+                0.9418,
+                0.9847
+              ]
+            },
+            "specificity_auto": {
+              "k": 237,
+              "n": 245,
+              "p": 0.9673,
+              "ci95": [
+                0.9369,
+                0.9834
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 511,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0075
+              ]
+            },
+            "false_rejects": 8,
+            "false_keeps": 8
+          },
+          "none": {
+            "n": 296,
+            "n_pos": 133,
+            "n_neg": 163,
+            "recall_auto": {
+              "k": 117,
+              "n": 133,
+              "p": 0.8797,
+              "ci95": [
+                0.8135,
+                0.9246
+              ]
+            },
+            "specificity_auto": {
+              "k": 154,
+              "n": 162,
+              "p": 0.9506,
+              "ci95": [
+                0.9056,
+                0.9748
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 296,
+              "p": 0.0034,
+              "ci95": [
+                0.0006,
+                0.0189
+              ]
+            },
+            "false_rejects": 16,
+            "false_keeps": 8
+          },
+          "sharpschool.com": {
+            "n": 89,
+            "n_pos": 53,
+            "n_neg": 36,
+            "recall_auto": {
+              "k": 52,
+              "n": 53,
+              "p": 0.9811,
+              "ci95": [
+                0.9006,
+                0.9967
+              ]
+            },
+            "specificity_auto": {
+              "k": 33,
+              "n": 36,
+              "p": 0.9167,
+              "ci95": [
+                0.7817,
+                0.9713
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 89,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0414
+              ]
+            },
+            "false_rejects": 1,
+            "false_keeps": 3
+          },
+          "thrillshare.com": {
+            "n": 22,
+            "n_pos": 13,
+            "n_neg": 9,
+            "recall_auto": {
+              "k": 13,
+              "n": 13,
+              "p": 1.0,
+              "ci95": [
+                0.7719,
+                1.0
+              ]
+            },
+            "specificity_auto": {
+              "k": 6,
+              "n": 9,
+              "p": 0.6667,
+              "ci95": [
+                0.3542,
+                0.8794
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 22,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.1487
+              ]
+            },
+            "false_rejects": 0,
+            "false_keeps": 3
+          }
+        },
+        "below_min_n": {
+          "docs.google.com": 2,
+          "edl.io": 2,
+          "edlioschool.com": 9,
+          "educationalnetworks.net": 4,
+          "sites.google.com": 2
+        },
+        "min_n": 20
+      },
+      "by_page_type": {
+        "cells": {
+          "school_bell_table": {
+            "n": 219,
+            "n_pos": 106,
+            "n_neg": 113,
+            "recall_auto": {
+              "k": 100,
+              "n": 106,
+              "p": 0.9434,
+              "ci95": [
+                0.882,
+                0.9738
+              ]
+            },
+            "specificity_auto": {
+              "k": 104,
+              "n": 112,
+              "p": 0.9286,
+              "ci95": [
+                0.8654,
+                0.9634
+              ]
+            },
+            "hold_rate": {
+              "k": 1,
+              "n": 219,
+              "p": 0.0046,
+              "ci95": [
+                0.0008,
+                0.0254
+              ]
+            },
+            "false_rejects": 6,
+            "false_keeps": 8
+          },
+          "school_start_end_list": {
+            "n": 363,
+            "n_pos": 321,
+            "n_neg": 42,
+            "recall_auto": {
+              "k": 315,
+              "n": 321,
+              "p": 0.9813,
+              "ci95": [
+                0.9598,
+                0.9914
+              ]
+            },
+            "specificity_auto": {
+              "k": 32,
+              "n": 42,
+              "p": 0.7619,
+              "ci95": [
+                0.6147,
+                0.8652
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 363,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0105
+              ]
+            },
+            "false_rejects": 6,
+            "false_keeps": 10
+          },
+          "school_start_end_prose": {
+            "n": 236,
+            "n_pos": 68,
+            "n_neg": 168,
+            "recall_auto": {
+              "k": 60,
+              "n": 68,
+              "p": 0.8824,
+              "ci95": [
+                0.7847,
+                0.9392
+              ]
+            },
+            "specificity_auto": {
+              "k": 159,
+              "n": 168,
+              "p": 0.9464,
+              "ci95": [
+                0.9013,
+                0.9716
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 236,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.016
+              ]
+            },
+            "false_rejects": 8,
+            "false_keeps": 9
+          },
+          "target_other_shape": {
+            "n": 454,
+            "n_pos": 56,
+            "n_neg": 398,
+            "recall_auto": {
+              "k": 40,
+              "n": 56,
+              "p": 0.7143,
+              "ci95": [
+                0.5852,
+                0.8158
+              ]
+            },
+            "specificity_auto": {
+              "k": 389,
+              "n": 398,
+              "p": 0.9774,
+              "ci95": [
+                0.9576,
+                0.9881
+              ]
+            },
+            "hold_rate": {
+              "k": 0,
+              "n": 454,
+              "p": 0.0,
+              "ci95": [
+                0.0,
+                0.0084
+              ]
+            },
+            "false_rejects": 16,
+            "false_keeps": 9
+          }
+        },
+        "below_min_n": {
+          "explicit_instructional_time": 2
+        },
+        "min_n": 20
+      }
+    }
+  ],
+  "model_telemetry": {
+    "dev": [
+      {
+        "model": "anthropic/claude-haiku-5.5",
+        "family": "anthropic",
+        "n": 600,
+        "parse_valid": {
+          "k": 591,
+          "n": 600,
+          "p": 0.985,
+          "ci95": [
+            0.9717,
+            0.9921
+          ]
+        },
+        "recall_solo": {
+          "k": 301,
+          "n": 338,
+          "p": 0.8905,
+          "ci95": [
+            0.8528,
+            0.9195
+          ]
+        },
+        "specificity_solo": {
+          "k": 237,
+          "n": 253,
+          "p": 0.9368,
+          "ci95": [
+            0.8998,
+            0.9607
+          ]
+        },
+        "providers": {
+          "Anthropic": 267,
+          "Azure": 198,
+          "Google": 135
+        },
+        "sources": {
+          "prior": 600
+        },
+        "cost_per_1000_docs_usd": 0.4672,
+        "latency_ms": {
+          "p50": 1450,
+          "p90": 2881
+        }
+      },
+      {
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "family": "deepseek",
+        "n": 600,
+        "parse_valid": {
+          "k": 598,
+          "n": 600,
+          "p": 0.9967,
+          "ci95": [
+            0.9879,
+            0.9991
+          ]
+        },
+        "recall_solo": {
+          "k": 334,
+          "n": 344,
+          "p": 0.9709,
+          "ci95": [
+            0.9473,
+            0.9841
+          ]
+        },
+        "specificity_solo": {
+          "k": 244,
+          "n": 254,
+          "p": 0.9606,
+          "ci95": [
+            0.9291,
+            0.9785
+          ]
+        },
+        "providers": {
+          "Wafer": 82,
+          "Pearl Research": 68,
+          "DeepInfra": 59,
+          "Ionstream": 59,
+          "Morph": 51,
+          "Sail Research": 47,
+          "Pareto Inference": 45,
+          "InferenceNet": 43,
+          "Cloudflare": 40,
+          "Particle AI": 29,
+          "Cohere": 24,
+          "Ambient": 21,
+          "River": 8,
+          "Crusoe": 8,
+          "Inceptron": 7,
+          "Doubleword": 7,
+          "Makora": 2
+        },
+        "sources": {
+          "prior": 600
+        },
+        "cost_per_1000_docs_usd": 0.3631,
+        "latency_ms": {
+          "p50": 1918,
+          "p90": 6308
+        }
+      },
+      {
+        "model": "google/gemini-3.1-flash-lite",
+        "family": "google",
+        "n": 600,
+        "parse_valid": {
+          "k": 600,
+          "n": 600,
+          "p": 1.0,
+          "ci95": [
+            0.9936,
+            1.0
+          ]
+        },
+        "recall_solo": {
+          "k": 323,
+          "n": 345,
+          "p": 0.9362,
+          "ci95": [
+            0.9053,
+            0.9575
+          ]
+        },
+        "specificity_solo": {
+          "k": 229,
+          "n": 255,
+          "p": 0.898,
+          "ci95": [
+            0.8548,
+            0.9295
+          ]
+        },
+        "providers": {
+          "Google": 600
+        },
+        "sources": {
+          "prior": 600
+        },
+        "cost_per_1000_docs_usd": 0.7692,
+        "latency_ms": {
+          "p50": 987,
+          "p90": 1216
+        }
+      },
+      {
+        "model": "openai/gpt-oss-120b",
+        "family": "openai",
+        "n": 600,
+        "parse_valid": {
+          "k": 600,
+          "n": 600,
+          "p": 1.0,
+          "ci95": [
+            0.9936,
+            1.0
+          ]
+        },
+        "recall_solo": {
+          "k": 286,
+          "n": 345,
+          "p": 0.829,
+          "ci95": [
+            0.7857,
+            0.865
+          ]
+        },
+        "specificity_solo": {
+          "k": 240,
+          "n": 255,
+          "p": 0.9412,
+          "ci95": [
+            0.9052,
+            0.964
+          ]
+        },
+        "providers": {
+          "AkashML": 577,
+          "Mancer 2": 16,
+          "Near AI": 5,
+          "CoreWeave": 1,
+          "Parasail": 1
+        },
+        "sources": {
+          "prior": 600
+        },
+        "cost_per_1000_docs_usd": 0.0952,
+        "latency_ms": {
+          "p50": 1299,
+          "p90": 2023
+        }
+      }
+    ],
+    "test": [
+      {
+        "model": "anthropic/claude-haiku-5.5",
+        "family": "anthropic",
+        "n": 1274,
+        "parse_valid": {
+          "k": 1258,
+          "n": 1274,
+          "p": 0.9874,
+          "ci95": [
+            0.9797,
+            0.9923
+          ]
+        },
+        "recall_solo": {
+          "k": 511,
+          "n": 542,
+          "p": 0.9428,
+          "ci95": [
+            0.92,
+            0.9594
+          ]
+        },
+        "specificity_solo": {
+          "k": 685,
+          "n": 716,
+          "p": 0.9567,
+          "ci95": [
+            0.9392,
+            0.9693
+          ]
+        },
+        "providers": {
+          "Anthropic": 618,
+          "Azure": 379,
+          "Google": 277
+        },
+        "sources": {
+          "prior": 1274
+        },
+        "cost_per_1000_docs_usd": 0.5338,
+        "latency_ms": {
+          "p50": 1284,
+          "p90": 2514
+        }
+      },
+      {
+        "model": "deepseek/deepseek-v4.1-flash-1017",
+        "family": "deepseek",
+        "n": 1274,
+        "parse_valid": {
+          "k": 1262,
+          "n": 1274,
+          "p": 0.9906,
+          "ci95": [
+            0.9836,
+            0.9946
+          ]
+        },
+        "recall_solo": {
+          "k": 504,
+          "n": 542,
+          "p": 0.9299,
+          "ci95": [
+            0.9052,
+            0.9485
+          ]
+        },
+        "specificity_solo": {
+          "k": 698,
+          "n": 720,
+          "p": 0.9694,
+          "ci95": [
+            0.9542,
+            0.9797
+          ]
+        },
+        "providers": {
+          "Wafer": 167,
+          "DeepInfra": 139,
+          "Pearl Research": 137,
+          "Sail Research": 111,
+          "Morph": 99,
+          "Ionstream": 99,
+          "Pareto Inference": 98,
+          "Cohere": 86,
+          "Cloudflare": 75,
+          "Particle AI": 73,
+          "InferenceNet": 52,
+          "Ambient": 49,
+          "River": 33,
+          "Doubleword": 26,
+          "Crusoe": 15,
+          "Inceptron": 6,
+          "Krea": 4,
+          "Makora": 3,
+          "Parasail": 2
+        },
+        "sources": {
+          "prior": 1274
+        },
+        "cost_per_1000_docs_usd": 0.3987,
+        "latency_ms": {
+          "p50": 1842,
+          "p90": 6917
+        }
+      },
+      {
+        "model": "google/gemini-3.1-flash-lite",
+        "family": "google",
+        "n": 1274,
+        "parse_valid": {
+          "k": 1274,
+          "n": 1274,
+          "p": 1.0,
+          "ci95": [
+            0.997,
+            1.0
+          ]
+        },
+        "recall_solo": {
+          "k": 539,
+          "n": 553,
+          "p": 0.9747,
+          "ci95": [
+            0.958,
+            0.9849
+          ]
+        },
+        "specificity_solo": {
+          "k": 659,
+          "n": 721,
+          "p": 0.914,
+          "ci95": [
+            0.8913,
+            0.9323
+          ]
+        },
+        "providers": {
+          "Google": 1274
+        },
+        "sources": {
+          "prior": 1274
+        },
+        "cost_per_1000_docs_usd": 0.8702,
+        "latency_ms": {
+          "p50": 975,
+          "p90": 1215
+        }
+      },
+      {
+        "model": "openai/gpt-oss-120b",
+        "family": "openai",
+        "n": 1274,
+        "parse_valid": {
+          "k": 1274,
+          "n": 1274,
+          "p": 1.0,
+          "ci95": [
+            0.997,
+            1.0
+          ]
+        },
+        "recall_solo": {
+          "k": 503,
+          "n": 553,
+          "p": 0.9096,
+          "ci95": [
+            0.8828,
+            0.9307
+          ]
+        },
+        "specificity_solo": {
+          "k": 664,
+          "n": 721,
+          "p": 0.9209,
+          "ci95": [
+            0.8989,
+            0.9385
+          ]
+        },
+        "providers": {
+          "AkashML": 1221,
+          "Mancer 2": 43,
+          "Near AI": 7,
+          "CoreWeave": 2,
+          "Parasail": 1
+        },
+        "sources": {
+          "prior": 1274
+        },
+        "cost_per_1000_docs_usd": 0.1074,
+        "latency_ms": {
+          "p50": 1240,
+          "p90": 1891
+        }
+      }
+    ]
+  },
+  "pin_experiments": [
+    {
+      "model": "deepseek/deepseek-v4.1-flash-1017",
+      "pin": {
+        "order": [
+          "Sail Research"
+        ],
+        "allow_fallbacks": false
+      },
+      "n": 200,
+      "verdict_agreement_with_unpinned": {
+        "k": 198,
+        "n": 200,
+        "p": 0.99,
+        "ci95": [
+          0.9643,
+          0.9973
+        ]
+      },
+      "cost_per_1000_unpinned_usd": 0.349,
+      "cost_per_1000_pinned_usd": 0.1174,
+      "latency_p50_ms_unpinned": 1912,
+      "latency_p50_ms_pinned": 2298,
+      "providers_served_unpinned": {
+        "Pearl Research": 28,
+        "Wafer": 19,
+        "Pareto Inference": 20,
+        "Particle AI": 7,
+        "DeepInfra": 19,
+        "Ambient": 5,
+        "Ionstream": 24,
+        "InferenceNet": 12,
+        "Morph": 18,
+        "Cohere": 11,
+        "Sail Research": 16,
+        "River": 2,
+        "Doubleword": 4,
+        "Inceptron": 1,
+        "Makora": 1,
+        "Cloudflare": 11,
+        "Crusoe": 2
+      },
+      "providers_served_pinned": {
+        "Sail Research": 200
+      },
+      "seed_sent": true
+    }
+  ]
+}

@@ -1,0 +1,2832 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T065916Z-1a92e7f1",
+  "generated_at": "2026-12-04T07:09:22Z",
+  "verdict": "MEASURED",
+  "n_measured": 30,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their override-effective times; record read as production's best image",
+    "fingerprint": "1a92e7f10fc8ecf0ad914bfee0dab5fd786da3ed69294792f0369f6a7bff1b6e",
+    "n_records_total": 254,
+    "n_records_run": 30,
+    "n_truth_facts_run": 37,
+    "split": "dev",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "page.png": 29,
+      "raster": 1
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-a-wide",
+    "cap_usd": 1.2,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.52686,
+    "scope_total_usd": 1.003959,
+    "refused_for_budget": 86,
+    "cache_hits": 54,
+    "paid_calls": 370,
+    "refused": 86,
+    "errors": 4,
+    "param_mismatch": 0,
+    "key_usage_before": 46.629307033,
+    "key_usage_after": 46.938193055,
+    "key_usage_delta": 0.308886
+  },
+  "council": "image",
+  "mode": "solo",
+  "fixed_voter": null,
+  "judge": null,
+  "candidates": [
+    "google/gemini-3.1-flash-lite",
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-3-flash-preview",
+    "openai/gpt-6-luna-pro",
+    "openai/gpt-5-nano",
+    "mistralai/mistral-small-2603",
+    "meta-llama/llama-4-maverick",
+    "amazon/nova-2-lite-v1",
+    "minimax/minimax-m3.1-flash",
+    "nvidia/nemotron-3.5-super-vl",
+    "qwen/qwen3.8-flash",
+    "google/gemini-2.5-flash-lite",
+    "openai/gpt-6-luna",
+    "anthropic/claude-haiku-5.5",
+    "meta-llama/llama-4-scout",
+    "mistralai/mistral-large-2512",
+    "qwen/qwen3-vl-235b-a22b-instruct"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "google/gemini-3.1-flash-lite": {
+      "role": "candidate",
+      "n_records": 22,
+      "n_truth_facts": 26,
+      "solo_fact_recall": {
+        "k": 23,
+        "n": 26,
+        "p": 0.8846,
+        "ci95": [
+          0.7102,
+          0.96
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 18,
+        "n": 26,
+        "p": 0.6923,
+        "ci95": [
+          0.5001,
+          0.835
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 20,
+        "n": 22,
+        "p": 0.9091,
+        "ci95": [
+          0.7219,
+          0.9747
+        ]
+      },
+      "solo_unmatched_extracted": 7,
+      "call_ok": {
+        "k": 22,
+        "n": 30,
+        "p": 0.7333,
+        "ci95": [
+          0.5555,
+          0.8582
+        ]
+      },
+      "schema_valid": {
+        "k": 22,
+        "n": 30,
+        "p": 0.7333,
+        "ci95": [
+          0.5555,
+          0.8582
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 22,
+        "None": 8
+      },
+      "cost_per_1000_docs_usd": 0.527,
+      "latency_ms": {
+        "p50": 1934,
+        "p90": 2887
+      },
+      "error_kinds": {
+        "refused(budget)": 8
+      }
+    },
+    "google/gemini-3.5-flash-lite": {
+      "role": "candidate",
+      "n_records": 17,
+      "n_truth_facts": 21,
+      "solo_fact_recall": {
+        "k": 15,
+        "n": 21,
+        "p": 0.7143,
+        "ci95": [
+          0.5004,
+          0.8619
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 11,
+        "n": 21,
+        "p": 0.5238,
+        "ci95": [
+          0.3237,
+          0.7166
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 13,
+        "n": 17,
+        "p": 0.7647,
+        "ci95": [
+          0.5274,
+          0.9044
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 17,
+        "n": 30,
+        "p": 0.5667,
+        "ci95": [
+          0.392,
+          0.7262
+        ]
+      },
+      "schema_valid": {
+        "k": 17,
+        "n": 30,
+        "p": 0.5667,
+        "ci95": [
+          0.392,
+          0.7262
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 17,
+        "None": 13
+      },
+      "cost_per_1000_docs_usd": 0.5344,
+      "latency_ms": {
+        "p50": 1671,
+        "p90": 2163
+      },
+      "error_kinds": {
+        "refused(budget)": 13
+      }
+    },
+    "google/gemini-3-flash-preview": {
+      "role": "candidate",
+      "n_records": 11,
+      "n_truth_facts": 12,
+      "solo_fact_recall": {
+        "k": 10,
+        "n": 12,
+        "p": 0.8333,
+        "ci95": [
+          0.552,
+          0.953
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 5,
+        "n": 12,
+        "p": 0.4167,
+        "ci95": [
+          0.1933,
+          0.6805
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 9,
+        "n": 11,
+        "p": 0.8182,
+        "ci95": [
+          0.523,
+          0.9486
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 11,
+        "n": 30,
+        "p": 0.3667,
+        "ci95": [
+          0.2187,
+          0.5449
+        ]
+      },
+      "schema_valid": {
+        "k": 11,
+        "n": 30,
+        "p": 0.3667,
+        "ci95": [
+          0.2187,
+          0.5449
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "None": 19,
+        "Google": 11
+      },
+      "cost_per_1000_docs_usd": 0.5392,
+      "latency_ms": {
+        "p50": 2467,
+        "p90": 3232
+      },
+      "error_kinds": {
+        "refused(budget)": 19
+      }
+    },
+    "openai/gpt-6-luna-pro": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 27,
+        "n": 37,
+        "p": 0.7297,
+        "ci95": [
+          0.5702,
+          0.846
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 20,
+        "n": 37,
+        "p": 0.5405,
+        "ci95": [
+          0.3838,
+          0.6896
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 23,
+        "n": 30,
+        "p": 0.7667,
+        "ci95": [
+          0.5907,
+          0.8821
+        ]
+      },
+      "solo_unmatched_extracted": 12,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "OpenAI": 30
+      },
+      "cost_per_1000_docs_usd": 1.1746,
+      "latency_ms": {
+        "p50": 8898,
+        "p90": 14393
+      },
+      "error_kinds": {}
+    },
+    "openai/gpt-5-nano": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 28,
+        "n": 37,
+        "p": 0.7568,
+        "ci95": [
+          0.5988,
+          0.8664
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 22,
+        "n": 37,
+        "p": 0.5946,
+        "ci95": [
+          0.4349,
+          0.7365
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 23,
+        "n": 30,
+        "p": 0.7667,
+        "ci95": [
+          0.5907,
+          0.8821
+        ]
+      },
+      "solo_unmatched_extracted": 8,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 29,
+        "n": 30,
+        "p": 0.9667,
+        "ci95": [
+          0.8333,
+          0.9941
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "OpenAI": 30
+      },
+      "cost_per_1000_docs_usd": 1.1053,
+      "latency_ms": {
+        "p50": 15543,
+        "p90": 19341
+      },
+      "error_kinds": {}
+    },
+    "mistralai/mistral-small-2603": {
+      "role": "candidate",
+      "n_records": 28,
+      "n_truth_facts": 34,
+      "solo_fact_recall": {
+        "k": 13,
+        "n": 34,
+        "p": 0.3824,
+        "ci95": [
+          0.239,
+          0.5496
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 10,
+        "n": 34,
+        "p": 0.2941,
+        "ci95": [
+          0.1683,
+          0.4617
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 11,
+        "n": 28,
+        "p": 0.3929,
+        "ci95": [
+          0.2357,
+          0.5759
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 28,
+        "n": 30,
+        "p": 0.9333,
+        "ci95": [
+          0.7868,
+          0.9815
+        ]
+      },
+      "schema_valid": {
+        "k": 28,
+        "n": 30,
+        "p": 0.9333,
+        "ci95": [
+          0.7868,
+          0.9815
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Mistral": 28,
+        "None": 2
+      },
+      "cost_per_1000_docs_usd": 0.431,
+      "latency_ms": {
+        "p50": 2085,
+        "p90": 3041
+      },
+      "error_kinds": {
+        "refused(budget)": 2
+      }
+    },
+    "meta-llama/llama-4-maverick": {
+      "role": "candidate",
+      "n_records": 24,
+      "n_truth_facts": 29,
+      "solo_fact_recall": {
+        "k": 22,
+        "n": 29,
+        "p": 0.7586,
+        "ci95": [
+          0.5789,
+          0.8778
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 19,
+        "n": 29,
+        "p": 0.6552,
+        "ci95": [
+          0.4735,
+          0.8006
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 19,
+        "n": 24,
+        "p": 0.7917,
+        "ci95": [
+          0.5953,
+          0.9076
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "schema_valid": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Parasail": 24,
+        "None": 6
+      },
+      "cost_per_1000_docs_usd": 0.8939,
+      "latency_ms": {
+        "p50": 2706,
+        "p90": 3900
+      },
+      "error_kinds": {
+        "refused(budget)": 6
+      }
+    },
+    "amazon/nova-2-lite-v1": {
+      "role": "candidate",
+      "n_records": 18,
+      "n_truth_facts": 23,
+      "solo_fact_recall": {
+        "k": 17,
+        "n": 23,
+        "p": 0.7391,
+        "ci95": [
+          0.5353,
+          0.8745
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 12,
+        "n": 23,
+        "p": 0.5217,
+        "ci95": [
+          0.3296,
+          0.7076
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 14,
+        "n": 18,
+        "p": 0.7778,
+        "ci95": [
+          0.5479,
+          0.91
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 18,
+        "n": 30,
+        "p": 0.6,
+        "ci95": [
+          0.4232,
+          0.7541
+        ]
+      },
+      "schema_valid": {
+        "k": 18,
+        "n": 30,
+        "p": 0.6,
+        "ci95": [
+          0.4232,
+          0.7541
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Amazon Bedrock": 18,
+        "None": 12
+      },
+      "cost_per_1000_docs_usd": 0.437,
+      "latency_ms": {
+        "p50": 2578,
+        "p90": 3695
+      },
+      "error_kinds": {
+        "refused(budget)": 12
+      }
+    },
+    "minimax/minimax-m3.1-flash": {
+      "role": "candidate",
+      "n_records": 28,
+      "n_truth_facts": 34,
+      "solo_fact_recall": {
+        "k": 24,
+        "n": 34,
+        "p": 0.7059,
+        "ci95": [
+          0.5383,
+          0.8317
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 21,
+        "n": 34,
+        "p": 0.6176,
+        "ci95": [
+          0.4504,
+          0.761
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 20,
+        "n": 28,
+        "p": 0.7143,
+        "ci95": [
+          0.5294,
+          0.8475
+        ]
+      },
+      "solo_unmatched_extracted": 12,
+      "call_ok": {
+        "k": 28,
+        "n": 30,
+        "p": 0.9333,
+        "ci95": [
+          0.7868,
+          0.9815
+        ]
+      },
+      "schema_valid": {
+        "k": 28,
+        "n": 30,
+        "p": 0.9333,
+        "ci95": [
+          0.7868,
+          0.9815
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Inferact vLLM": 9,
+        "Parasail": 6,
+        "Together": 5,
+        "Nebius": 4,
+        "DigitalOcean": 3,
+        "None": 2,
+        "Fireworks": 1
+      },
+      "cost_per_1000_docs_usd": 0.8309,
+      "latency_ms": {
+        "p50": 3181,
+        "p90": 6275
+      },
+      "error_kinds": {
+        "refused(budget)": 2
+      }
+    },
+    "nvidia/nemotron-3.5-super-vl": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 25,
+        "n": 37,
+        "p": 0.6757,
+        "ci95": [
+          0.5146,
+          0.8037
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 21,
+        "n": 37,
+        "p": 0.5676,
+        "ci95": [
+          0.4091,
+          0.7133
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 20,
+        "n": 30,
+        "p": 0.6667,
+        "ci95": [
+          0.4878,
+          0.8077
+        ]
+      },
+      "solo_unmatched_extracted": 16,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 15,
+        "n": 30,
+        "p": 0.5,
+        "ci95": [
+          0.3315,
+          0.6685
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Together": 9,
+        "CoreWeave": 9,
+        "DeepInfra": 8,
+        "Crusoe": 3,
+        "Venice": 1
+      },
+      "cost_per_1000_docs_usd": 2.2492,
+      "latency_ms": {
+        "p50": 7893,
+        "p90": 17848
+      },
+      "error_kinds": {}
+    },
+    "qwen/qwen3.8-flash": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 29,
+        "n": 37,
+        "p": 0.7838,
+        "ci95": [
+          0.628,
+          0.8861
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 24,
+        "n": 37,
+        "p": 0.6486,
+        "ci95": [
+          0.4876,
+          0.7817
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 10,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Alibaba": 29,
+        "Featherless": 1
+      },
+      "cost_per_1000_docs_usd": 0.8834,
+      "latency_ms": {
+        "p50": 11145,
+        "p90": 40877
+      },
+      "error_kinds": {}
+    },
+    "google/gemini-2.5-flash-lite": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 25,
+        "n": 37,
+        "p": 0.6757,
+        "ci95": [
+          0.5146,
+          0.8037
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 20,
+        "n": 37,
+        "p": 0.5405,
+        "ci95": [
+          0.3838,
+          0.6896
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 23,
+        "n": 30,
+        "p": 0.7667,
+        "ci95": [
+          0.5907,
+          0.8821
+        ]
+      },
+      "solo_unmatched_extracted": 25,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google AI Studio": 30
+      },
+      "cost_per_1000_docs_usd": 0.2234,
+      "latency_ms": {
+        "p50": 2026,
+        "p90": 4048
+      },
+      "error_kinds": {}
+    },
+    "openai/gpt-6-luna": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 29,
+        "n": 37,
+        "p": 0.7838,
+        "ci95": [
+          0.628,
+          0.8861
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 21,
+        "n": 37,
+        "p": 0.5676,
+        "ci95": [
+          0.4091,
+          0.7133
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 10,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "OpenAI": 30
+      },
+      "cost_per_1000_docs_usd": 0.3051,
+      "latency_ms": {
+        "p50": 4064,
+        "p90": 6386
+      },
+      "error_kinds": {}
+    },
+    "anthropic/claude-haiku-5.5": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 28,
+        "n": 37,
+        "p": 0.7568,
+        "ci95": [
+          0.5988,
+          0.8664
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 23,
+        "n": 37,
+        "p": 0.6216,
+        "ci95": [
+          0.461,
+          0.7594
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 7,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Claude Platform on AWS": 28,
+        "Anthropic": 1,
+        "Google": 1
+      },
+      "cost_per_1000_docs_usd": 0.611,
+      "latency_ms": {
+        "p50": 2885,
+        "p90": 3954
+      },
+      "error_kinds": {}
+    },
+    "meta-llama/llama-4-scout": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 9,
+        "n": 37,
+        "p": 0.2432,
+        "ci95": [
+          0.1336,
+          0.4012
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 8,
+        "n": 37,
+        "p": 0.2162,
+        "ci95": [
+          0.1139,
+          0.372
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 8,
+        "n": 30,
+        "p": 0.2667,
+        "ci95": [
+          0.1418,
+          0.4445
+        ]
+      },
+      "solo_unmatched_extracted": 4,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 29,
+        "n": 30,
+        "p": 0.9667,
+        "ci95": [
+          0.8333,
+          0.9941
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "DeepInfra": 30
+      },
+      "cost_per_1000_docs_usd": 0.3462,
+      "latency_ms": {
+        "p50": 2275,
+        "p90": 3435
+      },
+      "error_kinds": {}
+    },
+    "mistralai/mistral-large-2512": {
+      "role": "candidate",
+      "n_records": 16,
+      "n_truth_facts": 19,
+      "solo_fact_recall": {
+        "k": 11,
+        "n": 19,
+        "p": 0.5789,
+        "ci95": [
+          0.3628,
+          0.7686
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 10,
+        "n": 19,
+        "p": 0.5263,
+        "ci95": [
+          0.3171,
+          0.7267
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 10,
+        "n": 16,
+        "p": 0.625,
+        "ci95": [
+          0.3864,
+          0.8152
+        ]
+      },
+      "solo_unmatched_extracted": 11,
+      "call_ok": {
+        "k": 16,
+        "n": 30,
+        "p": 0.5333,
+        "ci95": [
+          0.3614,
+          0.6977
+        ]
+      },
+      "schema_valid": {
+        "k": 16,
+        "n": 30,
+        "p": 0.5333,
+        "ci95": [
+          0.3614,
+          0.6977
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Mistral": 16,
+        "None": 14
+      },
+      "cost_per_1000_docs_usd": 7.9921,
+      "latency_ms": {
+        "p50": 8476,
+        "p90": 17637
+      },
+      "error_kinds": {
+        "refused(budget)": 10,
+        "transient": 4
+      }
+    },
+    "qwen/qwen3-vl-235b-a22b-instruct": {
+      "role": "candidate",
+      "n_records": 16,
+      "n_truth_facts": 19,
+      "solo_fact_recall": {
+        "k": 16,
+        "n": 19,
+        "p": 0.8421,
+        "ci95": [
+          0.6243,
+          0.9448
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 13,
+        "n": 19,
+        "p": 0.6842,
+        "ci95": [
+          0.4601,
+          0.8464
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 14,
+        "n": 16,
+        "p": 0.875,
+        "ci95": [
+          0.6398,
+          0.965
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 16,
+        "n": 30,
+        "p": 0.5333,
+        "ci95": [
+          0.3614,
+          0.6977
+        ]
+      },
+      "schema_valid": {
+        "k": 15,
+        "n": 30,
+        "p": 0.5,
+        "ci95": [
+          0.3315,
+          0.6685
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "None": 14,
+        "Parasail": 9,
+        "DeepInfra": 7
+      },
+      "cost_per_1000_docs_usd": 0.4724,
+      "latency_ms": {
+        "p50": 4264,
+        "p90": 9991
+      },
+      "error_kinds": {
+        "refused(budget)": 14
+      }
+    }
+  },
+  "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3502370:11e2c8d070",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "pair"
+        ],
+        "openai/gpt-5-nano": [
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "pair"
+        ],
+        "qwen/qwen3.8-flash": [
+          "pair"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:8bc5dc9934",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair",
+          "pair"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "pair",
+          "pair"
+        ],
+        "openai/gpt-5-nano": [
+          "pair",
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair",
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair",
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair",
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "pair",
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:92e5ca87d3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:79c73d619a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          null
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "openai/gpt-6-luna-pro": [
+          null
+        ],
+        "openai/gpt-5-nano": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          null
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:162d872bcf",
+      "file": "raster_p-1.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-5-nano": [
+          "named",
+          null,
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named",
+          null,
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named",
+          null,
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named",
+          null,
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named",
+          null,
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null,
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:a48d8df4a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:b0d4b6727e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ae4aed3dab",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "openai/gpt-6-luna-pro": [
+          null
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          null
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:99696e5b91",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0500012:30be5394ca",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          null,
+          null,
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          null,
+          null,
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null,
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          null,
+          null,
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          null,
+          null,
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          null,
+          null,
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null,
+          null,
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          null,
+          null,
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          null,
+          null,
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          null,
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ad7a91b356",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "pair"
+        ],
+        "openai/gpt-5-nano": [
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "pair"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:f275e83d2c",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "openai/gpt-6-luna-pro": [
+          null
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5968fef1b6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:683c4e8a5d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:8d0cab8a04",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "pair"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:b038abfbf7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "openai/gpt-6-luna-pro": [
+          "pair"
+        ],
+        "openai/gpt-5-nano": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "pair"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:0aca323467",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named",
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named",
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named",
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named",
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named",
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          "named",
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:9159694d85",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:141838b26e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5330f1a596",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ],
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:1fc9a421a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5bbcc7d3de",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "pair"
+        ],
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0509000:2ab113e99e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:efa7cb519e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          null
+        ],
+        "openai/gpt-5-nano": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          null
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:bc76843606",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:968c60e461",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "pair",
+          "pair"
+        ],
+        "openai/gpt-5-nano": [
+          "pair",
+          "pair"
+        ],
+        "mistralai/mistral-small-2603": null,
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": null,
+        "nvidia/nemotron-3.5-super-vl": [
+          "pair",
+          "pair"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named",
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:fd892f18a1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          null
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          null
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          null
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:31170892b5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": [
+          "named"
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "2900601:d880a9f87b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          null
+        ],
+        "mistralai/mistral-small-2603": [
+          null
+        ],
+        "meta-llama/llama-4-maverick": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": [
+          "named"
+        ],
+        "nvidia/nemotron-3.5-super-vl": [
+          null
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:2fcee65b72",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.1-flash-lite": null,
+        "google/gemini-3.5-flash-lite": null,
+        "google/gemini-3-flash-preview": null,
+        "openai/gpt-6-luna-pro": [
+          "named"
+        ],
+        "openai/gpt-5-nano": [
+          "named"
+        ],
+        "mistralai/mistral-small-2603": null,
+        "meta-llama/llama-4-maverick": null,
+        "amazon/nova-2-lite-v1": null,
+        "minimax/minimax-m3.1-flash": null,
+        "nvidia/nemotron-3.5-super-vl": [
+          "named"
+        ],
+        "qwen/qwen3.8-flash": [
+          "named"
+        ],
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "mistralai/mistral-large-2512": null,
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {}
+    }
+  ]
+}
