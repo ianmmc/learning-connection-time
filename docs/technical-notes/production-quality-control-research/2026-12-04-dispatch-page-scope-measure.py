@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Is the district-band gap a DISPATCH problem (hub vs school-level pages) or a DISCOVERY/CAPTURE problem?
+"""Does the district-band gap have a hub-vs-school-level DISPATCH population to act on, and what can this data attribute?
 
 The sibling script (`2026-12-04-unresolved-group-band-cost-measure.py`, imported here) found that of the
 production district-bands NOT complete (REQ-149), most hold NO unresolved council group ("missing evidence"),
@@ -38,23 +38,32 @@ checkout's `data/` when running from a worktree). Imports the LIVE production fu
         under `paths.ACQUISITION/extractions`, as the replay-floor script does): per rep the voter calls,
         `accepted` (method) and `unresolved` (reason); unresolved totals are checked against `school_fact`.
 
-Check-map
+Check-map  (each check states its own district population on its POPULATION line — they differ)
   D1  page scope without labels: stored `roster_school_names_hit`, its share of the district's roster keys,
       and the number of distinct bands among the re-derived hits, per human label class (canonical tier A/B,
-      labeled); threshold sweep "is hub" -> precision / recall (Wilson 95%) on DEV and TEST district halves
-      (sha256 of district id); the production `guessed_topology` hub test applied per record is one row.
-  D1b district level: the ingest's `district.guessed_topology` vs the labeled topology recomputed live with
-      `build_signals.derive_labeled_topology` (crosstab; hub recall / precision, DEV and TEST).
-  D2  per production rep: distinct schools returned (union over voters, `closing_argument._norm`), outcomes
-      (accepted by method; unresolved by class); unresolved rate and one-voter-only share by schools-returned,
-      label class, roster hits, and rep size (max voter prompt tokens; representation n_chars).
+      labeled; ~110 districts, NOT the 80 production districts); threshold sweep "is hub" -> precision / recall
+      (Wilson 95%) on DEV, TEST and POOLED district halves (sha256 of district id); the production
+      `guessed_topology` hub test applied per record is one row.
+  D1b district level (every district with records, ~131): the ingest's `district.guessed_topology` vs the labeled
+      topology recomputed live with `build_signals.derive_labeled_topology` (crosstab; hub recall / precision
+      DEV, TEST, POOLED; precision both WITH and WITHOUT never-reviewed districts, which carry no label at all).
+  D2  per production rep: distinct schools returned, outcomes (accepted by method; unresolved by class);
+      unresolved rate and one-voter-only share by schools-returned, label class, roster hits, rep size.
+      PRIMARY = LATEST run per rep (the merged state), bucketed by the PER-VOTER MAXIMUM of distinct schools. The
+      first version's all-runs / union-of-voters view is kept as SECONDARY, plus the 2x2 single-vs-multi rates
+      under each way of counting and the count of reps put in the '>=2' bucket only by spelling variants.
   D3  the not-complete district-bands: unsent canonical tier-A/B records by today's dispatch reason, those
-      plausibly concerning the band, and the split dispatch-rule gap vs discovery/capture gap — for all
-      not-complete bands and for those holding no unresolved group.
+      plausibly concerning the band, classed under BOTH priority orders (narrowing-first / never-dispatched-first);
+      Stage-6 narrowing holds split by whether the blocking record was already dispatched or itself never sent;
+      for the bands with NO unsent candidate (the residual), what was SENT for them (a sent record naming a
+      school of the band; unresolved groups held). Nothing here assigns the residual to discovery/capture.
   D4  hub-priority districts: winner's accepted bands vs served bands; incomplete bands with a held sibling
-      plausibly for that band.
-  D5  school-level reps (label school-level, or roster hits <= 1): >1 school returned; a school other than the
-      page's own (own = single intended school).
+      plausibly for that band. Districts whose winner was NEVER sent are UNTESTED, reported apart;
+      tested-and-failed is over winners actually sent.
+  D5  school-level reps: >1 school returned; a school other than the page's INTENDED (discovery-query) school.
+      PRIMARY = human label school-level; the roster-hits<=1 PROXY and the union are separate blocks. Counted at
+      rep-run, distinct-rep and distinct-record level; with the intended-school-named-on-the-page test and the
+      concentration by district.
   VERDICT: functions of the measured counts; NOTHING MEASURED wherever a population is empty.
 
 Caveats (read before acting on a number):
@@ -64,21 +73,25 @@ Caveats (read before acting on a number):
   * "Plausibly concerns band b" = a roster school it names, or the school whose discovery query found it, is
     in band b. A page naming a school is not a page carrying that school's times — an UPPER bound on
     usefulness; an unsent candidate is not proof the band would complete.
-  * D2 counts per production RUN (a rep re-extracted by a 7->6 or redo run counts once per run); label class is
-    the LIVE label, not the dispatch-time one.
-  * D5's own school needs exactly one intended school; "other-unresolved" = the fact's name differs from the
-    own school's key and does not resolve to a roster id — it may be the same school spelled differently.
+  * D3's class of a band with BOTH a narrowing-held and a never-dispatched in-band candidate depends on the
+    priority order — both are printed; neither is "the" answer. A prefer-recent hold's blocker is DERIVED
+    (its reason names none): non-rejected canonical records sharing an intended school with a newer content year.
+    "Behind an already-dispatched record" = every blocker was sent.
+  * D2's all-runs counts a rep once per production run (a 7->6 or redo re-run counts again; 850 runs are 505
+    reps); the merged state is the latest run. Label class is the LIVE label, not the dispatch-time one.
+  * D5's "own school" is the single INTENDED discovery-query school, not shown to be the page's school.
+    "other-unresolved" = the fact's name differs from the own school's key and does not resolve to a roster id.
 
-Findings at the 2026-12-04 run (RE-RUN for current numbers): 79 not-complete district-bands (46 with no
-unresolved group) reproduce the sibling script. Of the 79: 38 have an unsent tier-A/B candidate naming a
-school of that band (19 held by a Stage-6 narrowing pass, mostly hub-priority; 16 sendable today but never
-dispatched); 23 have only human/auto-rejected unsent records; 14 have no unsent tier-A/B record at all.
-Single-school reps leave 14.6% of groups unresolved, multi-school reps 40.9%; reps returning >= 2 schools
-carry 782/884 unresolved and 612/689 one-voter-only groups. Roster hits do not separate hubs from all
-other labeled pages (TEST precision <= ~30% at any threshold) — target_absent pages name as many roster
-schools as hubs do; hub vs school-level alone reaches ~58% precision at ~30% recall (TEST, small n).
-At DISTRICT level, `guessed_topology == 'hub'` finds 29/44 hub-bearing (district_hub|mixed) districts at
-72.5% precision — the district question is far easier than the per-page one.
+Findings at the 2026-12-04 run (RE-RUN for current numbers; first-version figures that were mislabelled are
+corrected on PR #1243): 79 not-complete district-bands (46 with no unresolved group) reproduce the sibling
+script. 38 of the 79 have an unsent tier-A/B candidate naming a school of that band; 37 have NO unsent
+candidate (23 only rejected, 14 none at all) — and 33 of those 37 have a SENT record naming a school of the
+band, 10 hold unresolved groups, so the residual is not a discovery/capture measurement. The 19 'Stage-6
+narrowing' bands are 7 under the opposite priority order; 10 of the 19 sit behind a record never sent. On
+the latest run per rep, single-school reps leave 16.2% of groups unresolved, multi-school reps 40.8%.
+Roster hits do not separate hubs from all other labeled pages (POOLED precision peaks at 33.9%, 21/62 at
+hits>=10; on TEST alone 29%); hub vs school-level alone reaches ~66% precision at ~35% recall (hits>=4, pooled). District level, `guessed_topology == 'hub'` finds 29/44 hub-bearing
+districts at 72.5% precision (76.3% over reviewed districts only).
 
 Usage:  LCT_DATA_ROOT=<main checkout>/data PYTHONPATH=. python3 \
           docs/technical-notes/production-quality-control-research/2026-12-04-dispatch-page-scope-measure.py
@@ -179,6 +192,32 @@ GAP_KIND = (("Stage-6 narrowing hold (hub-priority / sibling-variant / prefer-re
             ("other hold (benchmark-ineligible / already-extracted / other)", None))
 
 
+GAP_KIND_B = (GAP_KIND[1], GAP_KIND[0]) + GAP_KIND[2:]     # the opposite priority order
+
+
+def blockers(L, did, rec):
+    """The record(s) a Stage-6 narrowing hold sits BEHIND: hub-priority's winner / sibling-variant's winner (both in
+    the production reason string); prefer-recent's reason names none, so it is DERIVED — non-rejected canonical
+    records sharing an intended school with a strictly newer content year (`_prefer_recent_holds`' own predicate)."""
+    _, reason = L["rel"][did][rec["rec_key"]]
+    reason = reason or ""
+    if reason.startswith(S6.HUB_PRIORITY_REASON_PREFIX):
+        return [reason[len(S6.HUB_PRIORITY_REASON_PREFIX):]]
+    if reason.startswith("sibling-variant:"):
+        return [reason.split(":", 2)[2]]
+    if reason.startswith("stale-sibling:"):
+        y = S6._content_start_year(rec["signals"] or {})
+        mine = set(rec.get("intended_schools") or [])
+        out = []
+        for o in L["R"][did]:
+            yo = S6._content_start_year(o["signals"] or {})
+            if (o["rec_key"] != rec["rec_key"] and L["rel"][did].get(o["rec_key"], ("reject",))[0] != "reject"
+                    and mine & set(o.get("intended_schools") or []) and y is not None and yo is not None and yo > y):
+                out.append(o["rec_key"])
+        return out
+    return []
+
+
 # ----------------------------- load -----------------------------
 def roster_of(ddir):
     """(roster keys exactly as the ingest builds them, {key: set(bands)}) from the district's discovery.json."""
@@ -206,14 +245,39 @@ def school_bands(ddir):
 
 def rederive_hits(ddir, h, keys, processed):
     """Which roster keys the record's roster basis contains — compute_signals' own construction."""
+    basis = roster_basis(ddir, h, processed)
+    if basis is None:
+        return None
+    return sorted(rn for rn in keys if rn and rn in basis)
+
+
+def roster_basis(ddir, h, processed):
+    """The normalised roster basis text (`all_text`) of one record — ONE construction, shared by the hit
+    re-derivation and by D5's 'is the intended school named on the page' test. None = no processed row."""
     prec = processed.get(h)
     if prec is None:
         return None
     rdir = paths.RAW_CAPTURES / ddir / "captures" / h
     mp = rdir / "page.main.txt"
     main_text = mp.read_text(errors="replace") if mp.exists() else None
-    basis = SM.norm_document(BS.text_bases(rdir, prec.get("texts", []), main_text)["all_text"])
-    return sorted(rn for rn in keys if rn and rn in basis)
+    return SM.norm_document(BS.text_bases(rdir, prec.get("texts", []), main_text)["all_text"])
+
+
+_PROCESSED, _BASIS = {}, {}
+
+
+def page_basis(L, did, rec_key):
+    """Cached `roster_basis` for a canonical record (None when its processed row is missing)."""
+    if rec_key not in _BASIS:
+        ddir = L["ddirs"].get(did)
+        basis = None
+        if ddir:
+            if ddir not in _PROCESSED:
+                pj = paths.RAW_CAPTURES / ddir / "processed.json"
+                _PROCESSED[ddir] = {r["hash"]: r for r in json.loads(pj.read_text())} if pj.exists() else {}
+            basis = roster_basis(ddir, rec_key.split(":", 1)[1], _PROCESSED[ddir])
+        _BASIS[rec_key] = basis
+    return _BASIS[rec_key]
 
 
 def load():
@@ -310,7 +374,7 @@ def load():
     sb = {did: school_bands(ddirs[did]) for did in sorted(R) if ddirs.get(did)}
     return {"P": P, "R": R, "dtopo": dtopo, "rel": rel, "hub": hubinfo, "RH": RH, "agree": agree, "sent": sent,
             "sent_rf": sent_rf, "hmissing": hmissing, "nho": len(hos), "exts": exts, "sf_unres": sf_unres,
-            "acc_rec": acc_rec, "labels": labels, "rsig": rsig, "nchars": nchars, "sb": sb}
+            "acc_rec": acc_rec, "labels": labels, "rsig": rsig, "nchars": nchars, "sb": sb, "ddirs": ddirs}
 
 
 def record_bands(L, did, rec):
@@ -334,9 +398,9 @@ def load_reps(L):
         doc = json.loads(f.read_text())
         for r in (doc.get("district") or {}).get("reps") or []:
             voters = [cl for cl in r.get("calls") or [] if cl.get("role") == "voter"]
-            names = {CA._norm(fa.get("school_name") or fa.get("school") or "") for cl in voters
-                     for fa in cl.get("facts") or []}
-            names.discard("")
+            per_voter = [{CA._norm(fa.get("school_name") or fa.get("school") or "") for fa in cl.get("facts") or []}
+                         - {""} for cl in voters]
+            names = set().union(*per_voter) if per_voter else set()
             out = Counter()
             for a in r.get("accepted") or []:
                 m = a.get("method")
@@ -347,13 +411,19 @@ def load_reps(L):
                                                             "ends": u.get("ends") or {}})})] += 1
             sig, intended, _ = L["rsig"].get(r["rec_key"], ({}, [], None))
             reps.append({"did": e["district_id"], "eid": e["extraction_id"], "rec_key": r["rec_key"],
-                         "file": r.get("file"), "kind": r.get("kind"), "n_names": len(names), "out": out,
+                         "file": r.get("file"), "kind": r.get("kind"), "n_names": len(names),
+                         "n_max": max((len(v) for v in per_voter), default=0), "out": out,
                          "facts": [(x.get("band"), x.get("school"), "acc") for x in r.get("accepted") or []]
                          + [(x.get("band"), x.get("school"), "unres") for x in r.get("unresolved") or []],
                          "lc": lclass(L["labels"].get(r["rec_key"])), "rsh": sig.get("roster_school_names_hit"),
                          "intended": intended,
                          "ptok": max((cl.get("prompt_tokens") or 0 for cl in voters), default=0),
                          "nchars": L["nchars"].get((r["rec_key"], r.get("file")))})
+    last = {}
+    for r in reps:
+        last[(r["rec_key"], r["file"])] = max(last.get((r["rec_key"], r["file"]), r["eid"]), r["eid"])
+    for r in reps:
+        r["latest"] = last[(r["rec_key"], r["file"])] == r["eid"]
     return reps, missing
 
 
@@ -379,6 +449,9 @@ def d1(L):
     if not rows:
         print(f"  {NOTHING}")
         return None
+    print(f"  POPULATION: {len({x['did'] for x in rows})} districts holding >=1 human-labeled canonical tier-A/B record "
+          f"({len(rows)} records; of {len(L['R'])} districts with records, {len(L['P'])} production districts) — "
+          f"NOT the 80 production districts of D3/D4")
     voc = Counter((x["label"], x["lc"]) for x in rows)
     print("  label vocabulary found -> class: " + ", ".join(f"{lab}->{c} ({n})" for (lab, c), n in sorted(voc.items())))
     print(f"  re-derived roster hits agree with stored count: {dict(sorted(L['agree'].items()))} "
@@ -407,8 +480,8 @@ def d1(L):
     for pop_name, keep in (("hub vs all other labeled", lambda x: True),
                            ("hub vs school-level only", lambda x: x["lc"] in ("hub", "school_level"))):
         print(f"  -- sweep: {pop_name} --")
-        for hv in ("DEV", "TEST"):
-            xs = [x for x in rows if keep(x) and half(x["did"]) == hv]
+        for hv in ("DEV", "TEST", "POOLED"):
+            xs = [x for x in rows if keep(x) and (hv == "POOLED" or half(x["did"]) == hv)]
             pos = sum(x["lc"] == "hub" for x in xs)
             print(f"    [{hv}] records={len(xs)} hubs={pos} districts={len({x['did'] for x in xs})}")
             if not xs or not pos:
@@ -427,6 +500,8 @@ def d1b(L):
     recomputed live with `build_signals.derive_labeled_topology` over the canonical records' labels (the
     stored `district.labeled_topology` is reported alongside; it is only refreshed on a label write)."""
     print("\n== D1b: district topology — guessed_topology (signals) vs labeled_topology (human labels) ==")
+    print(f"  POPULATION: every district with canonical records ({len(L['R'])}), reviewed or not — a different "
+          f"population from D1 (labeled records only) and D3/D4 (production districts only)")
     rows = []
     for did in sorted(L["R"]):
         g, stored, nces = L["dtopo"].get(did, (None, None, None))
@@ -448,18 +523,25 @@ def d1b(L):
     hubish, persch = ("district_hub", "mixed"), ("per_school", "incomplete_coverage")
     hl = [r for r in rows if r[2] in hubish]
     pl = [r for r in rows if r[2] in persch]
+    unrev = {did for did in L["R"] if not any(r["label"] for r in L["R"][did])}   # never reviewed: no label at all
     tp = sum(1 for r in hl if r[1] == "hub")
     fp = sum(1 for r in rows if r[1] == "hub" and r[2] not in hubish)
-    print(f"  labeled hub-bearing (district_hub|mixed) guessed 'hub': recall {wilson(tp, len(hl))}; "
-          f"guessed 'hub' that is hub-bearing: precision {wilson(tp, tp + fp)}")
+    fp_rev = sum(1 for r in rows if r[1] == "hub" and r[2] not in hubish and r[0] not in unrev)
+    print(f"  labeled hub-bearing (district_hub|mixed) guessed 'hub': recall {wilson(tp, len(hl))}")
+    print(f"  guessed 'hub' that is hub-bearing: precision WITH never-reviewed districts counted as false "
+          f"positives {wilson(tp, tp + fp)}; WITHOUT them (reviewed districts only; {len(unrev)} never-reviewed "
+          f"districts, {fp - fp_rev} of them guessed 'hub') {wilson(tp, tp + fp_rev)}")
     print(f"  labeled per_school|incomplete_coverage guessed 'per_school': "
           f"{wilson(sum(1 for r in pl if r[1] == 'per_school'), len(pl))}")
-    for hv in ("DEV", "TEST"):
-        hh = [r for r in hl if half(r[0]) == hv]
+    for hv in ("DEV", "TEST", "POOLED"):
+        inh = (lambda d: True) if hv == "POOLED" else (lambda d, hv=hv: half(d) == hv)
+        hh = [r for r in hl if inh(r[0])]
         t = sum(1 for r in hh if r[1] == "hub")
-        f = sum(1 for r in rows if half(r[0]) == hv and r[1] == "hub" and r[2] not in hubish)
-        print(f"    [{hv}] hub recall {wilson(t, len(hh))}; hub precision {wilson(t, t + f)}")
-    return tp, len(hl), fp
+        f = sum(1 for r in rows if inh(r[0]) and r[1] == "hub" and r[2] not in hubish)
+        fr = sum(1 for r in rows if inh(r[0]) and r[1] == "hub" and r[2] not in hubish and r[0] not in unrev)
+        print(f"    [{hv}] hub recall {wilson(t, len(hh))}; hub precision with never-reviewed {wilson(t, t + f)}, "
+              f"without {wilson(t, t + fr)}")
+    return tp, len(hl), fp, fp_rev
 
 
 def d2(L, reps):
@@ -467,35 +549,51 @@ def d2(L, reps):
     if not reps:
         print(f"  {NOTHING}")
         return None
+    latest = [r for r in reps if r["latest"]]
     tot = Counter()
     for r in reps:
         tot.update(r["out"])
-    print(f"  production reps={len(reps)} (distinct (rec,file)={len({(r['rec_key'], r['file']) for r in reps})}); "
-          f"groups: " + ", ".join(f"{k}={tot.get(k, 0)}" for k in OUTC))
-    print(f"  receipt unresolved total={n_unres(tot)} vs school_fact production unresolved={L['sf_unres']} "
-          f"({'MATCH' if n_unres(tot) == L['sf_unres'] else 'MISMATCH'})")
+    ltot = Counter()
+    for r in latest:
+        ltot.update(r["out"])
+    runs_per = Counter((r["rec_key"], r["file"]) for r in reps)
+    print(f"  POPULATION: {len({r['did'] for r in reps})} production districts; {len(reps)} production rep-RUNS = "
+          f"{len(latest)} distinct (record, file) reps; {sum(1 for v in runs_per.values() if v > 1)} reps were run "
+          f"2-{max(runs_per.values())} times (7->6 / redo re-extractions).")
+    print(f"  ALL RUNS (each re-run counted again): groups " + ", ".join(f"{k}={tot.get(k, 0)}" for k in OUTC))
+    print(f"  receipt unresolved total over ALL runs={n_unres(tot)} vs school_fact production unresolved={L['sf_unres']} "
+          f"({'MATCH' if n_unres(tot) == L['sf_unres'] else 'MISMATCH'}) — school_fact counts every run, so this total "
+          f"overstates the unresolved groups a district-band actually holds")
+    print(f"  LATEST RUN PER REP (PRIMARY below): groups {sum(ltot.values())}, unresolved {n_unres(ltot)} "
+          f"({ltot['disagree:one_voter']} one-voter-only) — the merged state; all-runs figures are "
+          f"{n_unres(tot) / n_unres(ltot):.2f}x as large" if n_unres(ltot) else f"  LATEST RUN PER REP: {NOTHING}")
 
-    def table(title, key, order):
+    def bucket_rate(rs, key, buckets):
+        g = sum(sum(r["out"].values()) for r in rs if key(r) in buckets)
+        u = sum(n_unres(r["out"]) for r in rs if key(r) in buckets)
+        return g, u
+
+    def nb(n):
+        return "0" if n == 0 else "1" if n == 1 else "2-5" if n <= 5 else "6-15" if n <= 15 else "16+"
+
+    def table(title, rs, key, order):
         print(f"  by {title}:")
         print(f"    {'bucket':<14}{'reps':>5}{'w/unres':>8}{'groups':>7}{'unres':>6}{'2-voter':>8}   "
               f"{'unresolved rate (of groups)':<44}{'one-voter-only share (of unresolved)'}")
         out = {}
         for b in order:
-            rs = [r for r in reps if key(r) == b]
-            if not rs:
+            sub = [r for r in rs if key(r) == b]
+            if not sub:
                 print(f"    {str(b):<14}{NOTHING}")
                 continue
             o = Counter()
-            for r in rs:
+            for r in sub:
                 o.update(r["out"])
             g, u = sum(o.values()), n_unres(o)
-            print(f"    {str(b):<14}{len(rs):>5}{sum(1 for r in rs if n_unres(r['out'])):>8}{g:>7}{u:>6}"
+            print(f"    {str(b):<14}{len(sub):>5}{sum(1 for r in sub if n_unres(r['out'])):>8}{g:>7}{u:>6}"
                   f"{o['disagree:two_voter']:>8}   {wilson(u, g):<44}{wilson(o['disagree:one_voter'], u)}")
-            out[b] = (len(rs), g, u, o["disagree:one_voter"], o["disagree:two_voter"])
+            out[b] = (len(sub), g, u, o["disagree:one_voter"], o["disagree:two_voter"])
         return out
-
-    def nb(n):
-        return "0" if n == 0 else "1" if n == 1 else "2-5" if n <= 5 else "6-15" if n <= 15 else "16+"
 
     def rb(n):
         return "?" if n is None else "0" if n == 0 else "1" if n == 1 else "2-5" if n <= 5 else "6+"
@@ -506,17 +604,37 @@ def d2(L, reps):
     def cb(n):
         return "binary/none" if n is None else "<2k" if n < 2000 else "2k-10k" if n < 10000 else "10k-50k" \
             if n < 50000 else "50k+"
-    a = table("distinct schools returned (union over voters)", lambda r: nb(r["n_names"]), ("0", "1", "2-5", "6-15", "16+"))
-    table("rep label class (live label)", lambda r: r["lc"], LCLASSES)
-    table("stored roster_school_names_hit", lambda r: rb(r["rsh"]), ("0", "1", "2-5", "6+", "?"))
-    table("max voter prompt tokens", lambda r: tb(r["ptok"]), ("<2k", "2k-8k", "8k-32k", "32k+"))
-    table("representation n_chars", lambda r: cb(r["nchars"]), ("binary/none", "<2k", "2k-10k", "10k-50k", "50k+"))
+    print("  single-school (bucket 1) vs multi-school (>=2) unresolved rate under each way of counting "
+          "(the direction holds in all four; the absolute counts do not):")
+    for rn, rs in (("all runs", reps), ("latest run per rep", latest)):
+        for kn, key in (("union of voters' names", "n_names"), ("per-voter maximum", "n_max")):
+            g1, u1 = bucket_rate(rs, lambda r, key=key: nb(r[key]), ("1",))
+            gm, um = bucket_rate(rs, lambda r, key=key: nb(r[key]), ("2-5", "6-15", "16+"))
+            tag = "  <- PRIMARY" if rn.startswith("latest") and kn.startswith("per-voter") else ""
+            print(f"    {rn:<20}{kn:<24} single {wilson(u1, g1)}   multi {wilson(um, gm)}{tag}")
+    spur = [r for r in latest if r["n_names"] >= 2 and r["n_max"] <= 1]
+    sg = sum(sum(r["out"].values()) for r in spur)
+    print(f"  latest-run reps in the union '>=2 schools' bucket though NO single voter returned more than one school "
+          f"(two voters spelling one school differently): {len(spur)} reps, {sum(n_unres(r['out']) for r in spur)} "
+          f"unresolved of {sg} groups ({sum(r['out']['disagree:one_voter'] for r in spur)} one-voter-only) — this "
+          f"is a naming artefact, not a multi-school page")
+    print("  == PRIMARY tables: LATEST run per rep, bucketed by the PER-VOTER MAXIMUM of distinct schools ==")
+    a = table("max distinct schools returned by any ONE voter (latest run per rep)", latest, lambda r: nb(r["n_max"]),
+              ("0", "1", "2-5", "6-15", "16+"))
+    table("rep label class (live label; latest run per rep)", latest, lambda r: r["lc"], LCLASSES)
+    table("stored roster_school_names_hit (latest run per rep)", latest, lambda r: rb(r["rsh"]), ("0", "1", "2-5", "6+", "?"))
+    table("max voter prompt tokens (latest run per rep)", latest, lambda r: tb(r["ptok"]), ("<2k", "2k-8k", "8k-32k", "32k+"))
+    table("representation n_chars (latest run per rep)", latest, lambda r: cb(r["nchars"]),
+          ("binary/none", "<2k", "2k-10k", "10k-50k", "50k+"))
     one = Counter()
-    for r in reps:
+    for r in latest:
         if r["out"]["disagree:one_voter"]:
-            one[nb(r["n_names"])] += r["out"]["disagree:one_voter"]
-    print(f"  one-voter-only groups by schools-returned bucket: {dict(sorted(one.items()))} "
-          f"(share in reps returning >=6 schools: {pct(one['6-15'] + one['16+'], sum(one.values()))})")
+            one[nb(r["n_max"])] += r["out"]["disagree:one_voter"]
+    print(f"  one-voter-only groups by per-voter-max bucket (latest run): {dict(sorted(one.items()))} "
+          f"(share in reps whose one voter returned >=6 schools: {pct(one['6-15'] + one['16+'], sum(one.values()))})")
+    print("  == SECONDARY (the first version's view): ALL runs, UNION of voters' names — each re-run counted again ==")
+    table("distinct schools returned, union over voters (all runs)", reps, lambda r: nb(r["n_names"]),
+          ("0", "1", "2-5", "6-15", "16+"))
     return a
 
 
@@ -552,43 +670,96 @@ def d3(L):
     def cand(did):
         return [r for r in unsent.get(did, []) if L["rel"][did][r["rec_key"]][0] != "reject"]
 
+    NARROW = ("hub-priority hold", "sibling-variant hold", "prefer-recent hold")
     # (b)/(c) per band
     res = {}
     for pop_name, pop in (("all not-complete bands", fails), ("no-unresolved-group bands", nog)):
-        cls = Counter()
+        cls = {"A": Counter(), "B": Counter()}     # A: narrowing > never-dispatched ; B: the reverse
         by_reason = Counter()
         det = []
+        narrow_split = {"A": Counter(), "B": Counter()}
+        both = Counter()
+        resid = []
         for did, b, s in pop:
             cs = cand(did)
             inband = [r for r in cs if b in record_bands(L, did, r)]
             unknown = [r for r in cs if not record_bands(L, did, r)]
             rej = [r for r in unsent.get(did, []) if L["rel"][did][r["rec_key"]][0] == "reject"]
+            ks = {}
             if inband:
                 rcs = {reason_class(*L["rel"][did][r["rec_key"]]) for r in inband}
                 for r in inband:
                     by_reason[reason_class(*L["rel"][did][r["rec_key"]])] += 1
-                k = next(f"dispatch-rule gap: {name}" for name, members in GAP_KIND
-                         if members is None or rcs & set(members))
+                for o, kinds in (("A", GAP_KIND), ("B", GAP_KIND_B)):
+                    ks[o] = next(f"dispatch-rule gap: {name}" for name, members in kinds
+                                 if members is None or rcs & set(members))
+                nh = [r for r in inband if reason_class(*L["rel"][did][r["rec_key"]]) in NARROW]
+                bl = {r["rec_key"]: blockers(L, did, r) for r in nh}
+                if nh:
+                    if any(v and all(x in L["sent"] for x in v) for v in bl.values()):
+                        where = "behind an ALREADY-DISPATCHED record (every blocker sent)"
+                    elif any(bl.values()):
+                        where = "behind a record that was ITSELF NEVER SENT (>=1 blocker unsent)"
+                    else:
+                        where = "blocker not derivable"
+                    both[(where, "sendable-never-dispatched in-band record ALSO present"
+                          if "sendable today (never dispatched)" in rcs else "no such record")] += 1
+                    for o in ks:
+                        if ks[o].startswith("dispatch-rule gap: Stage-6"):
+                            narrow_split[o][where] += 1
             elif unknown:
-                k = "dispatch-rule gap?: unsent candidate, band unknown (no roster hit / intended school)"
+                ks = dict.fromkeys("AB", "dispatch-rule gap?: unsent candidate, band unknown (no roster hit / intended school)")
             elif cs:
-                k = "unsent candidates exist, but all concern OTHER bands"
+                ks = dict.fromkeys("AB", "unsent candidates exist, but all concern OTHER bands")
             elif rej:
-                k = "only human/auto-REJECTED unsent tier-A/B (no candidate)"
+                ks = dict.fromkeys("AB", "no unsent candidate: only human/auto-REJECTED unsent tier-A/B records")
+                resid.append((did, b))
             else:
-                k = "discovery/capture gap: no unsent tier-A/B record at all"
-            cls[k] += 1
+                ks = dict.fromkeys("AB", "no unsent candidate: no unsent tier-A/B record at all")
+                resid.append((did, b))
+            for o in "AB":
+                cls[o][ks[o]] += 1
             det.append((did, b, s, len(inband), len(unknown), len(cs), len(rej)))
         print(f"  (b)/(c) [{pop_name}] n={len(pop)}")
         if not pop:
             print(f"      {NOTHING}")
             continue
-        print("      (a band with in-band candidates is classed by its STRONGEST reason: narrowing > never-dispatched > "
-              "tier/label gate > other)")
-        for k, n in sorted(cls.items(), key=lambda kv: (-kv[1], kv[0])):
-            print(f"      {k:<100}{n:>4} ({pct(n, len(pop))})")
+        for o, title in (("A", "ORDER A — narrowing > never-dispatched > tier/label gate > other (the first version's)"),
+                         ("B", "ORDER B — never-dispatched > narrowing > tier/label gate > other")):
+            print(f"      {title}:")
+            for k, n in sorted(cls[o].items(), key=lambda kv: (-kv[1], kv[0])):
+                print(f"        {k:<100}{n:>4} ({pct(n, len(pop))})")
+        print("      (the two orders differ ONLY in bands that hold both a narrowing-held and a never-dispatched in-band "
+              "candidate; the order is a choice, not a measurement)")
         print(f"      in-band candidate (record, band) pairs by reason: {dict(sorted(by_reason.items()))}")
-        res[pop_name] = cls
+        for o in "AB":
+            ns = narrow_split[o]
+            print(f"      bands classed Stage-6 narrowing under ORDER {o}: {sum(ns.values())} — "
+                  f"{', '.join(f'{k}: {v}' for k, v in sorted(ns.items())) or NOTHING}")
+        print("      all bands holding a narrowing-held in-band candidate, by where the hold sits and whether a "
+              f"sendable-never-dispatched in-band record is ALSO present: {sum(both.values())}")
+        for (w, o2), v in sorted(both.items()):
+            print(f"        {w:<44}{o2:<56}{v:>4}")
+        print(f"      residual = bands with NO unsent candidate at all: {len(resid)}. What was SENT for them "
+              "(canonical records in a frozen production handoff, band via the same record_bands proxy as above; "
+              "a page naming a school is not a page carrying its times):")
+        if resid:
+            sent_in = {(d, b): [r for r in L["R"].get(d, []) if r["rec_key"] in L["sent"]
+                                and b in record_bands(L, d, r)] for d, b in resid}
+            ng = {(d, b): bool(BC.groups_in_band(P[d], b)) for d, b in resid}
+            named = sum(1 for k in resid if sent_in[k])
+            held = sum(1 for k in resid if ng[k])
+            print(f"        a sent record names a school of the band: {named}/{len(resid)}; none does: "
+                  f"{len(resid) - named}/{len(resid)}; hold >=1 unresolved council group: {held}/{len(resid)}; "
+                  f"sent-record-naming AND holding unresolved: {sum(1 for k in resid if sent_in[k] and ng[k])}")
+            print("        reading: " + (
+                f"{named} of {len(resid)} bands DID have a page naming one of their schools sent, so the absence of an "
+                "UNSENT candidate does not locate the gap in discovery/capture" if named else
+                "no band had a sent page naming its schools") + (
+                f"; the other {len(resid) - named} have neither an unsent candidate nor a sent page naming the band "
+                "(by this proxy)" if named and named < len(resid) else ""))
+        res[pop_name] = {"A": cls["A"], "B": cls["B"], "resid": (len(resid), sum(1 for k in resid if
+                         [r for r in L["R"].get(k[0], []) if r["rec_key"] in L["sent"] and k[1] in record_bands(L, k[0], r)]))}
         if pop_name == "no-unresolved-group bands":
             print("      per band (district band status: in-band cands / band-unknown cands / all cands / unsent rejects):")
             for did, b, s, a, u, cc, rj in det:
@@ -605,7 +776,10 @@ def d4(L):
         return None
     held_any = [did for did in hd if L["hub"][did][1]]
     print(f"  production districts with a labeled hub winner={len(hd)}; with >=1 sibling held behind it={len(held_any)}")
+    print(f"  POPULATION: {len(hd)} of the {len(P)} production districts have a labeled hub winner today; "
+          f"{len(held_any)} of them hold a sibling behind it (the D4 population)")
     n_bad, n_bad_ns, n_inc, n_inc_ns = 0, 0, 0, 0
+    t_bad, t_bad_ns, t_inc_ns = 0, 0, 0     # the same, restricted to districts whose hub winner WAS sent
     print(f"    {'district':<9}{'winner sent':>12}{'held':>5}  {'winner accepted bands':<30}"
           f"band status / held siblings plausibly for a not-complete band (of which ever sent)")
     for did in held_any:
@@ -627,6 +801,11 @@ def d4(L):
             n_inc_ns += bool(ns)
         n_bad += bad
         n_bad_ns += bad_ns
+        if w in L["sent"]:
+            t_bad += bad
+            t_bad_ns += bad_ns
+            t_inc_ns += sum(1 for b, s in P[did]["st"].items() if s != "complete" and any(
+                rk not in L["sent"] and b in record_bands(L, did, recs[rk]) for rk in holds if rk in recs))
         print(f"    {did:<9}{str(w in L['sent']):>12}{len(holds):>5}  {','.join(wb) or '-':<30}{' '.join(flags)}")
     served_cov = sum(1 for did in held_any if set(P[did]["st"]) <= L["acc_rec"].get(L["hub"][did][0], set()))
     wsent = sum(1 for did in held_any if L["hub"][did][0] in L["sent"])
@@ -637,11 +816,17 @@ def d4(L):
           f"{n_bad}/{len(held_any)} (not-complete bands in these districts={n_inc})")
     print(f"     ... where that held sibling was NEVER sent (not even by a 7->6 re-dispatch): {n_bad_ns}/{len(held_any)} "
           f"districts, {n_inc_ns} bands")
-    return n_bad, len(held_any), served_cov, n_bad_ns, n_inc_ns
+    print(f"  UNTESTED: hub winner was NEVER sent in {len(held_any) - wsent} of {len(held_any)} districts "
+          f"({', '.join(did for did in held_any if L['hub'][did][0] not in L['sent']) or '-'}) — hub-priority's "
+          f"presumption (the winner's facts serve the held siblings' bands) was not put to the test there")
+    print(f"  TESTED-AND-FAILED = winner SENT and a not-complete band with a held sibling plausibly for it: "
+          f"{t_bad}/{wsent} winners sent; of which the held sibling was NEVER sent: {wilson(t_bad_ns, wsent)} "
+          f"({t_inc_ns} bands)  [first version counted /{len(held_any)}: {n_bad_ns} never-sent, {n_bad} any]")
+    return n_bad, len(held_any), served_cov, n_bad_ns, n_inc_ns, wsent, t_bad, t_bad_ns, t_inc_ns
 
 
 def d5(L, reps):
-    print("\n== D5: school-level reps — more than one school / a school other than the page's own ==")
+    print("\n== D5: school-level reps — more than one school / a school other than the INTENDED (query) school ==")
     pop = [r for r in reps if r["lc"] == "school_level" or (r["rsh"] is not None and r["rsh"] <= 1)]
     if not pop:
         print(f"  {NOTHING}")
@@ -658,28 +843,36 @@ def d5(L, reps):
         sid = (info or {}).get("school_id") if (info or {}).get("rule") != "ambiguous" else None
         return k, sid
 
-    print(f"  reps (label school-level OR stored roster hits <= 1)={len(pop)}; by label class "
-          f"{dict(sorted(Counter(r['lc'] for r in pop).items()))}")
-    res = None
-    for sub_name, sub in (("label school-level", [r for r in pop if r["lc"] == "school_level"]),
-                          ("roster hits <= 1, any label", [r for r in pop if r["rsh"] is not None and r["rsh"] <= 1]),
-                          ("either (the D5 population)", pop)):
-        out = d5_one(L, sub, sub_name, ident)
-        if sub_name.startswith("either"):
-            res = out
-    return res
+    print(f"  POPULATION: {len({r['did'] for r in pop})} production districts; {len(pop)} rep-RUNS = "
+          f"{len({(r['rec_key'], r['file']) for r in pop})} distinct reps = {len({r['rec_key'] for r in pop})} records "
+          f"(the union of 'label school-level' and 'roster hits <= 1'); by label class "
+          f"{dict(sorted(Counter(r['lc'] for r in pop).items()))} — the roster-hit proxy admits human-labeled HUBS")
+    print("  'the page's own school' below = the SINGLE intended discovery-query school (`record.intended_schools`): "
+          "the school the SERP query was written for, NOT shown to be the school the page is about. A 'different "
+          "school' fact therefore also fits 'the query surfaced another school's page'; see the text test.")
+    out = {}
+    for sub_name, sub in (("PRIMARY: human label = school-level", [r for r in pop if r["lc"] == "school_level"]),
+                          ("PROXY: stored roster hits <= 1, any label (admits hub-labeled pages)",
+                           [r for r in pop if r["rsh"] is not None and r["rsh"] <= 1]),
+                          ("UNION of the two (the first version's D5 population)", pop)):
+        out[sub_name.split(":")[0].split(" ")[0]] = d5_one(L, sub, sub_name, ident)
+    return out
 
 
 def d5_one(L, pop, name, ident):
-    print(f"  -- {name}: reps={len(pop)} --")
+    print(f"  -- {name}: rep-runs={len(pop)} --")
     if not pop:
         print(f"    {NOTHING}")
         return None
+    rows = []
     multi = Counter()
     own = Counter()
     for r in pop:
         schools = {CA._norm(s) for _, s, _ in r["facts"] if s}
         multi["facts for >1 school" if len(schools) > 1 else ("1 school" if schools else "no fact")] += 1
+        row = {"did": r["did"], "rep": (r["rec_key"], r["file"]), "rk": r["rec_key"], "lc": r["lc"],
+               "latest": r["latest"], "der": False, "wrong": False, "txt": None, "txt_key": False}
+        rows.append(row)
         if len(r["intended"]) != 1:
             own["own school not derivable (intended schools != 1)"] += 1
             continue
@@ -700,21 +893,54 @@ def d5_one(L, pop, name, ident):
                 kinds.add("other-unresolved")
         if kinds == {"own"}:
             own["own school only"] += 1
+            k = "own school only"
         elif "own" in kinds:
-            own["own school + " + "/".join(sorted(kinds - {"own"}))] += 1
+            k = "own school + " + "/".join(sorted(kinds - {"own"}))
+            own[k] += 1
         else:
-            own["NOT own school: " + "/".join(sorted(kinds))] += 1
+            k = "NOT own school: " + "/".join(sorted(kinds))
+            own[k] += 1
+        row["der"] = True
+        row["wrong"] = k.startswith(("NOT own", "own school +")) and "other-resolved" in k
+        basis = page_basis(L, r["did"], r["rec_key"])
+        nk = SM.norm_school(sc)
+        row["txt"] = None if basis is None or not nk else nk in basis
+        hits = (L["RH"].get(r["rec_key"]) or {}).get("hits")
+        row["txt_key"] = bool(nk) and hits is not None and nk in hits
     for k, n in sorted(multi.items()):
         print(f"    {k:<40}{n:>5} ({pct(n, len(pop))})")
     k1 = multi["facts for >1 school"]
-    print(f"    reps returning facts for >1 school: {wilson(k1, len(pop))}")
-    print("  vs the page's own school (= its single intended discovery school; identity via resolve_school_identity):")
+    print(f"    rep-runs returning facts for >1 school: {wilson(k1, len(pop))}")
+    print("  vs the INTENDED (discovery-query) school; identity via resolve_school_identity:")
     for k, n in sorted(own.items(), key=lambda kv: (-kv[1], kv[0])):
         print(f"    {k:<64}{n:>5}")
-    der = sum(n for k, n in own.items() if not k.startswith(("own school not", "no fact")))
-    wrong = sum(n for k, n in own.items() if k.startswith(("NOT own", "own school +")) and "other-resolved" in k)
-    print(f"    derivable={der}; a fact for a DIFFERENT roster school (resolved id != own): {wilson(wrong, der)}")
-    return k1, len(pop), wrong, der
+    der = [x for x in rows if x["der"]]
+    wr = [x for x in der if x["wrong"]]
+    print(f"    RUN level: derivable={len(der)}; a fact for a DIFFERENT resolved roster school: {wilson(len(wr), len(der))}")
+    for lvl, key in (("distinct REP (record, file), wrong in any run", "rep"), ("distinct RECORD, wrong in any run", "rk")):
+        ds = {x[key] for x in der}
+        ws = {x[key] for x in wr}
+        print(f"    {lvl}: {wilson(len(ws), len(ds))}")
+    lat = [x for x in der if x["latest"]]
+    print(f"    latest run per rep only: {wilson(sum(x['wrong'] for x in lat), len(lat))}")
+    ot = [x for x in der if not x["wrong"]]
+    print(f"    is the INTENDED school's roster key among the record's re-derived roster hits (named on the page)?  "
+          f"'wrong' runs: {sum(x['txt_key'] for x in wr)}/{len(wr)}; all other derivable runs: "
+          f"{sum(x['txt_key'] for x in ot)}/{len(ot)}  (a markedly lower share for 'wrong' runs fits 'the query surfaced "
+          f"another school's page'; it does not by itself show the page was that school's)")
+    tw = [x for x in wr if x["txt"] is not None]
+    to = [x for x in ot if x["txt"] is not None]
+    print(f"      same test, looser (the normalised school name anywhere in the roster-basis text, roster key or not): "
+          f"'wrong' {sum(x['txt'] for x in tw)}/{len(tw)}; other {sum(x['txt'] for x in to)}/{len(to)}")
+    if wr:
+        print(f"    'wrong' runs by label class: {dict(sorted(Counter(x['lc'] for x in wr).items()))}")
+    byd = Counter(x["did"] for x in wr)
+    dd = Counter(x["did"] for x in der)
+    print(f"    concentration: 'wrong' runs come from {len(byd)} districts; top: "
+          + ", ".join(f"{d} {n}/{dd[d]}" for d, n in byd.most_common(5))
+          + f"; without the top 2: {sum(byd.values()) - sum(n for _, n in byd.most_common(2))}/"
+          f"{len(der) - sum(dd[d] for d, _ in byd.most_common(2))}")
+    return k1, len(pop), len(wr), len(der), len({x['rep'] for x in wr}), len({x['rk'] for x in wr})
 
 
 def main():
@@ -734,21 +960,26 @@ def main():
     r5 = d5(L, reps)
     print("\n== VERDICT ==")
     if r3:
-        for pop_name, cls in r3.items():
-            n = sum(cls.values())
-            disp = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap:"))
-            narrow = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: Stage-6"))
-            never = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: sendable"))
-            gate = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: Stage-5"))
-            unk = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap?"))
-            disc = sum(v for k, v in cls.items() if k.startswith("discovery/capture gap"))
-            rej = sum(v for k, v in cls.items() if k.startswith("only human/auto-REJECTED"))
-            rest = n - disp - unk - disc - rej
-            print(f"  [{pop_name}] n={n}: an unsent candidate for THIS band exists in {disp} ({pct(disp, n)}) — "
-                  f"Stage-6 narrowing {narrow}, sendable-but-never-dispatched {never}, Stage-5 tier/label gate {gate}, "
-                  f"other {disp - narrow - never - gate}; band unknown {unk}; only rejected unsent records {rej} "
-                  f"({pct(rej, n)}); no unsent tier-A/B record at all (discovery/capture) {disc} ({pct(disc, n)}); "
-                  f"other-band only {rest}")
+        for pop_name, d in r3.items():
+            n = sum(d["A"].values())
+            for o in "AB":
+                cls = d[o]
+                disp = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap:"))
+                narrow = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: Stage-6"))
+                never = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: sendable"))
+                gate = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap: Stage-5"))
+                unk = sum(v for k, v in cls.items() if k.startswith("dispatch-rule gap?"))
+                nrej = sum(v for k, v in cls.items() if k.startswith("no unsent candidate: only"))
+                nnone = sum(v for k, v in cls.items() if k.startswith("no unsent candidate: no unsent"))
+                rest = n - disp - unk - nrej - nnone
+                print(f"  [{pop_name}] order {o} n={n}: an unsent candidate for THIS band exists in {disp} "
+                      f"({pct(disp, n)}) — Stage-6 narrowing {narrow}, sendable-but-never-dispatched {never}, Stage-5 "
+                      f"tier/label gate {gate}, other {disp - narrow - never - gate}; band unknown {unk}; NO unsent "
+                      f"candidate {nrej + nnone} ({pct(nrej + nnone, n)}: only-rejected {nrej}, no unsent tier-A/B at "
+                      f"all {nnone}); other-band only {rest}")
+            nres, nsent = d["resid"]
+            print(f"  [{pop_name}] of the {nres} no-unsent-candidate bands, {nsent} have a SENT record naming a school "
+                  f"of the band (record_bands proxy) — the residual is not attributable to discovery/capture")
     else:
         print(f"  gap split: {NOTHING}")
     if r2:
@@ -758,10 +989,10 @@ def main():
         gm, um = sum(v[1] for v in multi), sum(v[2] for v in multi)
         gb, ub = sum(v[1] for v in big), sum(v[2] for v in big)
         tu, t1 = sum(v[2] for v in r2.values()), sum(v[3] for v in r2.values())
-        print(f"  collisions: unresolved rate single-school reps {wilson(one[2], one[1])}; >=2 schools {wilson(um, gm)}; "
-              f">=6 schools {wilson(ub, gb)}. Reps returning >=2 schools carry {um}/{tu} unresolved groups and "
-              f"{sum(v[3] for v in multi)}/{t1} one-voter-only groups; >=6 schools carry {ub}/{tu} and "
-              f"{sum(v[3] for v in big)}/{t1}")
+        print(f"  collisions (LATEST run per rep, per-voter-max bucket): unresolved rate single-school reps "
+              f"{wilson(one[2], one[1])}; >=2 schools {wilson(um, gm)}; >=6 schools {wilson(ub, gb)}. Reps with a voter "
+              f"returning >=2 schools carry {um}/{tu} unresolved groups and {sum(v[3] for v in multi)}/{t1} "
+              f"one-voter-only groups; >=6 schools carry {ub}/{tu} and {sum(v[3] for v in big)}/{t1}")
     else:
         print(f"  collisions: {NOTHING}")
     if r1:
@@ -774,24 +1005,38 @@ def main():
                 if best is None or f1 > best[0]:
                     best = (f1, name)
             if best:
-                tp, fp, pos = r1.get((pop_name, "TEST", best[1]), (0, 0, 0))
-                print(f"  page scope [{pop_name}]: best DEV-F1 rule '{best[1]}' (DEV F1={best[0]:.2f}) on TEST -> "
-                      f"precision {wilson(tp, tp + fp)}, recall {wilson(tp, pos)}")
+                parts = []
+                for hv in ("DEV", "TEST", "POOLED"):
+                    tp, fp, pos = r1.get((pop_name, hv, best[1]), (0, 0, 0))
+                    parts.append(f"{hv} precision {wilson(tp, tp + fp)}, recall {wilson(tp, pos)}")
+                print(f"  page scope [{pop_name}]: best DEV-F1 rule '{best[1]}' (DEV F1={best[0]:.2f}): "
+                      + "; ".join(parts))
             else:
                 print(f"  page scope [{pop_name}]: {NOTHING}")
     else:
         print(f"  page scope: {NOTHING}")
     if r1b and r1b[1]:
-        print(f"  district topology: guessed 'hub' recovers {r1b[0]}/{r1b[1]} hub-bearing districts "
-              f"(precision {wilson(r1b[0], r1b[0] + r1b[2])})")
+        print(f"  district topology (all {len(L['R'])} districts with records): guessed 'hub' recovers {r1b[0]}/{r1b[1]} "
+              f"hub-bearing districts; precision {wilson(r1b[0], r1b[0] + r1b[2])} counting never-reviewed districts as "
+              f"false positives, {wilson(r1b[0], r1b[0] + r1b[3])} over reviewed districts only")
     else:
         print(f"  district topology: {NOTHING}")
     if r4:
-        print(f"  hub-priority: {r4[0]}/{r4[1]} held-sibling districts have a not-complete band with a held sibling "
-              f"plausibly for it ({r4[3]} with one NEVER sent, {r4[4]} bands); the winner's own facts cover every "
-              f"served band in {r4[2]}/{r4[1]}")
+        print(f"  hub-priority: winner never sent in {r4[1] - r4[5]}/{r4[1]} held-sibling districts (untested). Of the "
+              f"{r4[5]} winners sent, {r4[6]} have a not-complete band with a held sibling plausibly for it, {r4[7]} "
+              f"with that sibling NEVER sent ({r4[8]} bands); all-district figures: {r4[0]}/{r4[1]}, {r4[3]} never "
+              f"sent. The winner's own facts cover every served band in {r4[2]}/{r4[1]}")
+    else:
+        print(f"  hub-priority: {NOTHING}")
     if r5:
-        print(f"  school-level reps returning >1 school: {r5[0]}/{r5[1]}; a different roster school: {r5[2]}/{r5[3]}")
+        for k, v in r5.items():
+            if v:
+                print(f"  school-level reps [{k}]: >1 school {v[0]}/{v[1]} runs; a different resolved roster school "
+                      f"{v[2]}/{v[3]} runs = {v[4]} distinct reps = {v[5]} records")
+            else:
+                print(f"  school-level reps [{k}]: {NOTHING}")
+    else:
+        print(f"  school-level reps: {NOTHING}")
 
 
 if __name__ == "__main__":
