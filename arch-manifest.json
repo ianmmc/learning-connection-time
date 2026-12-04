@@ -216,6 +216,12 @@
         "stage": null,
         "producer": "infrastructure/acquisition/process_governance/council_lab/scorecard.py",
         "role": "Council Lab extract-image scorecard (one per run): candidate solo/council recall vs gate@8-approved facts, spend; audit-only"
+      },
+      {
+        "basename": "council_lab_image_designs",
+        "stage": null,
+        "producer": "infrastructure/acquisition/process_governance/council_lab/scorecard.py",
+        "role": "Council Lab image-council designs scorecard (one per run): d1/d2/d3 recall, precision, loss diagnosis, spend; audit-only"
       }
     ]
   },
