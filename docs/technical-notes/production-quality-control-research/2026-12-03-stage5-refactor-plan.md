@@ -433,3 +433,35 @@ only (Stage 7 extraction keeps 2-of-3-or-escalate). Measured by the Council Lab 
 - Image-council voter: NOT decided — Ian asked for a wider test (first run: 4 candidates, one fixed
   voter and judge; every council scored below its best single reader).
 - Production OpenRouter calls stop sending `HTTP-Referer` / `X-Title` (Ian).
+
+### Requirement (2026-12-04, Ian): Stage 5 identifies topology
+
+Stage 5 must identify how a district publishes its schedules, deterministically and without a human
+label, so that dispatch (Stage 6) and council choice (Stage 7) can differ by it. At minimum it
+separates **district hubs**, **sets of school-level pages** and **handbooks**; these may warrant
+different councils. Basis: Ian's hands-on review experience at gate@5.
+
+What prompted it (`2026-12-04-unresolved-group-band-cost-measure.py`, 80 production districts):
+- 46 of the 79 district-bands that are not complete hold no unresolved council group. Council
+  non-agreement is not what blocks them; whether the evidence was never captured or was captured and
+  then held by a Stage 6 rule is being measured.
+- Accepting every unresolved group at a single voter's time (an upper bound) completes 11 bands and
+  moves districts with every served band complete from 36 to 40. Name matching is therefore lower
+  priority than dispatch construction.
+
+What exists today:
+- Hub identity is a human label only (`HUB_LABELS`, `stage6_dispatch._hub_priority_holds`). With
+  tagging paused nothing is a hub (P0: 41 of 131 districts lose their hub winner).
+- `district.guessed_topology` is a coarse deterministic guess from `roster_school_names_hit`, which
+  the code itself calls noisy; nothing downstream acts on it.
+
+Open, not decided here:
+- **Two grains.** A district has a topology; a record has a scope (hub page, one school's page,
+  handbook). Routing to a council is per representation, so the record grain is what Stage 7 needs
+  and the district grain is what Stage 6's send strategy needs. Which grain the requirement names,
+  or both, is Ian's call.
+- **Accuracy bar and vocabulary** wait on `2026-12-04-dispatch-page-scope-measure.py` (the roster
+  signal against existing human labels).
+- **Different councils per class** is a Council Lab question (composition is never guessed).
+- **Ledger entry.** Not yet written to `REQUIREMENTS.yaml`; whether this amends REQ-113 / REQ-116
+  or stands alone is decided when the measurement is in.
