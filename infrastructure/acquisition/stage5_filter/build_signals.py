@@ -1165,6 +1165,9 @@ _SIGNAL_CREATE_DDL = [
     # PR #248 review: the #211 reject-population query (exploration_live) filters record on tier='D'
     # from save_label's transaction — index it, or that's a full-scan join on the hottest write path.
     "CREATE INDEX IF NOT EXISTS ix_record_tier ON record (tier)",
+    # #1148: representation had no index, and the gate@6 candidates query probes it per record
+    # (release.HAS_SENDABLE_REP_WHERE); so do the release loaders' `rec_key = ANY(:k)` reads.
+    "CREATE INDEX IF NOT EXISTS ix_representation_rec_key ON representation (rec_key)",
 ]
 # Additive column migrations for the never-dropped incremental path: a table created before a column
 # existed won't pick it up from CREATE IF NOT EXISTS, so ensure_signal_schema applies these too. (The
