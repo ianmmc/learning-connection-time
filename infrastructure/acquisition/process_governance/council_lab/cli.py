@@ -158,8 +158,9 @@ def run_screen(args, rows=None) -> dict:
                      "latency_p50_ms_pinned": percentile([b.get("latency_ms") for b in pnd], 50),
                      "providers_served_unpinned": dict(Counter(str(a.get("provider")) for a in unp)),
                      "providers_served_pinned": dict(Counter(str(b.get("provider")) for b in pnd)),
-                     "seed_sent": bool(SCR.settings_for(model)["seed"]
-                                       and CLI.supports(catalog.get(model, {}), "seed"))})
+                     # unknown offline (no catalog loaded): None, not a false "no"
+                     "seed_sent": (bool(SCR.settings_for(model)["seed"]
+                                        and CLI.supports(catalog.get(model, {}), "seed")) if catalog else None)})
     n_measured = sum(t["n"] for t in test_cards)
     body = {"prompt_version": SCR.PROMPT_VERSION,
             "planning_bar": {"recall": args.bar_recall, "specificity": args.bar_spec},
