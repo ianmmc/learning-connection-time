@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import random
 import sys
-import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -272,14 +271,27 @@ def _rule_comparison(args, rules: list, test, verdicts, models) -> list:
 
 
 # ------------------------------------------------------------------ extract-image
+def _pool(units: list, split: str, limit) -> list:
+    """THE record pool of the image tasks (#1239): every unit stamped with its district split, then the
+    `split` subset in the seeded shuffle order, cut to `limit`."""
+    by_district = SCR.split_districts([u["district_id"] for u in units], force_dev=())
+    for u in units:
+        u["split"] = by_district[u["district_id"]]
+    pool = [u for u in units if split == "all" or u["split"] == split]
+    random.Random(XI.SEED).shuffle(pool)
+    return pool[:limit] if limit else pool
+
+
+def _extract_cache():
+    """THE extraction response cache of the image tasks (#1232): the lab's own, with the 2026-12-02
+    stage5-sieve responses as a read-only prior under the same request key."""
+    return CACHE.ResponseCache(CACHE.ROOT, "extract", priors=[
+        (paths.DATA_ROOT / "cache" / "stage5-sieve" / "extract", lambda r: {**r, "source": "prior:stage5-sieve"})])
+
+
 def run_extract_image(args, units=None) -> dict:
     units = units if units is not None else XI.load_reference()
-    split = SCR.split_districts([u["district_id"] for u in units], force_dev=())
-    for u in units:
-        u["split"] = split[u["district_id"]]
-    pool = [u for u in units if args.split == "all" or u["split"] == args.split]
-    random.Random(XI.SEED).shuffle(pool)
-    pool = pool[:args.limit] if args.limit else pool
+    pool = _pool(units, args.split, args.limit)
     ref_fp = fingerprint(XI.reference_items(pool))
     rid = SC.run_id("extract-image", ref_fp)
     lab, gov, catalog = _lab(args, "extract-image", rid)
@@ -296,14 +308,12 @@ def run_extract_image(args, units=None) -> dict:
         _check_family(cands, anchor, judge)
         if gov is not None:
             _check_candidates(cands, anchor, judge, catalog)
-    cache = CACHE.ResponseCache(CACHE.ROOT, "extract", priors=[
-        (paths.DATA_ROOT / "cache" / "stage5-sieve" / "extract", lambda r: {**r, "source": "prior:stage5-sieve"})])
+    cache = _extract_cache()
     pid = XI.prompt_id_for(cfg, anchor or cands[0])
     labels = None if args.no_context else _live_labels()
     ctxs = {d: (R7.consensus_context_for_district(d, labels) if labels is not None else None)
             for d in sorted({u["district_id"] for u in pool})}
     pins = _parse_pins(args.pin)
-    jlock = threading.Lock()
 
     def one(u):
         try:
@@ -315,11 +325,10 @@ def run_extract_image(args, units=None) -> dict:
                                     pins.get(m)) for m in readers}
         jbox = {}
 
-        def get_judge():
-            with jlock:
-                if "rec" not in jbox:
-                    jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
-                                                  XI.prompt_id_for(cfg, judge), pins.get(judge))
+        def get_judge():                # one record = one thread: no lock (#1238)
+            if "rec" not in jbox:
+                jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
+                                              XI.prompt_id_for(cfg, judge), pins.get(judge))
             return jbox["rec"]
         rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
         solo, councils = {}, {}
@@ -378,43 +387,43 @@ def run_image_designs(args, units=None) -> dict:
     diags = ID.parse_designs([f"d1:{d}" for d in (args.diagnose or [])])
     designs += [d for d in diags if d not in designs]
     units = units if units is not None else XI.load_reference()
-    split = SCR.split_districts([u["district_id"] for u in units], force_dev=())
-    for u in units:
-        u["split"] = split[u["district_id"]]
-    pool = [u for u in units if args.split == "all" or u["split"] == args.split]
-    random.Random(XI.SEED).shuffle(pool)
-    pool = pool[:args.limit] if args.limit else pool
+    pool = _pool(units, args.split, args.limit)
+    readers = ID.design_models(designs)
+    verifiers = [ms[1] for k, ms in designs if k == "d4"]
+    judges = [ms[2] for k, ms in designs if k == "d1"]
+    pins = _parse_pins(args.pin)
+    for m in pins:                                          # #1231: a pin is honoured or refused, never ignored
+        if m not in readers + verifiers + judges:
+            raise SystemExit(f"--pin: {m!r} is not a model of any --design / --diagnose")
     ref_fp = fingerprint(XI.reference_items(pool))
     rid = SC.run_id("image-designs", ref_fp)
     lab, gov, catalog = _lab(args, "image-designs", rid)
     usage_before = CLI.key_usage() if gov else None
     cfg = C6.get("image")
-    readers = ID.design_models(designs)
     scored = [x for k, ms in designs for x in ([("d4a", ms), ("d4b", ms)] if k == "d4" else [(k, ms)])]
     if gov is not None:
-        _check_vision(readers + [ms[2] for k, ms in designs if k == "d1"]
-                      + [ms[1] for k, ms in designs if k == "d4"], catalog)
-    cache = CACHE.ResponseCache(CACHE.ROOT, "extract")
+        _check_vision(readers + judges + verifiers, catalog)
+    cache = _extract_cache()
     labels = _live_labels()
     ctxs = {d: R7.consensus_context_for_district(d, labels) for d in sorted({u["district_id"] for u in pool})}
-    jlock = threading.Lock()
 
     def one(u):
         try:
             content = R7.resolve_content(u["ddir"], u["rec_key"], u["file"], XI.KIND)
         except OSError as e:
             return {"rec_key": u["rec_key"], "error": f"unreadable: {e}"}
-        calls = {m: XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m))
-                 for m in readers}
+        calls = {m: XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m),
+                                    pins.get(m)) for m in readers}
         rows = {m: XI.rows_of(c) for m, c in calls.items()}
         jcache = {}
 
-        def get_judge(m):
-            with jlock:
-                if m not in jcache:
-                    jcache[m] = XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m))
+        def get_judge(m):               # one record = one thread: no lock (#1238)
+            if m not in jcache:
+                jcache[m] = XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m),
+                                            pins.get(m))
             return jcache[m]
         rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
+        roster = (rep_ctx or {}).get("roster_recs")
         res = {}
         for k, ms in [d for d in designs if d[0] == "d4"]:
             reader_rows = rows.get(ms[0])
@@ -422,21 +431,21 @@ def run_image_designs(args, units=None) -> dict:
                 res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
                 continue
             facts = XI.solo_facts(reader_rows)
-            vrec = ID.call_verify(lab, cache, ms[1], facts, content, catalog.get(ms[1], {})) if facts else \
-                {"ok": True, "content": '{"rows": []}', "cost": 0.0, "latency_ms": 0}
-            if vrec is None or vrec.get("refused"):
+            vrec = ID.call_verify(lab, cache, ms[1], facts, content, catalog.get(ms[1], {}), pins.get(ms[1])) \
+                if facts else {"ok": True, "content": '{"rows": []}', "cost": 0.0, "latency_ms": 0}
+            if vrec is None or vrec.get("refused") or not vrec.get("ok"):     # #1229: a failure is unmeasured
                 res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
                 continue
             base = calls[ms[0]] or {}
             for label, loose in (("d4a", False), ("d4b", True)):
-                v = ID.apply_verdicts(facts, vrec.get("content") if vrec.get("ok") else "", accept_corrections=loose)
+                v = ID.apply_verdicts(facts, vrec.get("content"), accept_corrections=loose)
                 res[(label, ms)] = {"measured": True, **XI.match(u["truth"], v["accepted"]),
-                                    "precision": ID.precision(u["truth"], v["accepted"]), "n_unresolved": 0,
+                                    "precision": ID.precision(u["truth"], v["accepted"], roster), "n_unresolved": 0,
                                     "judged": False, "verdicts": v["counts"],
                                     "cost": (base.get("cost") or 0) + (vrec.get("cost") or 0),
                                     "latency_ms": (base.get("latency_ms") or 0) + (vrec.get("latency_ms") or 0)}
         for dz in [d for d in designs if d[0] != "d4"]:
-            r = ID.run_design(dz, rows, rep_ctx, get_judge)
+            r = ID.run_design(dz, calls, rep_ctx, get_judge)
             if not r["measured"]:
                 res[dz] = {"measured": False}
                 continue
@@ -445,15 +454,16 @@ def run_image_designs(args, units=None) -> dict:
             lat = max((c or {}).get("latency_ms") or 0 for c in used) + \
                 (((r["judge_rec"] or {}).get("latency_ms") or 0) if r["judged"] else 0)
             res[dz] = {"measured": True, **XI.match(u["truth"], r["accepted"]),
-                       "precision": ID.precision(u["truth"], r["accepted"]), "n_unresolved": len(r["unresolved"]),
-                       "judged": r["judged"], "cost": cost, "latency_ms": lat}
+                       "precision": ID.precision(u["truth"], r["accepted"], roster),
+                       "n_unresolved": len(r["unresolved"]), "judged": r["judged"], "cost": cost, "latency_ms": lat}
             if dz in diags:
                 jrows = XI.rows_of(r["judge_rec"]) if r["judged"] else None
-                res[dz]["loss"] = ID.diagnose_loss(u["truth"], rows, list(dz[1][:2]), dz[1][2], jrows,
-                                                   r["accepted"])
+                res[dz]["loss"] = ID.diagnose_loss(u["truth"], rows, list(dz[1][:2]), jrows, r["accepted"])
         return {"rec_key": u["rec_key"], "n_truth": len(u["truth"]), "designs": res}
 
-    results = [r for r in _parallel([(lambda u=u: one(u)) for u in pool], args.workers) if not r.get("error")]
+    results = _parallel([(lambda u=u: one(u)) for u in pool], args.workers)
+    unreadable = [r["rec_key"] for r in results if r.get("error")]                    # #1230: reported, unmeasured
+    results = [r for r in results if not r.get("error")]
     table = []
     for dz in scored:
         rs = [r["designs"][dz] for r in results if r["designs"][dz]["measured"]]
@@ -462,7 +472,7 @@ def run_image_designs(args, units=None) -> dict:
         for r in rs:
             pc.update(r["precision"])
         row = {"design": dz[0], "models": list(dz[1]), "n_records": len(rs), "n_truth_facts": len(hits),
-               "n_unmeasured": sum(1 for r in results if not r["designs"][dz]["measured"]),
+               "n_unmeasured": sum(1 for r in results if not r["designs"][dz]["measured"]) + len(unreadable),
                "fact_recall": _rate(sum(1 for x in hits if x), len(hits)),
                "precision": _rate(pc["correct"], pc["correct"] + pc["wrong"]),
                "accepted_correct": pc["correct"], "accepted_wrong": pc["wrong"],
@@ -487,7 +497,8 @@ def run_image_designs(args, units=None) -> dict:
     reference = {"name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts; production's best image",
                  "fingerprint": ref_fp, "n_records_run": len(pool), "split": args.split,
                  "n_truth_facts_run": sum(len(u["truth"]) for u in pool)}
-    body = {"designs": table, "definitions": ID.__doc__, "tolerance_min": XI.AGG.TOL,
+    body = {"designs": table, "definitions": ID.__doc__, "tolerance_min": XI.AGG.TOL, "pins": pins,
+            "unreadable": unreadable,
             "verify_prompt": ID.VERIFY_PROMPT if any(k == "d4" for k, _ in designs) else None}
     payload = SC.build("image-designs", rid, reference, n_measured, body, _spend_block(gov, lab, usage_before))
     payload["receipt_path"] = str(SC.write("image-designs", payload)) if not args.no_receipt else None
