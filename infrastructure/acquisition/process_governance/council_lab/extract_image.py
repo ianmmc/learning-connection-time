@@ -222,7 +222,8 @@ def _telemetry(calls: list) -> dict:
             "latency_ms": {"p50": percentile([(c or {}).get("latency_ms") for c in calls], 50),
                            "p90": percentile([(c or {}).get("latency_ms") for c in calls], 90)},
             # str keys: a refused call has no kind (None) and the receipt writer sorts keys
-            "error_kinds": dict(Counter(str((c or {}).get("error_kind")) for c in calls if c and not c.get("ok")))}
+            "error_kinds": dict(Counter("refused(budget)" if c.get("refused") else str(c.get("error_kind"))
+                                        for c in calls if c and not c.get("ok")))}
 
 
 def _parses(content) -> bool:

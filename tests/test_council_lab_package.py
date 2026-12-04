@@ -25,6 +25,30 @@ REPO = Path(__file__).resolve().parents[1]
 BAKEOFF = REPO / "docs/technical-notes/production-quality-control-research/2026-12-01-stage5-classifier-bakeoff-measure.py"
 
 
+@pytest.fixture(autouse=True)
+def _no_network_catalog(monkeypatch):
+    """Offline runs read the public catalog to build request keys; the suite never touches the network."""
+    monkeypatch.setattr(CLI, "fetch_catalog", lambda: {})
+
+
+def test_offline_lab_builds_the_same_request_key_as_a_paid_run(monkeypatch):
+    """A seed-capable model's image request carries the seed only when the catalog says so — an offline
+    replay without the catalog built a different key and missed every cached paid response."""
+    cat = {"g/m": {"supported_parameters": ["seed"]}}
+    monkeypatch.setattr(CLI, "fetch_catalog", lambda: cat)
+    lab, gov, catalog = CLIMOD._lab(_args(), "extract-image", "rid")
+    assert gov is None and catalog == cat and lab.catalog == cat
+    seen = []
+
+    class _Lab:
+        def call(self, cache, key, model, est, invoke, meta=None):
+            seen.append(key)
+    content = "data:image/png;base64,AAAA"
+    XI.call_extract(_Lab(), None, "g/m", content, catalog["g/m"], "p")
+    XI.call_extract(_Lab(), None, "g/m", content, {}, "p")
+    assert seen[0] != seen[1]          # the seed is part of the request, so the catalog must be present
+
+
 def _res(**kw):
     base = dict(model="m", ok=True, content='{"contains_bell_schedule": true}', cost_usd=0.001,
                 latency_ms=10, generation_id="gen-1", provider="P")
@@ -406,5 +430,5 @@ def test_image_telemetry_is_receipt_serializable_with_mixed_error_kinds(tmp_path
              {"ok": False, "error_kind": "transient", "cost": 0.0, "latency_ms": 3},
              {"refused": True, "ok": False}]
     tel = XI._telemetry(calls)
-    assert tel["error_kinds"] == {"transient": 1, "None": 1}
+    assert tel["error_kinds"] == {"transient": 1, "refused(budget)": 1}
     SC.write("extract-image", SC.build("extract-image", "r", {"fingerprint": "f"}, 1, {"t": tel}, {}), ddir=tmp_path)

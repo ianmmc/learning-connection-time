@@ -38,7 +38,15 @@ def _lab(args, task: str, rid: str):
     """(Lab, governor|None, catalog). Offline unless --spend; --spend requires --cap-usd."""
     CLI.strip_attribution()
     if not args.spend:
-        return Lab(governor=None, catalog={}), None, {}
+        # The public catalog decides request fields (seed, reasoning) and so the cache KEY: an offline
+        # replay must build the identical request the paid run built, or every seeded call misses.
+        try:
+            catalog = CLI.fetch_catalog()
+        except Exception as e:  # noqa: BLE001 — offline without network: keys of seed-capable models differ
+            print(f"[offline] catalog unavailable ({type(e).__name__}); cache keys may not match paid runs",
+                  flush=True)
+            catalog = {}
+        return Lab(governor=None, catalog=catalog), None, catalog
     if args.cap_usd is None:
         raise SystemExit("--spend requires --cap-usd (the hard cap for this scope)")
     R7._require_key()
