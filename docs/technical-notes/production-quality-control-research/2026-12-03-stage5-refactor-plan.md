@@ -455,13 +455,27 @@ What exists today:
 - `district.guessed_topology` is a coarse deterministic guess from `roster_school_names_hit`, which
   the code itself calls noisy; nothing downstream acts on it.
 
+Decided (Ian, 2026-12-04): **record grain.** The requirement is on the record, not the district.
+- Stage 5 records each record's **coverage**: which roster schools, and so which bands, it names.
+  Today only the count is stored (`roster_school_names_hit`); the set is what is needed.
+- Stage 6's hub rule becomes a coverage rule: send the best record, keep sending until every served
+  band is covered. A band that is not complete while a held sibling names one of its schools is a
+  7→6 trigger (#1242).
+- A second record-level fact, "names more than one school", is what Stage 7 council choice reads.
+  Handbook stays a record-level class.
+- District topology is derived from its records' coverage and is not a separate input.
+- A per-record "is a hub" label is NOT the mechanism. Measured
+  (`2026-12-04-dispatch-page-scope-measure.py`): from roster-name counts it reaches at most 29%
+  precision against all labelled pages, because rejected pages name as many schools as hubs do and
+  29% of labelled hubs name no roster school.
+
+Known limit: naming a school is not carrying its times. Coverage is a claim about what a record
+could yield, checked by what Stage 7 returns.
+
 Open, not decided here:
-- **Two grains.** A district has a topology; a record has a scope (hub page, one school's page,
-  handbook). Routing to a council is per representation, so the record grain is what Stage 7 needs
-  and the district grain is what Stage 6's send strategy needs. Which grain the requirement names,
-  or both, is Ian's call.
-- **Accuracy bar and vocabulary** wait on `2026-12-04-dispatch-page-scope-measure.py` (the roster
-  signal against existing human labels).
+- **How coverage is read.** Deterministic roster-name matching is the starting point. Whether a paid
+  school-listing step is needed, and whether it is separate from the screening council, waits on
+  measuring the deterministic set against the schools Stage 7 actually returned.
 - **Different councils per class** is a Council Lab question (composition is never guessed).
 - **Ledger entry.** Not yet written to `REQUIREMENTS.yaml`; whether this amends REQ-113 / REQ-116
-  or stands alone is decided when the measurement is in.
+  or stands alone is Ian's call once the data flow is agreed.
