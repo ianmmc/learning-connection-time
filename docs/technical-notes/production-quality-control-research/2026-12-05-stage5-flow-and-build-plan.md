@@ -74,7 +74,7 @@ All Ian's, 2026-12-04 or 2026-12-05, reached while working through the drawing.
 | D5 | **Keywords need no new step.** The 18 `stage5_positive_kw` phrases already feed the tier. | G2: keyword present on 81.1% of targets, 34.1% of non-targets. |
 | D6 | **No paid school-lister.** Schools are listed by script. Reopen only on a measurement showing need. | A script list from sent text covers about 9 pages in 10 (#1245's script). |
 | D7 | **Suppress, then count.** Confounding regions are removed before times are counted. The text sent to the council is never trimmed. | Replaces "negative detectors lower the tier". Sending only a chosen region lost 26% of facts (2026-12-01). |
-| D8 | **Sequencing of suppression.** Districts already at Stage 5 proceed without it. It must be built before any NEW batch enters the pipeline. | Suppression needs the capture sidecar (#864), which cannot be produced for the 5,193 existing web captures. |
+| D8 | **Sequencing of suppression.** Districts already at Stage 5 proceed without it. It must be built before any NEW batch enters the pipeline. | Suppression needs the capture sidecar (#864). **Corrected 2026-12-05:** the sidecar capture and its Python reader are already merged (PR #1166, `page.dom.json.gz`, `common/dom_sidecar.py`), but no capture has run since, so ZERO sidecar files exist on disk and none can be produced for the 5,193 existing web captures without recapturing. |
 | D9 | **Everything goes through Stage 5.** No stop rule; choosing what to send is Stage 6's job and "enough" is Stage 8's. | Script steps are free; screening costs about a tenth of a cent a record. |
 | D10 | **Images are a hole-driven fallback**, with human approval. Text first; an image is used to fill a band that text left incomplete at Stage 8. | Image council test recall .696, precision .950. G3: 5 of 479 sent units are image; 1 of 160 written bands rests only on image facts. Issue #1275. |
 | D11 | **No district is incorporated unless every served band is complete, or a logged human override.** | Ian's rule. NOT a coded requirement today: see §3 and #1276. |
@@ -98,7 +98,7 @@ Checked on main `8beffe0`, 2026-12-05.
 | D1 | Ranking exists as "densest text" inside `best_send`; the pool is `sendable_text_reps`. | `release.py:114-260` |
 | D4 | Only a COUNT of names is stored, against the Stage 1 sample roster on de-chromed text. | `build_signals.py` ~1023; #1246 |
 | D5 | Keywords stored per record as `positive_kw`. | `build_signals.py:98, 1013, 1085` |
-| D7 | No DOM is stored. Chrome is split off at capture (`main` vs `full`); feed and calendar evidence lowers the tier but its times are still counted. | `capture_discovery.mjs` `segmentChrome`; `combiner.py` |
+| D7 | The sidecar is written by new captures (PR #1166) but no capture carries one yet (0 files on disk) and nothing in production reads it (#1181). Chrome is split off at capture (`main` vs `full`); feed and calendar evidence lowers the tier but its times are still counted. | `capture_discovery.mjs` `writeDomSidecar`; `common/dom_sidecar.py`; `combiner.py` |
 | D10 | An image is the FIRST send when `visual_text_gap` or the human `needs_vision` facet is set. | `release.py:200` |
 | D11 | Stage 9 writes on gate@8 approval; an unsatisfied band is written as `statutory_fallback`. The rule holds only because gate@8 is manual. | `stage9_incorporate/incorporate.py`; REQ-049 |
 | D12 | Hub-first keys on a human hub label or tier A; "covers all bands" is a presumption (failed 6 of 29). | `process_governance/stage6_dispatch.py`; REQ-116 |
@@ -120,8 +120,8 @@ note ("Execution boundaries on model use").
 | C4 | #1276 | The incorporation rule (D11) as a requirement, then the gate@8 auto precondition. | Ian approves wording |
 | C5 | #1242 | Hub selection from coverage (D12). | C1 |
 | D0 | #1277 | Draw and agree the Stage 6→7 flow, including the 2-of-3 rule (#1217). | Ian draws |
-| E1 | #1136 | Capture sidecar (#864). | none; parallel |
-| E2 | #1137 | Suppress-then-count on the sidecar (D7). | E1 |
+| E1 | #1136 | Capture sidecar (#864): capture + reader MERGED (PR #1166). Left: the hidden-panel view (#685), flat-file parity then deletion, a first production reader (#1181). | none |
+| E2 | #1137 | Suppress-then-count on the sidecar (D7). | **Sidecar-bearing captures, which do not exist.** Needs a Stage 3 recapture of a chosen set of existing districts (Ian's run) before it can be measured; building it on fixtures alone would be unmeasured. |
 | F | #1138 | Requirement and doc reconciliation; retire the frozen label-tuning machinery. | all above |
 
 **Sequencing rule (D8):** `batch_00058` and the #620 remainder run on C1–C5 without suppression. No
@@ -181,8 +181,11 @@ Nothing here is settled until Ian approves the wording; no `REQUIREMENTS.yaml` e
 - **Where models run** (#1244): OpenRouter, a cloud instance, or the self-hosted server.
 - **How many open band holes an image could fill** — owed measurement.
 - **A Stage 1 guard for D8**, or a rule kept by practice.
-- **D11's exact wording** (#1276). Note the consequence: a district with one image-only band waits
-  for the fallback or an override; it is not written band-by-band.
+- **Which existing districts to recapture** so suppress-then-count (E2) has sidecars to be measured
+  on, and what a recapture does to their Stage 5 records and labels (#923).
+- **D11's exact wording** (#1276). The strict reading is CONFIRMED (Ian, 2026-12-05: stay conservative
+  at gate@8 and Stage 9 while Stages 6 to 7 are re-engineered): a district with one image-only band
+  waits for the fallback or an override; it is not written band-by-band, and gate@8 stays manual.
 
 ## 8. Measurements this note relies on
 

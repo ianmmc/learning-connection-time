@@ -222,8 +222,13 @@ and the epic #1139 body first — together they are a complete cold start. A (#1
 3. **D0 (#1277) — Ian draws the Stage 6→7 flow** (same method: draw.io XML in `docs/diagrams/`, each
    version committed and read back as numbered steps). The larger measured loss is there: evidence
    reaches the council and does not resolve, mostly on multi-school pages (#1217, #681, #712).
-4. **E1 (#1136) sidecar → E2 (#1137) suppress-then-count.** Parallel to the above. **No NEW Stage 1
-   batch until both are live** (Ian, 2026-12-05); districts already at Stage 5 proceed without them.
+4. **E1 (#1136) sidecar → E2 (#1137) suppress-then-count.** The sidecar capture + reader are MERGED
+   (PR #1166) but **0 sidecar files exist on disk** — no capture has run since. E2 cannot be measured
+   until Ian recaptures a chosen set of existing districts at Stage 3. **No NEW Stage 1 batch until
+   both are live** (Ian, 2026-12-05); districts already at Stage 5 proceed without them.
+5. **Confirmed (Ian, 2026-12-05):** gate@8 and Stage 9 stay conservative while Stages 6→7 are
+   re-engineered — no band-by-band writes, gate@8 manual; and a screen disagreement HOLDS the record
+   for later follow-up without blocking its district.
 - **Rules that are decided — do not re-derive (plan §2):** scripts rank and the council screens only the
   top-ranked representation, verdict per record, no approval shopping; two cross-family voters, no
   judge, disagreement HELD for spot-check; school names and keywords are never gates; the council's
