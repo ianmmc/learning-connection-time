@@ -172,30 +172,29 @@ fires automatically on gate@8 approval — the CLI is the recovery/backfill path
 watchdogs; each script's docstring carries its own check-map, so run the script rather than trusting
 any summary of it.
 
-**Current status (2026-12-01): #1022's school files are LOADED; T6 is next, every design input
-decided.** Main `7c734b7`. **The repo now lives on the external drive** (`/Volumes/Field Museum/
-development-2/learning-connection-time`; the path has a space). The move's plumbing is fixed and made
-durable: DATA_ROOT-relative stored paths plus one handoff resolver (#1113/#1114), a pinned compose
-name, DB snapshot export/verify/import (#1115), and the stdlib doctor (#1117). See PROJECT_HISTORY
-2026-11-30/12-01. No core-data change since 11-04. T1–T5 merged (grade-band home, Deflate64 reader, CCD catalog + manifest,
-migration 033, the school importer). Migration **034** applied live (`lea_band_staffing` grade CHECKs).
-`ccd_school_staffing` was **loaded live 2026-11-03** (2024-25 102,178 schools / 2023-24 102,274, 0
-per-school disagreements; lineage ids 11458/11459; backup `data/backups/lct-pre-ccd-load-20261103T212721Z.dump`).
-Every CCD reader resolves its folder through `source_manifest.ccd_year_folder` (honours `LCT_DATA_ROOT`).
-**Pre-K without a school key** is decided (Ian, 2026-11-03/04; R1–R7): Michigan reports Pre-K only at
-LEA level and 354 districts elsewhere share the gap → plan note section of that name +
-`…/2026-11-04-keyless-prek-measure.py`; PROJECT_HISTORY 2026-11-03/04. The level pair stays QUARANTINED
-(#1017, PR #1024). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5; 57 districts
-in `bell_schedules`). Baseline GREEN on main: `lint-imports` **5 kept / 0 broken**, `pytest -q -m "not
-integration"` **3013 passed, 1 skipped**, govdb 418, Node 106; migrations 34/34. #938 (catalog drift) is
-the one red network test.
+**Current status (2026-12-05): the Stage 5 refactor (epic #1139) is the active track; its flow is
+agreed and its plan rewritten.** Main `8beffe0`. Plan of record:
+`docs/technical-notes/production-quality-control-research/2026-12-05-stage5-flow-and-build-plan.md`
+(the 2026-12-03 note is FROZEN); agreed flow: `docs/diagrams/LCT_Stage_5.drawio.xml`. Merged so far:
+P0 measurements, the Council Lab minimum + catalog liveness, `release_core` + SQL parity, the image
+council repaired on measured evidence (PR #1260), and the screening council in SHADOW mode (PR #1265:
+`screen_verdict` / `screen_call`, `stage5_screen` CLI, caps in `budget.json`) — it writes verdicts and
+changes NO dispatch (`release_core` still refuses a non-None `screen_final`). **Hand-tagging at gate@5 is
+paused** (Ian, 2026-12-03). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5; 57
+districts / 160 bands in `bell_schedules`; 35 of the 57 have every served band complete — the acceptance
+baseline). The LCT-core track (A, #1022 T6) is parked exactly where 12-01 left it: school files loaded
+(`ccd_school_staffing`, 2026-11-03), migration 034 live, every T6 design input decided; the level pair
+stays QUARANTINED (#1017). The repo lives on the external drive (path has a space; PROJECT_HISTORY
+2026-11-30/12-01). Baseline GREEN on main: `lint-imports` **5 kept / 0 broken**, `pytest -q -m "not
+integration"` **3346 passed, 1 skipped**, govdb 425 on the #1265 branch (re-verify on main), Node 106;
+migrations 34/34. #938 (catalog drift) is the one red network test.
 
 **Standing findings that change what to do next:**
 - **#823's remedy is unreachable as designed.** `MAX_TOKENS_CEILING = 32000`
   (`common/model_families.py:127`, applied at `:163`) clamps every call — proved:
   `size_max_tokens(65535) → 32000`. A 65,535-token council would be issued 32k and *measured as 65k*.
   Raising it hits the ~86% of traffic unrelated to overflow, so it needs its own justification; the
-  raster→image-council path reaches 32,768 with no change.
+  image council's declared ceiling is now 65,535 (PR #1260) but its calls are still clamped to 32,000 — #1261.
 - **#115's demand trigger has NOT fired.** Live DB: **0** Drive *folder* URLs, **0**
   `needs_oauth_reauth`. The 50 Drive/Docs records are opaque `/file/d/` links = **#871's** population.
 - **The #916 deferral chain STILL has zero measured instances.** `stage5_ingest_deferred` = 0
@@ -208,8 +207,36 @@ the one red network test.
   never written (the CCD ingest's constructor omits it), never read. The in-scope school count is
   `nces_school_counts` in each Stage-1 batch receipt, from `school_sampling.school_index()`.
 
-**Next (RESUME HERE — 2026-12-01).** The next chunk is **A, #1022 T6**. The pipeline track (B) is
-unchanged from 08-26 (`docs/scratch-paper/2026-08-25-fresh-triage-and-validation-batch-plan.md`, untracked).
+**Next (RESUME HERE — 2026-12-05).** The next chunk is **S, the Stage 5 refactor**. Read the plan note
+and the epic #1139 body first — together they are a complete cold start. A (#1022 T6) and B are parked.
+
+**S. Stage 5 refactor (epic #1139) — Ian spot-checks instead of tagging (REQ-168).**
+1. **B1 (#1134) — Ian:** run the shadow screen on `batch_00058`
+   (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`;
+   without `--spend` it only reports: 127 tier-A/B records, about $0.16 expected). Then
+   `…/2026-12-04-screen-shadow-acceptance-replay-measure.py` reports and **Ian sets the pass mark**
+   against the 35-of-57 baseline. Nothing is switched on before this.
+2. **C1 (#1274)** record-grain coverage (store WHICH schools a record names; fixes #1246) — unblocked,
+   the first build step. Then **C2 (#1135)** gate@5 auto over the agreed flow, **C3 (#1275)** images as
+   a hole-driven fallback, **C4 (#1276)** the incorporation rule, **C5 (#1242)** hub from coverage.
+3. **D0 (#1277) — Ian draws the Stage 6→7 flow** (same method: draw.io XML in `docs/diagrams/`, each
+   version committed and read back as numbered steps). The larger measured loss is there: evidence
+   reaches the council and does not resolve, mostly on multi-school pages (#1217, #681, #712).
+4. **E1 (#1136) sidecar → E2 (#1137) suppress-then-count.** Parallel to the above. **No NEW Stage 1
+   batch until both are live** (Ian, 2026-12-05); districts already at Stage 5 proceed without them.
+- **Rules that are decided — do not re-derive (plan §2):** scripts rank and the council screens only the
+  top-ranked representation, verdict per record, no approval shopping; two cross-family voters, no
+  judge, disagreement HELD for spot-check; school names and keywords are never gates; the council's
+  input is never trimmed; text first, images only to fill a band hole and only with human approval; no
+  paid school-lister; hub-first stays (REQ-116) with the hub identified from coverage.
+- **Proposed, NOT confirmed (plan §6):** every REQ amendment, including Ian's rule that no district is
+  incorporated unless every served band is complete or a logged override (#1276 — not coded today:
+  Stage 9 writes `statutory_fallback` for an unsatisfied band on any gate@8 approval). `screen_verdict`
+  and `screen_call` belong on the precious-state list once Ian adds them; both exist EMPTY in the
+  live governance DB.
+- **Spend:** $2.7353 of the $8 development allotment used; `--spend` runs are Ian's.
+- **One unreviewed script:** `…/2026-12-05-stage5-gate-signals-measure.py` supports three plan decisions
+  and has had no independent review — review it before building on its numbers.
 
 **A. #1022 → school-file band teacher scopes (epic #724).** Design of record:
 `docs/technical-notes/production-quality-control-research/2026-11-01-school-file-band-scopes-plan.md`
@@ -235,8 +262,8 @@ A1–A7). METHODOLOGY stays present-state and gains the scopes only at T10.
 - **Review practice (Ian, 2026-11-03):** `/code-review … --max-findings all`; every verified finding is
   filed as an issue; one closing keyword PER issue in a PR body (`closes #1, closes #2`).
 
-**B. Pipeline (resumes exactly where 08-26 left it):**
-1. **`batch_00058` gate@5 tagging — Ian, console.** 12 fresh districts, 252 records; the **first
+**B. Pipeline (parked behind S; resumes where 08-26 left it):**
+1. **`batch_00058` gate@5 — tagging is PAUSED; it is S's first fresh population (shadow screen, then spot-check).** 12 fresh districts, 252 records; the **first
    unlabeled records to face the #828/#829/#865/#872 scoring**. Expected shapes, not regressions: the
    three single-school charters are thin by district shape (`2600296` 2 records, `3600049` 2,
    `4200018` 3), so a `manual_flag` there is ordinary. **One live finding to look at:** Alhambra
@@ -274,7 +301,7 @@ A1–A7). METHODOLOGY stays present-state and gains the scopes only at T10.
 **Resume essentials:** `source .venv/bin/activate` (the project `.venv` is the ONE env — the git hooks
 prefer it and the pre-push refuses a stale one, #955) · `pip install -r requirements.txt && pip install
 -e .` · `docker-compose up -d` (Docker Postgres 16.15 — never `brew services`) · verify with
-`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3013 passed, 1 skipped on main);
+`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3346 passed, 1 skipped on main);
 add `pytest -q -m govdb` (418) and `npm test` in `infrastructure/scraper` (106) when touching those
 layers. Console: `python3 -m infrastructure.acquisition.process_governance.server` → :8005 (scratch
 servers on **:8015**). Expected counts live in `GETTING_STARTED.md` §3 — their ONE home; §3a carries the
