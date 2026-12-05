@@ -594,6 +594,17 @@ def band_rosters_for_district(district_id, year=None):
     return {**out, "_unattributed": unattributed, "_level_overrides": overrides, "_year": year}
 
 
+def roster_recs_of(band_rosters) -> dict:
+    """{band: [{name, school_id}, ...]} — the slot spine WITH ids, the input of
+    `school_match.resolve_school_identity` (#693/#721). Moved down from
+    `stage7_run.consensus_context_for_district` (#1274) so Stage 5 builds the SAME roster the
+    council resolves against, from one function. None/empty in, {} out."""
+    return {b: [{"name": sr.get("name"), "school_id": sr.get("school_id")}
+                for sr in (m.get("slot_recs") or [])]
+            for b, m in (band_rosters or {}).items()
+            if isinstance(m, dict) and not b.startswith("_")}
+
+
 def school_index(year):
     """district_id -> band -> [{school_id, name, is_charter, level, gslo, gshi}, ...] for open,
     regular, non-preschool-only graded schools. gslo/gshi are included for human inspection
