@@ -249,7 +249,7 @@
             <mxPoint as="offset" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="7fLfohEszwh9Buk45rbn-92" parent="1" style="rhombus;whiteSpace=wrap;html=1;shapeInside=1;" value="Does at least one representation of this resource meet screening criteria?" vertex="1">
+        <mxCell id="7fLfohEszwh9Buk45rbn-92" parent="1" style="rhombus;whiteSpace=wrap;html=1;shapeInside=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="Does top representation of this resource appear to contain bell schedule information?" vertex="1">
           <mxGeometry height="70" width="200" x="290" y="1440" as="geometry" />
         </mxCell>
         <mxCell id="7fLfohEszwh9Buk45rbn-99" edge="1" parent="1" source="7fLfohEszwh9Buk45rbn-97" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="7fLfohEszwh9Buk45rbn-134">
@@ -320,10 +320,10 @@
         <mxCell id="7fLfohEszwh9Buk45rbn-132" edge="1" parent="1" source="7fLfohEszwh9Buk45rbn-119" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="7fLfohEszwh9Buk45rbn-125" value="">
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
-        <mxCell id="7fLfohEszwh9Buk45rbn-119" parent="1" style="whiteSpace=wrap;html=1;" value="Rank and filter representations by quality indicators" vertex="1">
+        <mxCell id="7fLfohEszwh9Buk45rbn-119" parent="1" style="whiteSpace=wrap;html=1;" value="Rank representations by quality indicators" vertex="1">
           <mxGeometry height="60" width="120" x="330" y="1245" as="geometry" />
         </mxCell>
-        <mxCell id="7fLfohEszwh9Buk45rbn-125" parent="1" style="whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="Screening council (Needs more definition)" vertex="1">
+        <mxCell id="7fLfohEszwh9Buk45rbn-125" parent="1" style="whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;" value="Send top-ranked representation to screening council&amp;nbsp;" vertex="1">
           <mxGeometry height="60" width="120" x="330" y="1340" as="geometry" />
         </mxCell>
         <mxCell id="7fLfohEszwh9Buk45rbn-135" edge="1" parent="1" source="7fLfohEszwh9Buk45rbn-134" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="7fLfohEszwh9Buk45rbn-98" value="">
@@ -346,6 +346,9 @@
         </mxCell>
         <mxCell id="7fLfohEszwh9Buk45rbn-134" parent="1" style="rhombus;whiteSpace=wrap;html=1;shapeInside=1;" value="Are there any image resources or webpage image captures where OCR output was inconclusive but there are some indicators (file name, keywords in garbled OCR text, etc?)&amp;nbsp;" vertex="1">
           <mxGeometry height="80" width="310" x="600" y="1670" as="geometry" />
+        </mxCell>
+        <mxCell id="7fLfohEszwh9Buk45rbn-146" edge="1" parent="1" source="7fLfohEszwh9Buk45rbn-142" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.5;entryY=1;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="7fLfohEszwh9Buk45rbn-101">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="7fLfohEszwh9Buk45rbn-142" parent="1" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;fillColor=#ffe6cc;strokeColor=#d79b00;" value="Queue for delayed dispatch to Stage 6 under TBD image council protocols" vertex="1">
           <mxGeometry height="60" width="120" x="695" y="1790" as="geometry" />
