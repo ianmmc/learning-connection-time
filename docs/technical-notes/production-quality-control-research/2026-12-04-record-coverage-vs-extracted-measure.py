@@ -69,6 +69,9 @@ Caveats (printed again in the output)
   * EXTRACTED depends on the council that ran (model composition, judge use, band-grain context) and on the
     consensus rule; a school the council missed is not proof the page lacks it: a LOWER bound on what the text
     carries. The sent text is read BEFORE prompt framing, so it is the file Stage 7 got, not the prompt string.
+  * The SENT variants read each file as it is on disk NOW, not as it was at the send: files rewritten after
+    their last send (slices re-cut, captures reprocessed) are not detected here (#1281; the gate-signals
+    measure 2026-12-05 prints the changed-after-send count).
   * Representations are clustered inside records and districts; pooled Wilson intervals treat the units as
     independent and are therefore narrower than the truth. Label class is the LIVE label.
   * The hit rule is a normalised SUBSTRING test: 'Lincoln Elementary' inside 'Lincoln Elementary-Middle'
