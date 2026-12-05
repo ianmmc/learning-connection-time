@@ -240,8 +240,12 @@ and the epic #1139 body first — together they are a complete cold start. A (#1
   and `screen_call` belong on the precious-state list once Ian adds them; both exist EMPTY in the
   live governance DB.
 - **Spend:** $2.7353 of the $8 development allotment used; `--spend` runs are Ian's.
-- **One unreviewed script:** `…/2026-12-05-stage5-gate-signals-measure.py` supports three plan decisions
-  and has had no independent review — review it before building on its numbers.
+- **B1 is BLOCKED (#1285):** the shadow screen ran twice on 2026-12-05 and halted both times — the
+  pinned DeepSeek provider failed 6 of 6 calls (`429 ttft_deadline_guard`). 0 verdicts written. The fix
+  is a composition decision (retry later / unpin / re-pin), Ian's.
+- **Sidecars for development exist** at `data/cache/dom-sidecar-recapture/batch_00058-20261205/` (181
+  pages, 10 of 12 districts; Old Rochester and Orangeburg met a Cloudflare challenge and are NOT to be
+  retried). Not pipeline state; unlabelled, so it supports building #1137 but not measuring it.
 
 **A. #1022 → school-file band teacher scopes (epic #724).** Design of record:
 `docs/technical-notes/production-quality-control-research/2026-11-01-school-file-band-scopes-plan.md`
