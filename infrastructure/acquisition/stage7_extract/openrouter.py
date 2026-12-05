@@ -24,14 +24,18 @@ stops billing on DeepSeek but NOT Google/Mistral — a killed run still pays for
 """
 from __future__ import annotations
 
+import base64
 import functools
 import json
 import os
+import re
+import struct
 import time
 from dataclasses import dataclass
-from typing import Optional
+from typing import Callable, Optional
 
 from infrastructure.acquisition.common import paths
+from infrastructure.acquisition.common.model_catalog import prices
 from infrastructure.acquisition.common.model_families import (  # noqa: F401  (re-exports)
     # #822: the output/prompt sizing model moved to `common` so Stage 6 can reach it at DISPATCH
     # (stages 1-8 may not import each other; `common` is the shared base). Re-exported here under
@@ -433,3 +437,84 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     # attempt's content survived — "still truncated at N" must name the N that was really sent.
     keep.max_tokens_sent = max(res.max_tokens_sent, retry.max_tokens_sent)
     return keep
+
+
+# ------------------------------------------------------------------ pre-call estimates + booked cost
+# One home for the spend arithmetic shared by the Council Lab and the Stage-5 screen runner (moved here
+# from council_lab/client.py and council_lab/governor.py, P2b #1134, so production never imports the lab).
+PAYLOAD_CHARS_PER_TOKEN_EST = 2.5   # deliberately low: over-estimates prompt tokens (spend-conservative)
+IMAGE_PX_PER_TOKEN_EST = 750        # ~Anthropic's documented w*h/750; above OpenAI's tiling for tall pages
+
+
+def png_size(data_url: str):
+    """(width, height) of a base64 PNG data URL from its IHDR header, or None."""
+    try:
+        head = base64.b64decode(data_url.split(",", 1)[1][:64])
+        if head[:8] != b"\x89PNG\r\n\x1a\n":
+            return None
+        return struct.unpack(">II", head[16:24])
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def estimate_payload_tokens(content) -> int:
+    """Conservative prompt-token estimate for a text payload or an image data URL."""
+    if isinstance(content, str) and content.startswith("data:image"):
+        wh = png_size(content)
+        px = wh[0] * wh[1] if wh else 30_000_000
+        return max(IMAGE_PART_EST_TOKENS, int(px / IMAGE_PX_PER_TOKEN_EST)) + 3000
+    return int(len(content or "") / PAYLOAD_CHARS_PER_TOKEN_EST) + 3000
+
+
+def estimate_attempt_cost(entry: dict, prompt_tokens: int, max_tokens: int, *, images: int = 0) -> float:
+    """Worst-case cost of ONE attempt: the prompt plus `max_tokens` of output (plus image fees)."""
+    pin, pout, pimg = prices(entry)
+    return prompt_tokens * pin + max_tokens * pout + images * pimg
+
+
+def estimate_call_cost(entry: dict, prompt_tokens: int, max_tokens: int, *, images: int = 0) -> float:
+    """Worst-case cost of ONE `call` (#1188): the first attempt and its up-to `TRANSIENT_RETRIES`
+    re-attempts, each at `max_tokens`, plus the #169 truncation retry at the ceiling."""
+    one = estimate_attempt_cost(entry, prompt_tokens, max_tokens, images=images)
+    return (1 + TRANSIENT_RETRIES) * one + estimate_attempt_cost(
+        entry, prompt_tokens, MAX_TOKENS_CEILING, images=images)
+
+
+# An HTTP 4xx that the SDK raised before any chunk: the request was refused, never generated, never
+# billed (404 no endpoints, 400 context, 429 rate limit). The SDK's message format is "Error code: NNN".
+_REFUSED_4XX = re.compile(r"Error code: 4\d\d\b")
+
+
+def _refused_before_generation(res) -> bool:
+    if res.ok or res.generation_id or res.content or res.prompt_tokens or res.completion_tokens:
+        return False
+    return res.error_kind in ("model_unavailable", "context") or bool(_REFUSED_4XX.search(res.error or ""))
+
+
+def reconcile_cost(res, est: float, generation_cost: Optional[Callable] = None,
+                   attempt_est: Optional[float] = None) -> tuple:
+    """(cost, source) for one `CallResult` — never BELOW what may have been billed:
+      * `usage.cost` when reported; if the client re-attempted after transient errors (#1188), each
+        re-attempt's billing is unknown (a failed attempt reports no usage), so `transient_retries` x
+        one attempt's estimate is added ("usage+retries");
+      * a pre-flight refusal (`was_billed` False) or an HTTP 4xx refused before any chunk -> 0 (#1187);
+      * else the generation record, when there is an id;
+      * else the full pre-estimate — including a timeout / connection failure before the first chunk,
+        which the provider may still bill (#1187)."""
+    if res.cost_usd is not None:
+        if res.transient_retries:
+            per = attempt_est if attempt_est is not None else est
+            return float(res.cost_usd) + res.transient_retries * per, "usage+retries"
+        return float(res.cost_usd), "usage"
+    if not res.was_billed:
+        return 0.0, "not_billed"
+    if _refused_before_generation(res):
+        return 0.0, "refused_4xx"
+    if res.generation_id and generation_cost is not None:
+        try:
+            c = generation_cost(res.generation_id)
+        except Exception:  # noqa: BLE001 — a failed lookup falls back to the conservative estimate
+            c = None
+        if c is not None:
+            return float(c), "generation"
+    return float(est), "estimate"

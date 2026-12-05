@@ -375,6 +375,7 @@ def _no_catalog_network(monkeypatch):
     def _offline():
         raise OSError("network disabled in tests")
     monkeypatch.setattr(_MC, "fetch_catalog_ids", _offline)
+    monkeypatch.setattr(_MC, "fetch_catalog_entries", lambda *a, **k: _offline())
 
 
 @pytest.fixture(autouse=True)

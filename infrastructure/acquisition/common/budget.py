@@ -67,6 +67,20 @@ def load_budget() -> Budget:
     )
 
 
+def load_screen_budget() -> Budget:
+    """The Stage-5 screening council's own caps (P2b #1134): `screen_per_district_usd` (per district,
+    per run) and `screen_per_run_usd`, as a `Budget` so the screen runner books spend through the same
+    `BudgetGovernor` Stage 7 uses. Both are required: a screen run never falls back to no cap."""
+    caps = config_loader.load("budget").get("caps", {})
+    return Budget(per_district_usd=float(caps["screen_per_district_usd"]),
+                  per_run_usd=float(caps["screen_per_run_usd"]))
+
+
+def load_screen_max_consecutive_errors() -> int:
+    """The screen's error breaker (#1268): this many consecutive failed voter calls halt a screen run."""
+    return int(config_loader.load("budget")["caps"]["screen_max_consecutive_voter_errors"])
+
+
 class BudgetGovernor:
     """A running spend accountant against a `Budget`. Seed `run_spent`/`district_spent` from durable
     recorded spend for resume; query `*_would_exceed(est)` before spending; `record()` the actuals

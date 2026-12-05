@@ -204,3 +204,23 @@ assignment_id  # unused variable (infrastructure/acquisition/stage8_aggregate/mo
 harvest_slice_path  # unused function (infrastructure/acquisition/stage5_filter/build_signals.py)
 resolve_harvest_slice  # unused function (infrastructure/acquisition/stage5_filter/build_signals.py)
 build_harvest_slice  # unused function (infrastructure/acquisition/stage5_filter/build_signals.py)
+# P2b #1134: screen_verdict ORM columns — written as kwargs through stage5_screen.persist_verdict's
+# insert(ScreenVerdict).values(**row) and read by name in raw SQL, neither of which vulture sees.
+screen_config_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:111)
+final  # unused variable (infrastructure/acquisition/stage5_filter/models.py:116)
+voter_a  # unused variable (infrastructure/acquisition/stage5_filter/models.py:118)
+voter_a_answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:119)
+voter_a_provider  # unused variable (infrastructure/acquisition/stage5_filter/models.py:120)
+voter_a_generation_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:121)
+voter_b  # unused variable (infrastructure/acquisition/stage5_filter/models.py:122)
+voter_b_answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:123)
+voter_b_provider  # unused variable (infrastructure/acquisition/stage5_filter/models.py:124)
+voter_b_generation_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:125)
+send_file  # unused variable (infrastructure/acquisition/stage5_filter/models.py:126)
+payload_chars  # unused variable (infrastructure/acquisition/stage5_filter/models.py:127)
+calls_json  # unused variable (infrastructure/acquisition/stage5_filter/models.py:129)
+# #1268/#1271: screen_call ORM columns, written through insert(ScreenCall).values(**row) and read in raw SQL.
+call_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:146)
+voter  # unused variable (infrastructure/acquisition/stage5_filter/models.py:151)
+answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:155)
+booked_cost_usd  # unused variable (infrastructure/acquisition/stage5_filter/models.py:159)

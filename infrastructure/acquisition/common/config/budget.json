@@ -7,6 +7,10 @@
     "per_district_usd": 1.0,
     "per_district_total_usd": 3.0,
     "per_run_usd": 25.0,
-    "max_request_rounds": 2
-  }
+    "max_request_rounds": 2,
+    "screen_per_district_usd": 0.25,
+    "screen_per_run_usd": 5.0,
+    "screen_max_consecutive_voter_errors": 3
+  },
+  "screen_caps_note": "The Stage-5 screening council's OWN caps (P2b #1134; approved by Ian 2026-12-04 on issue #1134), read by common/budget.py::load_screen_budget and enforced by process_governance/stage5_screen.py before every record's two voter calls, against their worst-case estimate: screen_per_run_usd breach HALTS the run; screen_per_district_usd breach (spend on that district in THIS run) stops that district and the run moves on. screen_max_consecutive_voter_errors (default 3, #1268; the owner may adjust) is the error breaker: that many voter calls failing in a row (after the client's own retries) halts the run, so an outage cannot turn every record into a failed attempt. Separate from the Stage-7 caps above, which the screen never reads or spends against. Measured expectation: ~$1.27 per 1,000 records (Council Lab receipt council_lab_screen.20261204T062512Z.py-5a92edea.json, unpinned), i.e. ~$0.03 per district."
 }

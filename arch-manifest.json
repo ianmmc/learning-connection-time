@@ -108,6 +108,15 @@
         "infrastructure/acquisition/stage3_capture/capture_stage3.py::main",
         "infrastructure/acquisition/stage4_process/process_stage4.py::main"
       ]
+    },
+    {
+      "_comment": "P2b #1134: every entry point that makes PAID council calls checks the council members against the live OpenRouter catalog before the first call (#1120/#1121: a delisted model 404s every call while the static checks still pass). Stage 7 fails open on an unreadable catalog; the Stage-5 screen fails closed (its request parameters come from the catalog entry) — both through the ONE refusal rule.",
+      "guard": "check_catalog_liveness",
+      "why": "#1120: a council naming a model absent from the catalog must be refused before any spend, at every paid entry point — the Stage-7 extraction run and the Stage-5 screening run (P2b #1134).",
+      "must_be_called_in": [
+        "infrastructure/acquisition/process_governance/stage7_run.py::run_council_streaming",
+        "infrastructure/acquisition/process_governance/stage5_screen.py::run_screen"
+      ]
     }
   ],
   "client_server_boundaries": {
@@ -180,6 +189,12 @@
         "stage": 5,
         "producer": "infrastructure/acquisition/stage5_filter/release.py",
         "role": "gate@5 release projection (per-district winner + alternates); no pipeline reader — Stage 6 reads it from gov_db, so audit-only"
+      },
+      {
+        "basename": "stage5_screen",
+        "stage": 5,
+        "producer": "infrastructure/acquisition/process_governance/stage5_screen.py",
+        "role": "per-RUN receipt of the Stage-5 screening council (P2b #1134, SHADOW): composition, pins, provenance, caps, per-district counts (reused / screened / keep-reject-hold / hold causes / budget skips), spend and halt reason, under DATA_ROOT/acquisition/stage5_screen/receipts/ (the run spans districts, so the district slot is `stage5-screen`). Authoritative per-record verdicts are gov_db:screen_verdict; no pipeline reader."
       },
       {
         "basename": "stage6_dispatch",
@@ -273,6 +288,10 @@
       {
         "file": "embed_host_categories.json",
         "schema": "embed_host_categories.schema.json"
+      },
+      {
+        "file": "screen_councils.json",
+        "schema": "screen_councils.schema.json"
       },
       {
         "file": "stage2_query_templates.json",
