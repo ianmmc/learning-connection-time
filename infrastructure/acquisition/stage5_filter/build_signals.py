@@ -1537,6 +1537,32 @@ def ingest_cross_stage_cache(sess, disc, caps, processed, cand_map):
     CI.upsert_processed_rows(sess, did, processed)
 
 
+def spine_for_district(did: str) -> tuple:
+    """(roster_recs, absent_marker) for record-grain coverage (#1274), read at the ingest's pinned
+    NCES_YEAR — the same vintage as the topology count. Best-effort like every other CCD read here
+    (#1292): an unreadable CCD never aborts the ingest; it yields no spine plus a marker saying why
+    ({"basis": "ccd_unavailable", ...}), which the record stores in place of the coverage fact."""
+    try:
+        br = SSAMP.band_rosters_for_district(did, year=NCES_YEAR)
+    except Exception as e:  # noqa: BLE001 — advisory signal: never abort the one-transaction ingest
+        print(f"[roster-coverage] CCD read failed for {did} ({type(e).__name__}: {str(e)[:80]})", flush=True)
+        return {}, {"basis": "ccd_unavailable", "year": NCES_YEAR, "error": type(e).__name__}
+    if br is None:
+        return {}, {"basis": "ccd_unavailable", "year": NCES_YEAR, "error": "not on disk"}
+    return SSAMP.roster_recs_of(br), None
+
+
+def coverage_context(did: str, district_name) -> dict:
+    """Per-district inputs of `record_coverage_fact`, built once per district (#1274)."""
+    spine, absent = spine_for_district(did)
+    return {"spine": spine, "keys": SM.spine_key_identities(spine, district_name), "absent": absent}
+
+
+def record_coverage_fact(ctx: dict, texts_by_file: dict):
+    """The value stored as `signals_json.roster_coverage`, or None (the key is then omitted)."""
+    return ctx["absent"] or SM.record_coverage(ctx["spine"], ctx["keys"], texts_by_file, NCES_YEAR)
+
+
 def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict) -> str | None:
     """Ingest ONE district dir into the derived signal tables + the cross-stage cache. Self-contained
     (dedup/clustering/topology are all per-district), so it's the shared unit of BOTH the full ingest()
@@ -1558,10 +1584,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
     roster_size = len(roster_norm)
     # #1274: record-grain coverage is matched against the SLOT SPINE (the roster Stage 7 resolves
     # against), not the discovery.json sample above, which keeps feeding roster_school_names_hit.
-    band_rosters = SSAMP.band_rosters_for_district(did)
-    spine = SSAMP.roster_recs_of(band_rosters)
-    spine_keys = SM.spine_key_identities(spine, disc.get("name"))
-    spine_year = (band_rosters or {}).get("_year")
+    cov_ctx = coverage_context(did, disc.get("name"))
     caps = {r["hash"]: r for r in json.loads(cj.read_text())}
     processed = {r["hash"]: r for r in json.loads(pj.read_text())}
     cand_map = load_candidates(ddir)   # url -> {schools, tools}; misses = emergent
@@ -1703,9 +1726,10 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 sess.execute(INSERT_REP, _rep(rec_key, f"segment:{seg.split('.')[1]}", seg, "text",
                                               len(seg_text), len(time_positions(seg_text)), 1))
                 cov_texts[seg] = seg_text
-        # Absent when there is no spine (empty ⇒ absent, so such a record's signals_json — and the
-        # release `data` fingerprint over it — is byte-identical to before #1274).
-        coverage = SM.record_coverage(spine, spine_keys, cov_texts, spine_year)
+        # Absent when the CCD was read and the district has no spine school (empty ⇒ absent, so such a
+        # record's signals_json — and the release `data` fingerprint over it — is byte-identical to
+        # before #1274). A CCD that could not be read is recorded, never confused with "no spine".
+        coverage = record_coverage_fact(cov_ctx, cov_texts)
         if coverage is not None:
             sig["roster_coverage"] = coverage
 

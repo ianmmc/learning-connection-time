@@ -12,6 +12,7 @@ the #237 detector) re-normalize through the CURRENT function at read time — id
 that self-healing instead of a double-strip corruption. (Review of PR #247: a stopword-list change
 would otherwise fragment the cross-run merge key with no backfill path.)
 """
+import functools
 import re
 import unicodedata
 
@@ -303,31 +304,65 @@ def resolve_school_identity(name, band, roster_recs):
 # ---------------------------------------------------------------------------------------------
 # Record-grain coverage (#1274): WHICH roster schools a text names, and their bands. A coverage
 # fact, never a gate or a ranking key (plan 2026-12-05 D4). Built from the SAME pieces Stage 5 and
-# Stage 7 already use: `roster_match_keys` decides what a key is, `norm_document` puts the text in
-# the key's character space, and `resolve_school_identity` — the Stage 7 consensus resolver —
-# turns a key into a roster identity. No band is claimed (a page naming a school says nothing
-# about which band the name was meant for), so resolution runs over the cross-band view.
+# Stage 7 already use: `roster_match_keys` decides what a key is, `_base` puts the text in the
+# key's character space (via `coverage_document`), and `resolve_school_identity` — the Stage 7
+# consensus resolver — turns a key into a roster identity. Matching is whole-token, longest key
+# first (#1290); `roster_school_names_hit` keeps its own substring matcher. No band is claimed (a
+# page naming a school says nothing about which band the name was meant for), so resolution runs
+# over the cross-band view.
 # ---------------------------------------------------------------------------------------------
 
 
 def spine_key_identities(roster_recs, district_name=None) -> dict:
     """{roster key: resolve_school_identity info} for one district's slot spine. Computed once per
-    district: a key's identity does not depend on the text it is found in. A key whose info has no
-    `school_id` (ambiguous, or its one candidate has no NCESSCH) is still scanned for and reported
-    as unresolved."""
-    names = [r.get("name") or "" for recs in (roster_recs or {}).values() for r in recs or []]
-    return {k: resolve_school_identity(k, None, roster_recs)[1]
-            for k in roster_match_keys(names, district_name)}
+    district: a key's identity does not depend on the text it is found in. A key that is ambiguous,
+    or whose one candidate has no NCESSCH, is still scanned for and reported as unresolved (the
+    id-less candidate as `{"candidates": [its name]}`). A key that resolves to NO candidate — a name
+    of type words only, such as "The Academy" (#1296) — is not scanned for: it would match prose."""
+    recs = [r for rs in (roster_recs or {}).values() for r in rs or []]
+    out = {}
+    for k in roster_match_keys([r.get("name") or "" for r in recs], district_name):
+        info = resolve_school_identity(k, None, roster_recs)[1]
+        if info is None and norm_school_strict(k):
+            noid = sorted({r.get("name") for r in recs if not r.get("school_id") and norm_school(r.get("name")) == k})
+            info = {"rule": "no_id", "candidates": noid} if noid else None
+        if info is not None:
+            out[k] = info
+    return out
+
+
+def coverage_document(text_: str) -> str:
+    """`norm_document` with every whitespace run (newlines and tabs included) made one space FIRST.
+    Differs from norm_document, which deletes newlines and glues words across them; #1291 tracks unifying the two.
+    Punctuation is still handled by `_base` exactly as for `norm_school` keys, so keys and document agree."""
+    return _base(re.sub(r"\s+", " ", text_ or ""))
+
+
+@functools.lru_cache(maxsize=64)
+def _coverage_pattern(keys: tuple):
+    """One alternation, longest key first, bounded by non-alphanumerics on both sides: a key inside a
+    longer word does not match, and where a longer key matches, a shorter key it contains is not also
+    counted at that position (the regex resumes after the longer match)."""
+    alts = "|".join(re.escape(k) for k in sorted(keys, key=lambda k: (-len(k), k)))
+    return re.compile(rf"(?<![a-z0-9])(?:{alts})(?![a-z0-9])")
+
+
+def named_keys(text_: str, keys) -> set:
+    """The roster keys one text names under the coverage matching rule (whole tokens, longest first)."""
+    keys = tuple(sorted(k for k in keys if k))
+    if not keys:
+        return set()
+    return set(_coverage_pattern(keys).findall(coverage_document(text_)))
 
 
 def named_coverage(text_: str, key_identities: dict) -> dict:
     """The roster schools one text names: {"schools": {school_id: [bands]}, "unresolved":
     {key: [candidate roster names]}, "bands": [union of the schools' bands]}. A school spanning
     bands appears once, listing every band the slot spine places it in."""
-    doc = norm_document(text_)
+    found = named_keys(text_, key_identities)
     schools, unresolved = {}, {}
     for k, info in key_identities.items():
-        if k not in doc:
+        if k not in found:
             continue
         if info and info.get("school_id"):
             schools[info["school_id"]] = info["rostered_bands"]
@@ -337,29 +372,43 @@ def named_coverage(text_: str, key_identities: dict) -> dict:
             "bands": sorted({b for bs in schools.values() for b in bs})}
 
 
-def whole_district_coverage(roster_recs) -> dict:
-    """Every spine school with its bands: the coverage of a district whose roster yields NO key
-    (single-school and district-name-collision districts, where `roster_match_keys` drops the only
-    key). There the school is known without the page naming it."""
-    schools = {}
+def spine_schools(roster_recs) -> list:
+    """The spine's distinct schools, [{school_id (None when NCESSCH is blank), name, bands}], one
+    entry per school however many bands it serves (identity = NCESSCH, else the raw name)."""
+    by = {}
     for b, recs in (roster_recs or {}).items():
         for r in recs or []:
-            if r.get("school_id") and b not in schools.setdefault(r["school_id"], []):
-                schools[r["school_id"]].append(b)
-    schools = {sid: sorted(bs) for sid, bs in sorted(schools.items())}
-    return {"schools": schools, "bands": sorted({b for bs in schools.values() for b in bs})}
+            if not (r.get("school_id") or r.get("name")):
+                continue
+            s = by.setdefault(r.get("school_id") or "name:" + r.get("name"),
+                              {"school_id": r.get("school_id") or None, "name": r.get("name"), "bands": []})
+            if b not in s["bands"]:
+                s["bands"].append(b)
+    return [{**s, "bands": sorted(s["bands"])} for _, s in sorted(by.items())]
 
 
 def record_coverage(roster_recs, key_identities: dict, texts_by_file: dict, year=None):
-    """The stored per-record coverage fact (`signals_json.roster_coverage`), or None when there is
-    no spine to cover against: absent, never an empty set that would read as "names nothing".
-      basis "whole_district": the spine has schools but no key, so coverage is by construction;
-      basis "named": one entry per usable text representation, keyed by filename, so whichever
-                     one release later sends has its own set."""
-    if not any(recs for recs in (roster_recs or {}).values()):
+    """The stored per-record coverage fact (`signals_json.roster_coverage`), or None when the spine
+    has no school (absent, never an empty set that would read as "names nothing").
+      basis "named":          one entry per usable text representation, keyed by filename, so
+                              whichever one release later sends has its own set;
+      basis "whole_district": no key and exactly ONE spine school with an NCESSCH: the school is
+                              known without the page naming it (`schools`, `bands`);
+      basis "whole_district_no_id": the same, but that one school has a blank NCESSCH, so there is
+                              no identity to list (`school_name`, `bands`);
+      basis "no_key":         no key and two or more spine schools (their names collide with the
+                              district's, or carry no usable key): `candidates` lists them and
+                              coverage claims NONE of them."""
+    schools = spine_schools(roster_recs)
+    if not schools:
         return None
-    if not key_identities:
-        return {"basis": "whole_district", "roster": "slot_spine", "year": year,
-                **whole_district_coverage(roster_recs)}
-    return {"basis": "named", "roster": "slot_spine", "year": year,
-            "by_file": {f: named_coverage(t, key_identities) for f, t in sorted(texts_by_file.items())}}
+    head = {"roster": "slot_spine", "year": year}
+    if key_identities:
+        return {"basis": "named", **head,
+                "by_file": {f: named_coverage(t, key_identities) for f, t in sorted(texts_by_file.items())}}
+    if len(schools) > 1:
+        return {"basis": "no_key", **head, "candidates": schools}
+    (one,) = schools
+    if not one["school_id"]:
+        return {"basis": "whole_district_no_id", **head, "school_name": one["name"], "bands": one["bands"]}
+    return {"basis": "whole_district", **head, "schools": {one["school_id"]: one["bands"]}, "bands": one["bands"]}

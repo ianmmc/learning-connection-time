@@ -60,7 +60,8 @@ class FakeSess:
         return [p for s, p in self.calls if s.startswith("INSERT INTO record")]
 
 
-def _seed(root, *, name="D Unified", schools=("Lincoln Elementary School",), page=PAGE, main=MAIN):
+def _seed(root, *, name="D Unified", schools=("Lincoln Elementary School",), page=PAGE, main=MAIN,
+          extra_texts=(), files=None):
     d = root / f"{DID}_d"
     rdir = d / "captures" / "h0"
     rdir.mkdir(parents=True)
@@ -69,12 +70,17 @@ def _seed(root, *, name="D Unified", schools=("Lincoln Elementary School",), pag
     (rdir / "page.txt").write_text(page)
     if main is not None:
         (rdir / "page.main.txt").write_text(main)
+    texts = [{"source": "txt", "text_file": "page.txt", "n_chars": len(page), "n_times": 6, "usable": True}]
+    for fname, body, usable in extra_texts:
+        (rdir / fname).write_text(body)
+        texts.append({"source": "ocr", "text_file": fname, "n_chars": len(body), "n_times": 6, "usable": usable})
+    for fname in (files or {}).values():
+        (rdir / fname).write_bytes(b"%PDF-1.4 stub")
     (d / "captures.json").write_text(json.dumps(
-        [{"hash": "h0", "url": "http://d.org/a", "ok": True, "kind": "html", "files": {"txt": "page.txt"}}]))
+        [{"hash": "h0", "url": "http://d.org/a", "ok": True, "kind": "html",
+          "files": {"txt": "page.txt", **(files or {})}}]))
     (d / "processed.json").write_text(json.dumps(
-        [{"hash": "h0", "url": "http://d.org/a", "usable": True,
-          "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": len(page), "n_times": 6,
-                     "usable": True}]}]))
+        [{"hash": "h0", "url": "http://d.org/a", "usable": True, "texts": texts}]))
     return d
 
 
@@ -84,19 +90,27 @@ def ingest(monkeypatch, tmp_path):
     monkeypatch.setattr(BS, "delete_district_signal_rows", lambda *a, **k: None)
     monkeypatch.setattr(BS, "load_candidates", lambda ddir: {})
     monkeypatch.setattr(BS, "HARVEST_SLICES_DIR", tmp_path / "slices")
+    years = []
 
     def run(ddir, band_rosters):
-        monkeypatch.setattr(SSAMP, "band_rosters_for_district", lambda did, year=None: band_rosters)
+        def rosters(did, year=None):
+            years.append(year)
+            if isinstance(band_rosters, Exception):
+                raise band_rosters
+            return band_rosters
+        monkeypatch.setattr(SSAMP, "band_rosters_for_district", rosters)
         sess = FakeSess()
         BS.ingest_district(sess, ddir, splits=set(), batches={}, nces={})
         (row,) = sess.record_rows()
         return json.loads(row["signals_json"])
+    run.years = years
     return run
 
 
 def test_the_sample_roster_count_is_unchanged_and_independent_of_the_spine(ingest, tmp_path):
     ddir = _seed(tmp_path)
-    with_spine, without = ingest(ddir, BAND_ROSTERS), ingest(ddir, None)
+    empty = {b: {"slot_recs": []} for b in ("elementary", "middle", "high")}
+    with_spine, without = ingest(ddir, BAND_ROSTERS), ingest(ddir, empty)
     # today's basis: the discovery SAMPLE roster over the de-chromed all_text
     all_text = BS.text_bases(ddir / "captures" / "h0", json.loads((ddir / "processed.json").read_text())[0]["texts"],
                              MAIN)["all_text"]
@@ -108,11 +122,22 @@ def test_the_sample_roster_count_is_unchanged_and_independent_of_the_spine(inges
     assert {k: v for k, v in with_spine.items() if k != "roster_coverage"} == without
 
 
-def test_no_spine_means_the_fact_is_absent_not_empty(ingest, tmp_path):
-    sig = ingest(_seed(tmp_path), None)
-    assert "roster_coverage" not in sig
+def test_no_spine_school_means_the_fact_is_absent_not_empty(ingest, tmp_path):
     empty = {b: {"slot_recs": []} for b in ("elementary", "middle", "high")}
-    assert "roster_coverage" not in ingest(_seed(tmp_path / "e"), empty)
+    assert "roster_coverage" not in ingest(_seed(tmp_path), empty)
+
+
+@pytest.mark.parametrize("failure", [None, PermissionError("drive gone"), OSError("eject")])
+def test_an_unreadable_ccd_never_aborts_ingest_and_says_why(ingest, tmp_path, failure):
+    # #1292: best-effort like every other CCD read; the marker is never confused with "no spine"
+    cov = ingest(_seed(tmp_path), failure)["roster_coverage"]
+    assert cov["basis"] == "ccd_unavailable" and cov["year"] == BS.NCES_YEAR
+    assert cov["error"] == (type(failure).__name__ if failure else "not on disk")
+
+
+def test_the_spine_is_read_at_the_ingests_pinned_year(ingest, tmp_path):
+    cov = ingest(_seed(tmp_path), BAND_ROSTERS)["roster_coverage"]
+    assert ingest.years == [BS.NCES_YEAR] and cov["year"] == BS.NCES_YEAR
 
 
 def test_named_set_per_usable_text_representation_against_the_spine(ingest, tmp_path):
@@ -141,6 +166,107 @@ def test_a_zero_key_district_is_marked_whole_district_not_empty(ingest, tmp_path
     assert "by_file" not in cov
     assert cov["schools"] == {"T1": ["high", "middle"]}
     assert cov["bands"] == ["high", "middle"]
+
+
+def _rosters(*rows):
+    out = {b: {"schools": [], "slot_recs": []} for b in ("elementary", "middle", "high")}
+    for sid, name, bands in rows:
+        for b in bands:
+            out[b]["slot_recs"].append({"school_id": sid, "name": name})
+    return {**out, "_year": "2024_25"}
+
+
+MARION = "Marion School District"
+
+
+def test_exactly_one_key_is_named_coverage_not_whole_district(ingest, tmp_path):
+    # one school collides with the district name, the other keeps its key: ONE key, so names are matched
+    br = _rosters(("T1", "Marion High School", ["high"]), ("L1", "Lincoln Elementary School", ["elementary"]))
+    assert list(SM.spine_key_identities(SSAMP.roster_recs_of(br), MARION)) == ["lincoln"]
+    cov = ingest(_seed(tmp_path, name=MARION), br)["roster_coverage"]
+    assert cov["basis"] == "named"
+    assert cov["by_file"]["page.txt"]["schools"] == {"L1": ["elementary"]}
+
+
+def test_two_colliding_schools_store_no_key_and_claim_none(ingest, tmp_path):
+    # #1289: no key is not one school — 'ROY ELEMENTARY' must not read as covering 'ROY HIGH'
+    br = _rosters(("T1", "Marion High School", ["high"]), ("T2", "Marion Middle School", ["middle"]))
+    cov = ingest(_seed(tmp_path, name=MARION), br)["roster_coverage"]
+    assert cov["basis"] == "no_key"
+    assert "schools" not in cov and "by_file" not in cov and "bands" not in cov
+    assert cov["candidates"] == [{"school_id": "T1", "name": "Marion High School", "bands": ["high"]},
+                                 {"school_id": "T2", "name": "Marion Middle School", "bands": ["middle"]}]
+
+
+def test_a_single_school_with_a_blank_ncessch_is_explicit(ingest, tmp_path):
+    br = _rosters(("", "Marion High School", ["middle", "high"]))
+    cov = ingest(_seed(tmp_path, name=MARION), br)["roster_coverage"]
+    assert cov["basis"] == "whole_district_no_id"
+    assert "schools" not in cov
+    assert cov["school_name"] == "Marion High School" and cov["bands"] == ["high", "middle"]
+
+
+def test_the_page_slice_has_its_own_set(ingest, tmp_path, monkeypatch):
+    # #1293: for a PDF the materialised slice is what is sent, so it must carry a set
+    monkeypatch.setattr(BS, "pdf_page_texts", lambda pdf: BS.PageTexts([TIMES * 3 + "Washington Middle School"]))
+    monkeypatch.setattr(BS, "select_slice", lambda sig, facets: (BS.TIMEBEARING_SLICE_SOURCE, [1]))
+    cov = ingest(_seed(tmp_path, files={"pdf": "doc.pdf"}), BAND_ROSTERS)["roster_coverage"]
+    assert cov["by_file"][BS.TIMEBEARING_SLICE_FILE]["schools"] == {"S2": ["middle"]}
+
+
+def test_an_unusable_text_representation_gets_no_set(ingest, tmp_path):
+    ddir = _seed(tmp_path, extra_texts=[("ocr.txt", TIMES + "Washington Middle School", False),
+                                        ("good.txt", TIMES + "Washington Middle School", True)])
+    by_file = ingest(ddir, BAND_ROSTERS)["roster_coverage"]["by_file"]
+    assert "ocr.txt" not in by_file
+    assert by_file["good.txt"]["schools"] == {"S2": ["middle"]}
+
+
+# ----------------------------- the matching rule (#1290) -----------------------------
+def test_a_key_inside_a_longer_word_does_not_match():
+    assert SM.named_keys("Parking is behind the gym. See November.", ["park", "nova"]) == set()
+    assert SM.named_keys("Park Elementary starts at 8.", ["park"]) == {"park"}
+
+
+def test_a_name_wrapped_across_a_newline_or_tab_matches():
+    assert SM.named_keys("Washington\nIrving Middle", ["washington irving"]) == {"washington irving"}
+    assert SM.named_keys("Washington\tIrving", ["washington irving"]) == {"washington irving"}
+
+
+def test_a_longer_key_suppresses_the_shorter_key_it_contains():
+    keys = ["lincoln", "lincoln park"]
+    assert SM.named_keys("Lincoln Park Elementary", keys) == {"lincoln park"}
+    assert SM.named_keys("Lincoln Park and Lincoln Elementary", keys) == {"lincoln", "lincoln park"}
+
+
+def test_the_stored_set_follows_the_matching_rule(ingest, tmp_path):
+    br = _rosters(("P1", "Park Elementary", ["elementary"]), ("W1", "Washington Irving Middle", ["middle"]),
+                  ("L1", "Lincoln Elementary", ["elementary"]), ("L2", "Lincoln Park High", ["high"]))
+    page = TIMES * 3 + "Parking lot opens at 7. Washington\nIrving Middle. Lincoln Park High School."
+    by_file = ingest(_seed(tmp_path, page=page, main=None), br)["roster_coverage"]["by_file"]
+    assert by_file["page.txt"]["schools"] == {"L2": ["high"], "W1": ["middle"]}
+
+
+def test_the_new_fact_does_not_move_the_existing_substring_count():
+    # roster_school_names_hit keeps its matcher: 'park' inside 'parking' still counts there
+    assert "park" in SM.norm_document("Parking")
+    assert SM.named_keys("Parking", ["park"]) == set()
+
+
+def test_a_type_words_only_school_is_not_scanned_for():
+    # #1296: 'The Academy' resolves to no candidate, so 'the academy' in prose names nothing
+    rr = SSAMP.roster_recs_of(_rosters(("A1", "The Academy", ["high"]), ("L1", "Lincoln Elementary", ["elementary"])))
+    keys = SM.spine_key_identities(rr, "D Unified")
+    assert "the academy" not in keys and "lincoln" in keys
+    assert SM.named_coverage("Welcome to the academy of music", keys)["unresolved"] == {}
+
+
+def test_an_id_less_school_keeps_its_name_as_the_candidate():
+    rr = SSAMP.roster_recs_of(_rosters(("", "Kinston Middle School", ["middle"]),
+                                       ("L1", "Lincoln Elementary", ["elementary"])))
+    keys = SM.spine_key_identities(rr, "D Unified")
+    assert SM.named_coverage("Kinston Middle School bell times", keys)["unresolved"] == {
+        "kinston": ["Kinston Middle School"]}
 
 
 def test_members_are_what_the_stage7_resolver_returns_at_the_call_site(ingest, tmp_path, monkeypatch):
@@ -192,7 +318,7 @@ def test_the_measurement_prints_nothing_measured_on_an_empty_population(monkeypa
     spec = importlib.util.spec_from_file_location("record_coverage_stored_set_measure", path)
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
-    assert mod.SM is SM and mod.SSAMP is SSAMP          # the production functions, imported
+    assert mod.SM is SM and mod.BS is BS                # the production functions, imported
     monkeypatch.setattr(mod.RC, "load_units", lambda: ({}, {}, {}, {}, {}, {}, {}, {}, 0, (0, 0)))
     mod.main()
     assert "NOTHING MEASURED" in capsys.readouterr().out
