@@ -181,8 +181,9 @@ Nothing here is settled until Ian approves the wording; no `REQUIREMENTS.yaml` e
 - **Where models run** (#1244): OpenRouter, a cloud instance, or the self-hosted server.
 - **How many open band holes an image could fill** — owed measurement.
 - **A Stage 1 guard for D8**, or a rule kept by practice.
-- **D11's exact wording** (#1276). Note the consequence: a district with one image-only band waits
-  for the fallback or an override; it is not written band-by-band.
+- **D11's exact wording** (#1276). The strict reading is CONFIRMED (Ian, 2026-12-05: stay conservative
+  at gate@8 and Stage 9 while Stages 6 to 7 are re-engineered): a district with one image-only band
+  waits for the fallback or an override; it is not written band-by-band, and gate@8 stays manual.
 
 ## 8. Measurements this note relies on
 
