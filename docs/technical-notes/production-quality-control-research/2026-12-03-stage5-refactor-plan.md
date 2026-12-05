@@ -3,6 +3,11 @@
 **Status: PLAN — approved by Ian 2026-12-03.** Design of record for the refactor until each phase
 lands; present-state docs (`STAGE5_FILTER_DESIGN.md`, `ACQUISITION_PIPELINE.md`, `METHODOLOGY.md`)
 change only as the code does. Corrections are appended and dated, not rewritten in place.
+**Read the dated sections at the end first.** They supersede parts of the body, which is kept as
+approved: "Decisions already made" items 1 and 5, the screen's judge in "Target design" 5c, the
+hub tie-break under "Substitutes", the "proposed" figures in "Spend", and the "Image-council voter:
+NOT decided" line. A consolidated successor note is planned once the Stage 4 to Stage 7 data flow
+is agreed (see the last section).
 Evidence: `2026-12-01-acquisition-pipeline-audit.md` and the `2026-12-01/02-*-measure.py` scripts in
 this folder; `docs/research/fresh_look_20261202/README.md`.
 
@@ -433,3 +438,125 @@ only (Stage 7 extraction keeps 2-of-3-or-escalate). Measured by the Council Lab 
 - Image-council voter: NOT decided — Ian asked for a wider test (first run: 4 candidates, one fixed
   voter and judge; every council scored below its best single reader).
 - Production OpenRouter calls stop sending `HTTP-Referer` / `X-Title` (Ian).
+
+### Requirement (2026-12-04, Ian): Stage 5 identifies topology
+
+Stage 5 must identify how a district publishes its schedules, deterministically and without a human
+label, so that dispatch (Stage 6) and council choice (Stage 7) can differ by it. At minimum it
+separates **district hubs**, **sets of school-level pages** and **handbooks**; these may warrant
+different councils. Basis: Ian's hands-on review experience at gate@5.
+
+What prompted it (`2026-12-04-unresolved-group-band-cost-measure.py`, 80 production districts):
+- 46 of the 79 district-bands that are not complete hold no unresolved council group.
+- Accepting every unresolved group at a single voter's time (an upper bound) completes 11 bands and
+  moves districts with every served band complete from 36 to 40. Name matching is therefore lower
+  priority than dispatch construction.
+
+What the follow-up measured (`2026-12-04-dispatch-page-scope-measure.py`, corrected after review,
+#1247-#1253). Of the 79 not-complete bands:
+- 38 have an unsent tier-A/B record naming one of the band's schools. Classed by strongest reason,
+  19 are behind a Stage 6 hold and 16 are sendable and never dispatched; with the order flipped it
+  is 7 and 28. Only 9 of the 19 sit behind a record that was itself dispatched.
+- 37 have no unsent candidate (23 only human-rejected, 14 none). This is NOT a discovery or capture
+  gap: 33 of the 37 already had a record sent that names a school of the band, and 10 hold
+  unresolved groups. For most of them evidence reached the council and did not become a fact.
+- Hub-priority's "the hub covers every band" presumption was tested in 29 districts (winner sent)
+  and failed in 6.
+- Unresolved rate by schools a representation returns (latest run, per-voter maximum): 16.2% for
+  one school, 40.8% for two or more.
+
+What exists today:
+- Hub identity is a human label only (`HUB_LABELS`, `stage6_dispatch._hub_priority_holds`). With
+  tagging paused nothing is a hub (P0: 41 of 131 districts lose their hub winner).
+- `district.guessed_topology` is a coarse deterministic guess from `roster_school_names_hit`, which
+  the code itself calls noisy; nothing downstream acts on it.
+
+Decided (Ian, 2026-12-04): **record grain.** The requirement is on the record, not the district.
+- Stage 5 records each record's **coverage**: which roster schools, and so which bands, it names.
+  Today only the count is stored (`roster_school_names_hit`); the set is what is needed.
+- Stage 6's hub rule becomes a coverage rule: send the best record, keep sending until every served
+  band is covered. A band that is not complete while a held sibling names one of its schools is a
+  7→6 trigger (#1242).
+- A second record-level fact, "names more than one school", is what Stage 7 council choice reads.
+  Handbook stays a record-level class.
+- District topology is derived from its records' coverage and is not a separate input.
+- A per-record "is a hub" label is NOT the mechanism. Measured
+  (`2026-12-04-dispatch-page-scope-measure.py`): from roster-name counts the best rule reaches about a
+  third precision against all labelled pages (21 of 62 pooled; 29.0% on TEST), because rejected pages name as many schools as hubs do and
+  29% of labelled hubs name no roster school.
+
+Known limit: naming a school is not carrying its times. Coverage is a claim about what a record
+could yield, checked by what Stage 7 returns.
+
+Open, not decided here:
+- **How coverage is read.** Measured (`2026-12-04-record-coverage-vs-extracted-measure.py`,
+  corrected after review, #1254-#1259), on one matched population of 426 representations sent to
+  Stage 7 (306 productive after setting aside zero-roster-key districts and off-roster-only pages):
+  - The stored signal (Stage 5 roster, de-chromed text) names 352 of 668 extracted schools and is
+    blind on 78 of 306 productive pages.
+  - The same roster matched against the text actually SENT names 414 of 668 and is blind on 33 of
+    306. With Stage 7's roster: 512 of 668, blind on 27.
+  - Full record text is no better on blindness (22 to 29 of 306) and names every school in site
+    navigation.
+  - Set aside, and each needs its own handling: 42 productive pages in districts whose roster key
+    list is empty (mostly single-school districts, where the page's school is known without
+    matching), and 77 whose only accepted facts match no roster school. On the latest run 292 of
+    1,006 accepted facts are off-roster.
+  - The rosters differ in 25 of 80 districts; `discovery.json` holds the Stage 1 sample, so the gap
+    is a sampling cap in large districts (#1246).
+  So a free list built from the sent text covers most pages, and whether a model step is needed for
+  the remainder is NOT settled. Naming is still not carrying times. The data flow is to be agreed
+  with Ian before anything is built.
+- **Different councils per class** is a Council Lab question (composition is never guessed).
+- **Ledger entry.** Not yet written to `REQUIREMENTS.yaml`; whether this amends REQ-113 / REQ-116
+  or stands alone is Ian's call once the data flow is agreed.
+
+### Decisions and corrections (2026-12-04)
+
+Each item names the earlier text it supersedes. Nothing above is edited.
+
+**Decided (Ian):**
+- **Image council composition.** Voters `qwen/qwen3.8-flash` + `google/gemini-2.5-flash-lite`, judge
+  `openai/gpt-6-luna`, accepted "for now"; the two-voters-plus-judge shape stays. Supersedes "Image-
+  council voter: NOT decided" in the 2026-12-03 screening decision. Evidence and caveats (chosen
+  with TEST results in view; truth from approved text reads): PR #1225 and its tracked receipt
+  `council_lab_image_designs.20261204T091511Z.py-1827dfcb.json`; the config edit is PR #1260. No
+  measured design beat the best single reader on recall. Whether the rare image path merits a
+  council of more expensive models is a later Council Lab question, not scheduled.
+- **Screen operating caps approved:** $0.25 per district, $5 per run. Supersedes "proposed ... for
+  Ian's approval in P2b" under "Spend".
+- **Screening composition edit authorized.** The exact DeepSeek id is
+  `deepseek/deepseek-v4.1-flash-1017`, pinned to one provider with no fallback. The pinned pair has
+  not been scored as a pair: the scorecard was measured unpinned, and the pin agreed with unpinned
+  answers on 198 of 200 records.
+- **Council Lab receipts are tracked in git.** Pipeline stage receipts stay regenerable; lab
+  receipts are the evidence behind composition decisions (REQ-165). New to this plan.
+- **Topology is record-grain coverage** (previous section).
+
+**Corrections from measurement:**
+- **Acceptance baseline.** Of the 57 written districts, 35 have every served band complete today
+  (`2026-12-04-unresolved-group-band-cost-measure.py`). The primary acceptance measure in the
+  2026-12-03 correction is read against 35 of 57, not against 57.
+- **Screen storage has two tables.** `screen_verdict` as described in "Target design" 5c, plus
+  `screen_call`, which records each paid call as it returns so an answer is never bought twice and
+  a failed call is never a reusable verdict. A run halts on a rate limit from the pinned provider
+  and after three consecutive voter errors (a setting beside the caps). The measured request
+  parameter set per voter is part of the composition and of the verdict key (PR #1265).
+- **Development spend.** $2.74 of the $8 is used (job-a $0.85, job-b $0.02, the wider image test
+  $1.86). "Proposed" under "Spend" is superseded: the $8 was accepted at approval.
+
+**Open, not decided:**
+- **Model backends.** "Decisions already made" item 5 ("Models via OpenRouter only") is under
+  reconsideration: Ian wants model and council use to be configurable, inspectable data that can
+  also reach a cloud instance we control and the self-hosted server. Design question #1244; item 5
+  stands until that is decided.
+- **Hub tie-break.** "Substitutes" lists a deterministic tie-break for hub-priority, and the P0
+  results call it required work. The coverage rule in the topology requirement replaces the hub
+  rule itself. Whether the tie-break is dropped or built as an interim fallback is undecided.
+- **Whether a model step is needed to list a page's schools** (previous section).
+- **The Stage 4 to Stage 7 data flow.** To be agreed from a `.drawio` flowchart Ian draws, compared
+  against a trace of what the code does today for a hub page, a school page and a handbook.
+
+**Successor note.** When that data flow is agreed, a new dated plan note states the design as it
+then stands. This note is then frozen as the record of what was approved on 2026-12-03 and how it
+changed, with a pointer to its successor.
