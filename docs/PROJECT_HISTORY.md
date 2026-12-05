@@ -2779,3 +2779,45 @@ The shared `/catchup` skill now runs a project's declared doctor before anything
 
 Authority: #1113, #1114, #1115, #1117; PRs #1116, #1118 (#1113 landed directly on main as `ee92958`);
 GETTING_STARTED "Moving the project to another drive or machine"; `infrastructure/scripts/dev/README.md`.
+
+### 2026-12-02/05 — Stage 5 stops asking the human to tag: a script-ranked send, a two-model screen, and images only for holes
+
+**Decision.** Gate@5 becomes a spot-check. Deterministic scripts tier each record, count times on its
+representations and rank them; a two-model, cross-family screening council answers one yes/no question
+on the top-ranked text only, and its verdict belongs to the record. Agreement keeps or sets aside;
+disagreement is held for the human. Human labels remain, as logged overrides. Plan of record:
+`docs/technical-notes/production-quality-control-research/2026-12-05-stage5-flow-and-build-plan.md`;
+the flow was agreed over nine versions of a drawing, `docs/diagrams/LCT_Stage_5.drawio.xml`.
+
+**Why.** Stage 7 costs under a dollar per 1,000 documents, so Stage 5 does not exist to save money; it
+exists because a wrong page that reaches the council becomes an accepted fact about half the time.
+Scripts can tell that a page has times but not that they are bell-schedule times; a plain yes/no screen
+by two models can (recall .98, specificity .97 on the scorecard), and asking it for anything more made
+it worse.
+
+**Decisions inside it.**
+- **School names are evidence of coverage, never a gate.** A name is as common on wrong pages as on
+  right ones (58% vs 60%), and requiring one would have dropped 23% of productive sends. Which schools
+  a record names is stored and used to find hubs and holes; a paid model step to list schools is not
+  built.
+- **Suppress, then count.** Embedded feeds and calendars are removed before times are counted, instead
+  of lowering a score while their times still count. The council's own input is never trimmed. This
+  needs the rendered DOM, which no existing capture has, so it gates NEW batches only.
+- **Images fill holes; they do not lead.** The image council is the weaker reader and cannot be
+  screened by a text model, so an image is dispatched only for a band that text left incomplete, and
+  only with human approval.
+- **A screen verdict is never a label.** It lives in its own tables so the human record stays human.
+
+**Lessons.**
+- **An unreviewed measurement script overstates.** Four conclusions drawn from two fresh scripts
+  (a discovery gap, a dispatch-rule lever, a justified paid step, a halved roster) were walked back
+  after independent review found mismatched comparisons. A measurement gets a review before a
+  decision rests on it.
+- **Drawing the flow surfaced what prose had not.** The order of tier and evidence, the missing exits,
+  the single-school district with no name to match, and the stop-rule question all came from reading
+  a diagram back as numbered steps.
+- **A model composition can die quietly.** An image-council voter left the provider's catalog and
+  nothing noticed; a council naming an absent model is now refused before it is frozen.
+
+Authority: epic #1139; #1131–#1138, #1274–#1277; PRs #1224, #1225, #1243, #1245, #1260, #1265.
+
