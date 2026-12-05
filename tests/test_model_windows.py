@@ -660,7 +660,7 @@ class TestOverflowDegrades822:
         assert rep_overflow(cfg, None, None) is not False    # explicit: the trap this guards
 
     def test_the_need_estimate_is_unclamped_so_the_image_ceiling_stays_falsifiable(self):
-        """`size_max_tokens` clamps to 32,000, which is BELOW the image council's 32,768 ceiling —
+        """`size_max_tokens` clamps to 32,000, which is BELOW the image council's ceiling (65,535 since 2026-12-04) —
         so a clamped need could never exceed it and '0 records overflow the image council' would be
         true by construction. The need estimate must be able to exceed what it is compared against,
         or the comparison is not a measurement."""

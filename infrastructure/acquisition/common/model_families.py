@@ -23,6 +23,8 @@ FAMILY = {
     "deepseek/deepseek-v3.2": "deepseek",
     "qwen/qwen3-235b-a22b-2507": "qwen",
     "qwen/qwen3-vl-235b-a22b-instruct": "qwen",   # the vision judge for the image council (#82 fix)
+    "qwen/qwen3.8-flash": "qwen",
+    "openai/gpt-6-luna": "openai",
 }
 
 # Per-model VISION capability — a curated ALLOWLIST (a model is treated as vision-capable only if it is
@@ -38,6 +40,8 @@ VISION_CAPABLE = {
     "google/gemini-2.5-flash-lite",
     "mistralai/mistral-large-2512",
     "qwen/qwen3-vl-235b-a22b-instruct",
+    "qwen/qwen3.8-flash",
+    "openai/gpt-6-luna",
 }
 
 
@@ -78,6 +82,8 @@ MODEL_WINDOWS = {
     "deepseek/deepseek-v3.2": {"context": 163_840, "max_out": 163_840},
     "qwen/qwen3-235b-a22b-2507": {"context": 262_144, "max_out": 16_384},
     "qwen/qwen3-vl-235b-a22b-instruct": {"context": 262_144, "max_out": 32_768},
+    "qwen/qwen3.8-flash": {"context": 1_000_000, "max_out": 131_072},
+    "openai/gpt-6-luna": {"context": 1_050_000, "max_out": 128_000},
 }
 
 # Completion-side safety margin: the request's own overhead + tokenizer-estimate error. Small on

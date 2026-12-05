@@ -17,11 +17,12 @@
         "id": "image",
         "name": "Image / vision council",
         "input_kinds": ["image"],
-        "voters": ["google/gemini-2.5-flash", "mistralai/mistral-large-2512"],
-        "judge": "qwen/qwen3-vl-235b-a22b-instruct",
+        "voters": ["qwen/qwen3.8-flash", "google/gemini-2.5-flash-lite"],
+        "judge": "openai/gpt-6-luna",
         "consensus_rule": {"cross_family": true, "tolerance_min": 15, "unit": "per_school_start_end_pair"},
-        "prompts": {"default": "stage6.extract.vision.v4"}
+        "prompts": {"default": "stage6.extract.vision.v4"},
+        "provenance": {"lab_run_id": "image-designs-20261204T091457Z-3d86ee8e", "reference_fingerprint": "3d86ee8e10b0ffc54e884aa2c5ee4b64b5e19d9fcd266ce928754038ea597b64"}
       },
-      "added": "2026-06-29", "rationale": "Vision council for PNG/scan reps + low-fidelity captures routed off the text path (the New Haven false-consensus fix): two cross-family voters (Google Flash + Mistral Large) -> Qwen-VL judge.", "evidence": "vision spike read multi-column scans spatially-correct; candidate-6 roster", "approved_by": "ian", "loop_tier": 0, "amended": "2026-07-04", "amend_rationale": "#82 fix: the original judge deepseek-v3.2 is TEXT-ONLY and 404'd on every image judge call in the batch_00000 run (0/33 resolved). Swapped to qwen/qwen3-vl-235b-a22b-instruct — a vision-capable THIRD family (Qwen, distinct from the Google+Mistral voters), best-in-class doc VLM in the council research shortlist (models-and-council-composition/, compass artifact composition C1). Enforced by the new councils.validate() vision guard. Coverage recovery to be measured by a Council Lab re-run of handoff a2bc80c004ca-image."}
+      "added": "2026-06-29", "rationale": "Vision council for PNG/scan reps + low-fidelity captures routed off the text path: two cross-family voters (Qwen 3.8 Flash + Google Flash-Lite) -> OpenAI judge.", "evidence": "Council Lab receipt data/acquisition/council_lab/receipts/council_lab_image_designs.20261204T091511Z.py-1827dfcb.json (PR #1225): 159 TEST image records, 463 gate@8-approved facts; this design recall .696, precision .950, $2.45 per 1,000 records. Cheapest of the measured two-voters-plus-judge designs and best on precision; intervals overlap the others. CAVEAT: chosen with TEST results in view (not a blind pick), and truth comes from approved text reads.", "approved_by": "ian", "loop_tier": 0, "amended": "2026-12-04", "amend_rationale": "Voter google/gemini-2.5-flash left the OpenRouter catalog, so the liveness check refused the council and image dispatch was blocked (#1121 family). Replaces voters gemini-2.5-flash + mistral-large-2512 and judge qwen3-vl-235b-a22b-instruct (2026-07-04 composition, #82). Ian accepted this composition 'for now' on 2026-12-04 and authorized the edit; the two-voters-plus-judge shape stays. A council of more expensive models for the rare image path is a later Council Lab question."}
   ]
 }
