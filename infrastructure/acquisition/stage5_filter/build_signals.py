@@ -607,6 +607,7 @@ def pdf_page_texts(pdf: Path) -> "PageTexts":
 # drift class the shared function exists to prevent.
 from infrastructure.acquisition.common import school_match as SM  # noqa: E402
 from infrastructure.acquisition.common.school_match import norm_school  # noqa: E402,F401
+from infrastructure.acquisition.common import school_sampling as SSAMP  # noqa: E402  (#1274: the slot spine)
 
 
 # ----------------------------- NCES school counts (topology denominator) -----------------------------
@@ -1536,6 +1537,32 @@ def ingest_cross_stage_cache(sess, disc, caps, processed, cand_map):
     CI.upsert_processed_rows(sess, did, processed)
 
 
+def spine_for_district(did: str) -> tuple:
+    """(roster_recs, absent_marker) for record-grain coverage (#1274), read at the ingest's pinned
+    NCES_YEAR — the same vintage as the topology count. Best-effort like every other CCD read here
+    (#1292): an unreadable CCD never aborts the ingest; it yields no spine plus a marker saying why
+    ({"basis": "ccd_unavailable", ...}), which the record stores in place of the coverage fact."""
+    try:
+        br = SSAMP.band_rosters_for_district(did, year=NCES_YEAR)
+    except Exception as e:  # noqa: BLE001 — advisory signal: never abort the one-transaction ingest
+        print(f"[roster-coverage] CCD read failed for {did} ({type(e).__name__}: {str(e)[:80]})", flush=True)
+        return {}, {"basis": "ccd_unavailable", "year": NCES_YEAR, "error": type(e).__name__}
+    if br is None:
+        return {}, {"basis": "ccd_unavailable", "year": NCES_YEAR, "error": "not on disk"}
+    return SSAMP.roster_recs_of(br), None
+
+
+def coverage_context(did: str, district_name) -> dict:
+    """Per-district inputs of `record_coverage_fact`, built once per district (#1274)."""
+    spine, absent = spine_for_district(did)
+    return {"spine": spine, "keys": SM.spine_key_identities(spine, district_name), "absent": absent}
+
+
+def record_coverage_fact(ctx: dict, texts_by_file: dict):
+    """The value stored as `signals_json.roster_coverage`, or None (the key is then omitted)."""
+    return ctx["absent"] or SM.record_coverage(ctx["spine"], ctx["keys"], texts_by_file, NCES_YEAR)
+
+
 def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict) -> str | None:
     """Ingest ONE district dir into the derived signal tables + the cross-stage cache. Self-contained
     (dedup/clustering/topology are all per-district), so it's the shared unit of BOTH the full ingest()
@@ -1555,6 +1582,9 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
     roster_norm = SM.roster_match_keys([sc.get("school", "") for sc in disc.get("schools", [])],
                                        disc.get("name"))
     roster_size = len(roster_norm)
+    # #1274: record-grain coverage is matched against the SLOT SPINE (the roster Stage 7 resolves
+    # against), not the discovery.json sample above, which keeps feeding roster_school_names_hit.
+    cov_ctx = coverage_context(did, disc.get("name"))
     caps = {r["hash"]: r for r in json.loads(cj.read_text())}
     processed = {r["hash"]: r for r in json.loads(pj.read_text())}
     cand_map = load_candidates(ddir)   # url -> {schools, tools}; misses = emergent
@@ -1623,22 +1653,18 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         cand_tools = cand["tools"] if cand else []
         is_emergent = 0 if cand else 1
 
-        sess.execute(INSERT_RECORD, {
-            "rec_key": rec_key, "district_id": did, "district_dir": ddir.name,
-            "url": prec["url"], "hash": h, "kind": cap.get("kind"),
-            "final_url": cap.get("final_url"), "content_hash": content_hash, "duplicate_of": dup_of,
-            "tier": tier, "sort_score": score, "category_hypothesis": cat,
-            "signals_json": json.dumps(sig), "intended_schools_json": json.dumps(intended_schools),
-            "candidate_tools_json": json.dumps(cand_tools), "is_emergent": is_emergent})
-        sess.execute(text("INSERT INTO label (rec_key) VALUES (:rk) ON CONFLICT (rec_key) DO NOTHING"),
-                     {"rk": rec_key})
         cluster_items.append((rec_key, shingles(best_text), tier, score))
 
+        # #1274: the text of every USABLE text representation, by filename, for record-grain
+        # coverage — computed AFTER the tier, so it can never move a decision.
+        cov_texts = {}
         # representations: text reps (from processed.json) + binaries on disk
         for t in prec.get("texts", []):
             sess.execute(INSERT_REP, _rep(rec_key, t["source"], t.get("text_file"), "text",
                                           t.get("n_chars", 0), t.get("n_times", 0),
                                           int(bool(t.get("usable")))))
+            if t.get("usable") and t.get("text_file") and (rdir / t["text_file"]).exists():
+                cov_texts[t["text_file"]] = (rdir / t["text_file"]).read_text(errors="replace")
         # Q2.1: materialize a page SLICE as a small standalone text rep, so Stage 6 dispatches the
         # slice, not the whole PDF. WHICH slice — human range (#109; the label rows are precious and
         # survive re-ingest, so they're queryable right here) > handbook harvest > absolute floor
@@ -1672,6 +1698,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text(slice_text)
                 sess.execute(INSERT_REP, _rep(rec_key, **rep_kwargs))
+                cov_texts[rep_kwargs["filename"]] = slice_text
         for key, fname in files.items():
             fk = BIN_KINDS.get(key)
             if not fk:
@@ -1698,6 +1725,23 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 seg_text = sp.read_text(errors="replace")
                 sess.execute(INSERT_REP, _rep(rec_key, f"segment:{seg.split('.')[1]}", seg, "text",
                                               len(seg_text), len(time_positions(seg_text)), 1))
+                cov_texts[seg] = seg_text
+        # Absent when the CCD was read and the district has no spine school (empty ⇒ absent, so such a
+        # record's signals_json — and the release `data` fingerprint over it — is byte-identical to
+        # before #1274). A CCD that could not be read is recorded, never confused with "no spine".
+        coverage = record_coverage_fact(cov_ctx, cov_texts)
+        if coverage is not None:
+            sig["roster_coverage"] = coverage
+
+        sess.execute(INSERT_RECORD, {
+            "rec_key": rec_key, "district_id": did, "district_dir": ddir.name,
+            "url": prec["url"], "hash": h, "kind": cap.get("kind"),
+            "final_url": cap.get("final_url"), "content_hash": content_hash, "duplicate_of": dup_of,
+            "tier": tier, "sort_score": score, "category_hypothesis": cat,
+            "signals_json": json.dumps(sig), "intended_schools_json": json.dumps(intended_schools),
+            "candidate_tools_json": json.dumps(cand_tools), "is_emergent": is_emergent})
+        sess.execute(text("INSERT INTO label (rec_key) VALUES (:rk) ON CONFLICT (rec_key) DO NOTHING"),
+                     {"rk": rec_key})
         district_records.append((rec_key, sig, tier, dup_of))
 
     # near-duplicate clustering (content-similarity; honors human splits) -> UPDATE records
