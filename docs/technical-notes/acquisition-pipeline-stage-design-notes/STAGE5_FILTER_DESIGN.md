@@ -180,6 +180,17 @@ at page granularity for multi-page PDFs. Existing (V1, retained): `n_times`, `n_
 `instructional_time`, `has_table`, `period_hits`, `roster_school_names_hit`, `visual_text_gap`, per-page
 `n_times`, `is_handbook`, `harvest_pages`, `dechromed`.
 
+**Record-grain coverage (#1274): `roster_coverage`.** Which schools a record names, and their bands, matched
+against the Stage 1 **slot spine** (`school_sampling.roster_recs_of`, the roster Stage 7 resolves against) rather
+than the `discovery.json` sample `roster_school_names_hit` still counts. Computed per usable text representation
+(`by_file`, keyed by filename, so whichever one release sends has its set), by `school_match.record_coverage`:
+keys from `roster_match_keys`, identities from Stage 7's `resolve_school_identity` (no claimed band), so each
+school appears once with every band the spine places it in; a key that resolves to no single school is kept
+under `unresolved` with its candidates. A district whose roster yields no key (single-school and name-collision
+districts) is stored as `basis: whole_district` listing the spine, never as an empty set. Absent when the spine
+is unavailable. Written after the tier is computed and read by nothing yet: not a gate and not a ranking key
+(plan 2026-12-05 D4); its first reader is hub selection (#1242).
+
 **New in V2 (from data we already capture — no re-capture needed):**
 - **`footer_times` / `header_times`** — time positions found in the segment reps (fixes §2a-1; feeds `lf_footer_hours`).
 - **`heading_hours_hits`** — a time-range whose nearest preceding heading matches an hours-intent regex

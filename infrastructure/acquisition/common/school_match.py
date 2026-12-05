@@ -298,3 +298,68 @@ def resolve_school_identity(name, band, roster_recs):
         return norm_school(raw), {"rule": rule, "school_id": sid, "roster_school": raw,
                                   "rostered_bands": sorted(bands), "resolved_from": nkey}
     return nkey, None
+
+
+# ---------------------------------------------------------------------------------------------
+# Record-grain coverage (#1274): WHICH roster schools a text names, and their bands. A coverage
+# fact, never a gate or a ranking key (plan 2026-12-05 D4). Built from the SAME pieces Stage 5 and
+# Stage 7 already use: `roster_match_keys` decides what a key is, `norm_document` puts the text in
+# the key's character space, and `resolve_school_identity` — the Stage 7 consensus resolver —
+# turns a key into a roster identity. No band is claimed (a page naming a school says nothing
+# about which band the name was meant for), so resolution runs over the cross-band view.
+# ---------------------------------------------------------------------------------------------
+
+
+def spine_key_identities(roster_recs, district_name=None) -> dict:
+    """{roster key: resolve_school_identity info} for one district's slot spine. Computed once per
+    district: a key's identity does not depend on the text it is found in. A key whose info has no
+    `school_id` (ambiguous, or its one candidate has no NCESSCH) is still scanned for and reported
+    as unresolved."""
+    names = [r.get("name") or "" for recs in (roster_recs or {}).values() for r in recs or []]
+    return {k: resolve_school_identity(k, None, roster_recs)[1]
+            for k in roster_match_keys(names, district_name)}
+
+
+def named_coverage(text_: str, key_identities: dict) -> dict:
+    """The roster schools one text names: {"schools": {school_id: [bands]}, "unresolved":
+    {key: [candidate roster names]}, "bands": [union of the schools' bands]}. A school spanning
+    bands appears once, listing every band the slot spine places it in."""
+    doc = norm_document(text_)
+    schools, unresolved = {}, {}
+    for k, info in key_identities.items():
+        if k not in doc:
+            continue
+        if info and info.get("school_id"):
+            schools[info["school_id"]] = info["rostered_bands"]
+        else:
+            unresolved[k] = (info or {}).get("candidates") or []
+    return {"schools": dict(sorted(schools.items())), "unresolved": unresolved,
+            "bands": sorted({b for bs in schools.values() for b in bs})}
+
+
+def whole_district_coverage(roster_recs) -> dict:
+    """Every spine school with its bands: the coverage of a district whose roster yields NO key
+    (single-school and district-name-collision districts, where `roster_match_keys` drops the only
+    key). There the school is known without the page naming it."""
+    schools = {}
+    for b, recs in (roster_recs or {}).items():
+        for r in recs or []:
+            if r.get("school_id") and b not in schools.setdefault(r["school_id"], []):
+                schools[r["school_id"]].append(b)
+    schools = {sid: sorted(bs) for sid, bs in sorted(schools.items())}
+    return {"schools": schools, "bands": sorted({b for bs in schools.values() for b in bs})}
+
+
+def record_coverage(roster_recs, key_identities: dict, texts_by_file: dict, year=None):
+    """The stored per-record coverage fact (`signals_json.roster_coverage`), or None when there is
+    no spine to cover against: absent, never an empty set that would read as "names nothing".
+      basis "whole_district": the spine has schools but no key, so coverage is by construction;
+      basis "named": one entry per usable text representation, keyed by filename, so whichever
+                     one release later sends has its own set."""
+    if not any(recs for recs in (roster_recs or {}).values()):
+        return None
+    if not key_identities:
+        return {"basis": "whole_district", "roster": "slot_spine", "year": year,
+                **whole_district_coverage(roster_recs)}
+    return {"basis": "named", "roster": "slot_spine", "year": year,
+            "by_file": {f: named_coverage(t, key_identities) for f, t in sorted(texts_by_file.items())}}
