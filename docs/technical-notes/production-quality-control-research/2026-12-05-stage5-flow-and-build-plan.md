@@ -43,6 +43,12 @@ Read as numbered steps (version 9, with the three corrections in §1a applied):
 
 "Set aside" means: not sent, kept in the database, available later. Nothing is deleted.
 
+**A held resource never blocks anything (Ian, 2026-12-05).** On disagreement the resource is flagged
+for later human follow-up and processing moves straight on to the next *resource*. The district is
+approved on its other kept resources and proceeds through Stages 6 to 9 without waiting. If Ian later
+says yes to a held resource, that is a logged override and it is dispatched then. A district waits on
+Ian only when it has nothing kept at all, or when it reaches Stage 8 with a band still incomplete.
+
 ### 1a. Where the drawing (version 9) still differs from what was agreed
 
 These are drawing defects, noted so nobody builds them:
