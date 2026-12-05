@@ -67,6 +67,19 @@ def print_report(out: dict) -> None:
             print(f"\n   PIN {p['model']} {p['pin']}: n={p['n']} agreement {_r(p['verdict_agreement_with_unpinned'])}"
                   f"  $/1k unpinned {p['cost_per_1000_unpinned_usd']} -> pinned {p['cost_per_1000_pinned_usd']}"
                   f"  served {p['providers_served_pinned']} seed {p['seed_sent']}")
+    elif out["task"] == "image-designs":
+        for t in out["designs"]:
+            print(f"\n   {t['design']} {[_short(m) for m in t['models']]}  records {t['n_records']} facts "
+                  f"{t['n_truth_facts']} unmeasured {t['n_unmeasured']}")
+            print(f"     recall {_r(t['fact_recall'])}  precision {_r(t['precision'])}  "
+                  f"(correct {t['accepted_correct']} wrong {t['accepted_wrong']} unjudgeable "
+                  f"{t['accepted_unjudgeable']})")
+            print(f"     unresolved {t['unresolved_schools']}  judge rate {_r(t['judge_rate'])}  "
+                  f"$/1k {t['cost_per_1000_records_usd']}  latency {t['latency_ms']}")
+            if "verifier_verdicts" in t:
+                print(f"     VERIFIER {t['verifier_verdicts']}")
+            if "loss_diagnosis" in t:
+                print(f"     LOSS DIAGNOSIS {t['loss_diagnosis']}")
     else:
         for m, a in out["arms"].items():
             print(f"\n   {m} [{a.get('role', 'candidate')}] records={a.get('n_records')} facts={a.get('n_truth_facts')}")

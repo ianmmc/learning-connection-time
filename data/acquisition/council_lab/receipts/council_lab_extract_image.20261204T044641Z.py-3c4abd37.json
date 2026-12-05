@@ -1,0 +1,7729 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T044633Z-3c59b68f",
+  "generated_at": "2026-12-04T04:46:41Z",
+  "verdict": "MEASURED",
+  "n_measured": 152,
+  "reference": {
+    "name": "gate@8-approved, Stage-9-incorporated facts; record read as production's best image",
+    "fingerprint": "3c59b68f150c6c2a0f2b2d61a894c8db860cce4bb95fa8058139827862e2f5b1",
+    "n_records_total": 254,
+    "n_records_run": 159,
+    "n_truth_facts_run": 463,
+    "split": "test",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "raster": 34,
+      "page.png": 124,
+      "original.jpeg": 1
+    }
+  },
+  "spend": {
+    "mode": "offline",
+    "paid_calls": 0,
+    "cache_hits": 723,
+    "refused": 0,
+    "errors": 0
+  },
+  "council": "image",
+  "fixed_voter": "openai/gpt-6-luna",
+  "judge": "qwen/qwen3-vl-235b-a22b-instruct",
+  "candidates": [
+    "google/gemini-2.5-flash-lite",
+    "anthropic/claude-haiku-5.5",
+    "meta-llama/llama-4-scout"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "google/gemini-2.5-flash-lite": {
+      "role": "candidate",
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "solo_fact_recall": {
+        "k": 351,
+        "n": 463,
+        "p": 0.7581,
+        "ci95": [
+          0.7171,
+          0.7949
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 306,
+        "n": 463,
+        "p": 0.6609,
+        "ci95": [
+          0.6166,
+          0.7025
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 104,
+        "n": 159,
+        "p": 0.6541,
+        "ci95": [
+          0.5773,
+          0.7236
+        ]
+      },
+      "solo_unmatched_extracted": 262,
+      "call_ok": {
+        "k": 159,
+        "n": 159,
+        "p": 1.0,
+        "ci95": [
+          0.9764,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 159,
+        "n": 159,
+        "p": 1.0,
+        "ci95": [
+          0.9764,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google AI Studio": 159
+      },
+      "cost_per_1000_docs_usd": 0.3446,
+      "latency_ms": {
+        "p50": 3380,
+        "p90": 7962
+      },
+      "error_kinds": {},
+      "council": {
+        "with": [
+          "openai/gpt-6-luna",
+          "qwen/qwen3-vl-235b-a22b-instruct"
+        ],
+        "n_records": 141,
+        "n_truth_facts": 429,
+        "fact_recall": {
+          "k": 247,
+          "n": 429,
+          "p": 0.5758,
+          "ci95": [
+            0.5285,
+            0.6216
+          ]
+        },
+        "records_all_recovered": {
+          "k": 94,
+          "n": 141,
+          "p": 0.6667,
+          "ci95": [
+            0.5853,
+            0.7391
+          ]
+        },
+        "accepted_not_in_truth": 36,
+        "unresolved_schools": 214,
+        "judge_rate": {
+          "k": 58,
+          "n": 141,
+          "p": 0.4113,
+          "ci95": [
+            0.3335,
+            0.4939
+          ]
+        },
+        "cost_per_1000_records_usd": 2.4904
+      }
+    },
+    "anthropic/claude-haiku-5.5": {
+      "role": "candidate",
+      "n_records": 155,
+      "n_truth_facts": 448,
+      "solo_fact_recall": {
+        "k": 265,
+        "n": 448,
+        "p": 0.5915,
+        "ci95": [
+          0.5454,
+          0.6361
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 230,
+        "n": 448,
+        "p": 0.5134,
+        "ci95": [
+          0.4672,
+          0.5594
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 114,
+        "n": 155,
+        "p": 0.7355,
+        "ci95": [
+          0.661,
+          0.7986
+        ]
+      },
+      "solo_unmatched_extracted": 64,
+      "call_ok": {
+        "k": 155,
+        "n": 159,
+        "p": 0.9748,
+        "ci95": [
+          0.9371,
+          0.9902
+        ]
+      },
+      "schema_valid": {
+        "k": 155,
+        "n": 159,
+        "p": 0.9748,
+        "ci95": [
+          0.9371,
+          0.9902
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Claude Platform on AWS": 149,
+        "Google": 4,
+        "Amazon Bedrock": 2
+      },
+      "cost_per_1000_docs_usd": 0.7637,
+      "latency_ms": {
+        "p50": 3894,
+        "p90": 8287
+      },
+      "error_kinds": {},
+      "council": {
+        "with": [
+          "openai/gpt-6-luna",
+          "qwen/qwen3-vl-235b-a22b-instruct"
+        ],
+        "n_records": 144,
+        "n_truth_facts": 434,
+        "fact_recall": {
+          "k": 244,
+          "n": 434,
+          "p": 0.5622,
+          "ci95": [
+            0.5152,
+            0.6081
+          ]
+        },
+        "records_all_recovered": {
+          "k": 101,
+          "n": 144,
+          "p": 0.7014,
+          "ci95": [
+            0.6222,
+            0.7701
+          ]
+        },
+        "accepted_not_in_truth": 38,
+        "unresolved_schools": 148,
+        "judge_rate": {
+          "k": 38,
+          "n": 144,
+          "p": 0.2639,
+          "ci95": [
+            0.1987,
+            0.3413
+          ]
+        },
+        "cost_per_1000_records_usd": 2.3171
+      }
+    },
+    "meta-llama/llama-4-scout": {
+      "role": "candidate",
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "solo_fact_recall": {
+        "k": 92,
+        "n": 463,
+        "p": 0.1987,
+        "ci95": [
+          0.1649,
+          0.2375
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 81,
+        "n": 463,
+        "p": 0.1749,
+        "ci95": [
+          0.1431,
+          0.2122
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 49,
+        "n": 159,
+        "p": 0.3082,
+        "ci95": [
+          0.2416,
+          0.3838
+        ]
+      },
+      "solo_unmatched_extracted": 101,
+      "call_ok": {
+        "k": 159,
+        "n": 159,
+        "p": 1.0,
+        "ci95": [
+          0.9764,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 157,
+        "n": 159,
+        "p": 0.9874,
+        "ci95": [
+          0.9553,
+          0.9965
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "DeepInfra": 159
+      },
+      "cost_per_1000_docs_usd": 0.3621,
+      "latency_ms": {
+        "p50": 2717,
+        "p90": 6514
+      },
+      "error_kinds": {},
+      "council": {
+        "with": [
+          "openai/gpt-6-luna",
+          "qwen/qwen3-vl-235b-a22b-instruct"
+        ],
+        "n_records": 137,
+        "n_truth_facts": 427,
+        "fact_recall": {
+          "k": 218,
+          "n": 427,
+          "p": 0.5105,
+          "ci95": [
+            0.4632,
+            0.5576
+          ]
+        },
+        "records_all_recovered": {
+          "k": 84,
+          "n": 137,
+          "p": 0.6131,
+          "ci95": [
+            0.5296,
+            0.6905
+          ]
+        },
+        "accepted_not_in_truth": 26,
+        "unresolved_schools": 155,
+        "judge_rate": {
+          "k": 77,
+          "n": 137,
+          "p": 0.562,
+          "ci95": [
+            0.4784,
+            0.6423
+          ]
+        },
+        "cost_per_1000_records_usd": 2.7655
+      }
+    },
+    "openai/gpt-6-luna": {
+      "role": "fixed_voter",
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "solo_fact_recall": {
+        "k": 327,
+        "n": 463,
+        "p": 0.7063,
+        "ci95": [
+          0.6632,
+          0.7459
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 284,
+        "n": 463,
+        "p": 0.6134,
+        "ci95": [
+          0.5683,
+          0.6566
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 120,
+        "n": 159,
+        "p": 0.7547,
+        "ci95": [
+          0.6824,
+          0.8151
+        ]
+      },
+      "solo_unmatched_extracted": 150,
+      "call_ok": {
+        "k": 159,
+        "n": 159,
+        "p": 1.0,
+        "ci95": [
+          0.9764,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 159,
+        "n": 159,
+        "p": 1.0,
+        "ci95": [
+          0.9764,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "OpenAI": 159
+      },
+      "cost_per_1000_docs_usd": 1.1272,
+      "latency_ms": {
+        "p50": 6014,
+        "p90": 10629
+      },
+      "error_kinds": {}
+    },
+    "qwen/qwen3-vl-235b-a22b-instruct": {
+      "role": "judge",
+      "n_records": 91,
+      "n_truth_facts": 327,
+      "solo_fact_recall": {
+        "k": 209,
+        "n": 327,
+        "p": 0.6391,
+        "ci95": [
+          0.5858,
+          0.6893
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 188,
+        "n": 327,
+        "p": 0.5749,
+        "ci95": [
+          0.5208,
+          0.6273
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 67,
+        "n": 91,
+        "p": 0.7363,
+        "ci95": [
+          0.6375,
+          0.8159
+        ]
+      },
+      "solo_unmatched_extracted": 52,
+      "call_ok": {
+        "k": 91,
+        "n": 117,
+        "p": 0.7778,
+        "ci95": [
+          0.6943,
+          0.8436
+        ]
+      },
+      "schema_valid": {
+        "k": 90,
+        "n": 117,
+        "p": 0.7692,
+        "ci95": [
+          0.6851,
+          0.8363
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Parasail": 72,
+        "Venice": 17,
+        "DeepInfra": 2
+      },
+      "cost_per_1000_docs_usd": 1.6506,
+      "latency_ms": {
+        "p50": 5431,
+        "p90": 17281
+      },
+      "error_kinds": {}
+    }
+  },
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3800038:a8941eea87",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3901302:b8ee8887b0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0802070:a6992b0b8d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0900450:ba56934af1",
+      "file": "raster_p-1.png",
+      "n_truth": 36,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "pair",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "pair",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "pair",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:10949d22a1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:b38d7acdfb",
+      "file": "raster_p-1.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:3aa61e9f03",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:29beab4426",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:5960ef782b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2700187:db18dbbbfe",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:c686ad85a9",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:f7239296e9",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:fa04278918",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:99074deb5b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0602095:6e8db3e114",
+      "file": "raster_p-001.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "1739960:d05b7dcfe3",
+      "file": "page.png",
+      "n_truth": 7,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2506900:057095fab4",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5510620:e0d7b6ad5c",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "3601002:af4ea4bf6f",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3901302:e26f3c6d06",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:b792f0787b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "2500587:e73f4a6458",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:b08aabe7d0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5000395:b70abbb549",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "1803700:92dbb824fc",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "1737350:8594de5dcf",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:dac6546847",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:29f492018e",
+      "file": "page.png",
+      "n_truth": 32,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "4843560:2c2688daff",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:10e4759113",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:c55121f4f9",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2500587:05be0ab59e",
+      "file": "raster_p-1.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:809c4e8677",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "4000766:97161c6a76",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200600:9fceb985de",
+      "file": "raster_p-1.png",
+      "n_truth": 26,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0802070:e6054d1ee1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "5605302:2bf124170a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3416500:1cb2b717e4",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3800038:af5756eb79",
+      "file": "page.png",
+      "n_truth": 7,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0602095:9ff95a560b",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:d757bf679a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "1803700:ef0327c964",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3402910:0a6dacb1fa",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0503060:b52d8e9cd2",
+      "file": "page.png",
+      "n_truth": 4,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "pair",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "pair",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          null,
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          null,
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "pair",
+          "named",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null,
+          null,
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:e089ddd8c5",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3904817:2007d8b64e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:526bad74e8",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:da76278d47",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "0600022:2d1d25cbf5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2507080:44c4451fe7",
+      "file": "page.png",
+      "n_truth": 4,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "pair",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "pair",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "pair",
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "named",
+          "pair",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "named",
+          "pair",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          "named",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:08995bf67a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "3904817:4ba2bbd6f9",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3402910:1749f0be9c",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "2513230:cfd4675128",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "4200874:5627615c16",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:04108dbf4a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:03f9588bc1",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3601002:6fb0dfadce",
+      "file": "page.png",
+      "n_truth": 7,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:2beef12197",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:83035af49a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0802070:fcb4b3b615",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "1000080:32a6c83a29",
+      "file": "raster_p-1.png",
+      "n_truth": 16,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          null,
+          "named",
+          "named",
+          "pair",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          null,
+          "named",
+          "named",
+          "pair",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          null,
+          "named",
+          "named",
+          "pair",
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:6be6a9d5b6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:d7e92635e9",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:938a059595",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:ed2a423605",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3901302:339ff9f813",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:647617cecc",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:9d2e5333a3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:1ab255edc1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5510620:114f33ad2d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3904817:5e0484c344",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:dd7f8f846d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:2a02c9a6f9",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:8c548e1d03",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2700187:eac4ce80da",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:a5c9e7b3ca",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:188ab8fb32",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "1730540:49be09d9ce",
+      "file": "raster_p-01.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "1737350:9e29340e94",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "2901000:34ff8c4820",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:a0b18e0e75",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2507080:213f1318bd",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "1737350:8105414824",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:b524048c03",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:eefb1e30c3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "4200874:3fb458ece5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2700311:0860e2fe4b",
+      "file": "raster_p-01.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:43e7d5fa43",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3609330:d48a9179d2",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3800038:f9232441cf",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2506900:31b776595b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:0a536345f9",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:8f50540431",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "4200874:b0e1c29656",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:2414f6831a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:79bd417034",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2500587:5c304d23f2",
+      "file": "raster_p-1.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:d9768df5d6",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null,
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3501500:174ae1bce3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "0600022:5c1713b523",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3501110:430e728be2",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3904817:7beb9ad9e5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:bb527be739",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0602095:ee9c660da1",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:cefb69d53f",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5605302:b86842b745",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501110:8f9b5e3052",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3904817:92c8a8b3ef",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3501110:793e910318",
+      "file": "page.png",
+      "n_truth": 32,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:7f7efd2da0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:e1f6ecf97a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "1803700:3c91d737d2",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "3609330:3fae2568a4",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "0200510:93ab2f5bd7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:3dbea79928",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "1739960:a0a98bdf1b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "5501770:d7b01a095a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3800038:f962d4236d",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "4000766:2f764d7fa2",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3700385:0b57e9d898",
+      "file": "page.png",
+      "n_truth": 51,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          "pair",
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          "pair",
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0600022:5884f69991",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5605302:f987f7e037",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:9364f89792",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:6a20e53c62",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "pair",
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "pair",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0600022:b61d00c003",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:b58c9479bd",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0602095:f2a9ac1042",
+      "file": "raster_p-1.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5510620:0d6537b4d0",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0100810:4b49c7aff9",
+      "file": "raster_p-1.png",
+      "n_truth": 4,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          "pair",
+          "pair",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair",
+          "pair",
+          "pair",
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "3800038:dea8788ce2",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "4900540:b6de222ea5",
+      "file": "original.jpeg",
+      "n_truth": 9,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3901302:14ad8c359d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "4700148:018fedcbc9",
+      "file": "raster_p-1.png",
+      "n_truth": 42,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "pair",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          "pair",
+          "pair",
+          null,
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          "pair",
+          "pair",
+          null,
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "named",
+          null,
+          null,
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "5000395:1498c18c23",
+      "file": "page.png",
+      "n_truth": 12,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          "named",
+          "pair",
+          "pair",
+          "named",
+          "named",
+          "pair",
+          "named",
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          "pair",
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          "named",
+          "pair",
+          "named",
+          "pair",
+          "named",
+          null,
+          "named",
+          null,
+          "named",
+          "pair",
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "0200510:4341daaf24",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3501500:62591e6fc7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5501770:eb1ca61f81",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "4843560:ab5b280978",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "5501770:ba367e9037",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair",
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named",
+          "named",
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:32098146b0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5605302:68b92c9929",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:df4543e2e3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "5501770:d332f8d942",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0602095:1e84861a7a",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "3800038:08b330937e",
+      "file": "raster_p-01.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "3609330:12f8c4604f",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "5000395:6f8beade93",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:d7de0f3dc6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0600022:105f1197e1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "3501110:071335d0fe",
+      "file": "raster_p-1.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "5103060:f46575fdb9",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair",
+          "pair",
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair",
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          "named",
+          "named",
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named",
+          "named",
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": null,
+        "meta-llama/llama-4-scout": [
+          "named",
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:bfdf6a7e3d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": null,
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "5605302:5a6d24c830",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ],
+        "openai/gpt-6-luna": [
+          null,
+          null,
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null,
+          null,
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          null,
+          null,
+          null
+        ],
+        "meta-llama/llama-4-scout": [
+          null,
+          null,
+          null
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:4d812815d7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "2513230:f14261e445",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": null
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": null
+      }
+    },
+    {
+      "rec_key": "0802070:d37af63d6e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "pair"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "pair"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "pair"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "pair"
+        ],
+        "meta-llama/llama-4-scout": [
+          "pair"
+        ]
+      }
+    },
+    {
+      "rec_key": "0200510:586e6cbefc",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          null
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          "named"
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          "named"
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    },
+    {
+      "rec_key": "0600022:001f60eac2",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ],
+        "openai/gpt-6-luna": [
+          "named"
+        ],
+        "qwen/qwen3-vl-235b-a22b-instruct": [
+          null
+        ]
+      },
+      "council": {
+        "google/gemini-2.5-flash-lite": [
+          null
+        ],
+        "anthropic/claude-haiku-5.5": [
+          "named"
+        ],
+        "meta-llama/llama-4-scout": [
+          "named"
+        ]
+      }
+    }
+  ]
+}

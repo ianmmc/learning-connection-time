@@ -1,0 +1,474 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T064912Z-a8e757b7",
+  "generated_at": "2026-12-04T06:55:13Z",
+  "verdict": "MEASURED",
+  "n_measured": 8,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their override-effective times; record read as production's best image",
+    "fingerprint": "a8e757b7ed82c3745da03947905944fdc3d574dc582d81ef61df4a4a3893998c",
+    "n_records_total": 254,
+    "n_records_run": 8,
+    "n_truth_facts_run": 11,
+    "split": "dev",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "page.png": 7,
+      "raster": 1
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-a-wide",
+    "cap_usd": 1.2,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.172866,
+    "scope_total_usd": 0.381835,
+    "refused_for_budget": 0,
+    "cache_hits": 12,
+    "paid_calls": 20,
+    "refused": 0,
+    "errors": 0,
+    "param_mismatch": 0,
+    "key_usage_before": 46.356347255,
+    "key_usage_after": 46.491543353000004,
+    "key_usage_delta": 0.135196
+  },
+  "council": "image",
+  "mode": "solo",
+  "fixed_voter": null,
+  "judge": null,
+  "candidates": [
+    "google/gemini-3.6-flash",
+    "google/gemini-3.8-flash",
+    "google/gemini-4-hydrogen",
+    "mistralai/mistral-large-4-0"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "google/gemini-3.6-flash": {
+      "role": "candidate",
+      "n_records": 8,
+      "n_truth_facts": 11,
+      "solo_fact_recall": {
+        "k": 7,
+        "n": 11,
+        "p": 0.6364,
+        "ci95": [
+          0.3538,
+          0.8483
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 4,
+        "n": 11,
+        "p": 0.3636,
+        "ci95": [
+          0.1517,
+          0.6462
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 5,
+        "n": 8,
+        "p": 0.625,
+        "ci95": [
+          0.3057,
+          0.8632
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 8
+      },
+      "cost_per_1000_docs_usd": 6.7725,
+      "latency_ms": {
+        "p50": 6480,
+        "p90": 7486
+      },
+      "error_kinds": {}
+    },
+    "google/gemini-3.8-flash": {
+      "role": "candidate",
+      "n_records": 8,
+      "n_truth_facts": 11,
+      "solo_fact_recall": {
+        "k": 7,
+        "n": 11,
+        "p": 0.6364,
+        "ci95": [
+          0.3538,
+          0.8483
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 3,
+        "n": 11,
+        "p": 0.2727,
+        "ci95": [
+          0.0975,
+          0.5656
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 5,
+        "n": 8,
+        "p": 0.625,
+        "ci95": [
+          0.3057,
+          0.8632
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 8
+      },
+      "cost_per_1000_docs_usd": 7.4681,
+      "latency_ms": {
+        "p50": 7817,
+        "p90": 10444
+      },
+      "error_kinds": {}
+    },
+    "google/gemini-4-hydrogen": {
+      "role": "candidate",
+      "n_records": 8,
+      "n_truth_facts": 11,
+      "solo_fact_recall": {
+        "k": 7,
+        "n": 11,
+        "p": 0.6364,
+        "ci95": [
+          0.3538,
+          0.8483
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 4,
+        "n": 11,
+        "p": 0.3636,
+        "ci95": [
+          0.1517,
+          0.6462
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 5,
+        "n": 8,
+        "p": 0.625,
+        "ci95": [
+          0.3057,
+          0.8632
+        ]
+      },
+      "solo_unmatched_extracted": 5,
+      "call_ok": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 8
+      },
+      "cost_per_1000_docs_usd": 9.7777,
+      "latency_ms": {
+        "p50": 6332,
+        "p90": 10971
+      },
+      "error_kinds": {}
+    },
+    "mistralai/mistral-large-4-0": {
+      "role": "candidate",
+      "n_records": 8,
+      "n_truth_facts": 11,
+      "solo_fact_recall": {
+        "k": 8,
+        "n": 11,
+        "p": 0.7273,
+        "ci95": [
+          0.4344,
+          0.9025
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 5,
+        "n": 11,
+        "p": 0.4545,
+        "ci95": [
+          0.2127,
+          0.7199
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 6,
+        "n": 8,
+        "p": 0.75,
+        "ci95": [
+          0.4093,
+          0.9285
+        ]
+      },
+      "solo_unmatched_extracted": 4,
+      "call_ok": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 8,
+        "n": 8,
+        "p": 1.0,
+        "ci95": [
+          0.6756,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Mistral": 8
+      },
+      "cost_per_1000_docs_usd": 14.3682,
+      "latency_ms": {
+        "p50": 40179,
+        "p90": 53884
+      },
+      "error_kinds": {}
+    }
+  },
+  "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3502370:11e2c8d070",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "pair"
+        ],
+        "google/gemini-3.8-flash": [
+          "pair"
+        ],
+        "google/gemini-4-hydrogen": [
+          "pair"
+        ],
+        "mistralai/mistral-large-4-0": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:8bc5dc9934",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3.8-flash": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-4-hydrogen": [
+          "pair",
+          "pair"
+        ],
+        "mistralai/mistral-large-4-0": [
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:92e5ca87d3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "named"
+        ],
+        "google/gemini-3.8-flash": [
+          "named"
+        ],
+        "google/gemini-4-hydrogen": [
+          "named"
+        ],
+        "mistralai/mistral-large-4-0": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:79c73d619a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          null
+        ],
+        "google/gemini-3.8-flash": [
+          null
+        ],
+        "google/gemini-4-hydrogen": [
+          null
+        ],
+        "mistralai/mistral-large-4-0": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:162d872bcf",
+      "file": "raster_p-1.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3.8-flash": [
+          "pair",
+          null,
+          null
+        ],
+        "google/gemini-4-hydrogen": [
+          "named",
+          null,
+          null
+        ],
+        "mistralai/mistral-large-4-0": [
+          "named",
+          null,
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:a48d8df4a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "named"
+        ],
+        "google/gemini-3.8-flash": [
+          "named"
+        ],
+        "google/gemini-4-hydrogen": [
+          "named"
+        ],
+        "mistralai/mistral-large-4-0": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:b0d4b6727e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          "named"
+        ],
+        "google/gemini-3.8-flash": [
+          "named"
+        ],
+        "google/gemini-4-hydrogen": [
+          "named"
+        ],
+        "mistralai/mistral-large-4-0": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ae4aed3dab",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.6-flash": [
+          null
+        ],
+        "google/gemini-3.8-flash": [
+          null
+        ],
+        "google/gemini-4-hydrogen": [
+          null
+        ],
+        "mistralai/mistral-large-4-0": [
+          "named"
+        ]
+      },
+      "council": {}
+    }
+  ]
+}

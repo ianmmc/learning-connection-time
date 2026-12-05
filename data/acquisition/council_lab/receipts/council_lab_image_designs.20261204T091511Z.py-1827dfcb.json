@@ -1,0 +1,747 @@
+{
+  "lab": "council-lab",
+  "task": "image-designs",
+  "run_id": "image-designs-20261204T091457Z-3d86ee8e",
+  "generated_at": "2026-12-04T09:15:11Z",
+  "verdict": "MEASURED",
+  "n_measured": 2385,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts; production's best image",
+    "fingerprint": "3d86ee8e10b0ffc54e884aa2c5ee4b64b5e19d9fcd266ce928754038ea597b64",
+    "n_records_run": 159,
+    "split": "test",
+    "n_truth_facts_run": 463
+  },
+  "spend": {
+    "mode": "offline",
+    "cache_hits": 1294,
+    "paid_calls": 0,
+    "refused": 0,
+    "errors": 0,
+    "param_mismatch": 0
+  },
+  "designs": [
+    {
+      "design": "d1",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 293,
+        "n": 463,
+        "p": 0.6328,
+        "ci95": [
+          0.588,
+          0.6755
+        ]
+      },
+      "precision": {
+        "k": 293,
+        "n": 315,
+        "p": 0.9302,
+        "ci95": [
+          0.8965,
+          0.9534
+        ]
+      },
+      "accepted_correct": 293,
+      "accepted_wrong": 22,
+      "accepted_unjudgeable": 91,
+      "unresolved_schools": 117,
+      "judge_rate": {
+        "k": 49,
+        "n": 159,
+        "p": 0.3082,
+        "ci95": [
+          0.2416,
+          0.3838
+        ]
+      },
+      "cost_per_1000_records_usd": 2.8705,
+      "latency_ms": {
+        "p50": 16422,
+        "p90": 74844
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna",
+        "google/gemini-2.5-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 329,
+        "n": 463,
+        "p": 0.7106,
+        "ci95": [
+          0.6677,
+          0.75
+        ]
+      },
+      "precision": {
+        "k": 329,
+        "n": 352,
+        "p": 0.9347,
+        "ci95": [
+          0.9039,
+          0.9561
+        ]
+      },
+      "accepted_correct": 329,
+      "accepted_wrong": 23,
+      "accepted_unjudgeable": 93,
+      "unresolved_schools": 78,
+      "judge_rate": {
+        "k": 49,
+        "n": 159,
+        "p": 0.3082,
+        "ci95": [
+          0.2416,
+          0.3838
+        ]
+      },
+      "cost_per_1000_records_usd": 2.7227,
+      "latency_ms": {
+        "p50": 17166,
+        "p90": 75222
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "google/gemini-3.1-flash-lite",
+        "openai/gpt-6-luna",
+        "qwen/qwen3-vl-235b-a22b-instruct"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 264,
+        "n": 463,
+        "p": 0.5702,
+        "ci95": [
+          0.5247,
+          0.6145
+        ]
+      },
+      "precision": {
+        "k": 264,
+        "n": 284,
+        "p": 0.9296,
+        "ci95": [
+          0.8937,
+          0.954
+        ]
+      },
+      "accepted_correct": 264,
+      "accepted_wrong": 20,
+      "accepted_unjudgeable": 30,
+      "unresolved_schools": 167,
+      "judge_rate": {
+        "k": 52,
+        "n": 159,
+        "p": 0.327,
+        "ci95": [
+          0.259,
+          0.4033
+        ]
+      },
+      "cost_per_1000_records_usd": 2.6982,
+      "latency_ms": {
+        "p50": 6716,
+        "p90": 25114
+      }
+    },
+    {
+      "design": "d1",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "google/gemini-2.5-flash-lite",
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 322,
+        "n": 463,
+        "p": 0.6955,
+        "ci95": [
+          0.6521,
+          0.7356
+        ]
+      },
+      "precision": {
+        "k": 322,
+        "n": 339,
+        "p": 0.9499,
+        "ci95": [
+          0.9212,
+          0.9685
+        ]
+      },
+      "accepted_correct": 322,
+      "accepted_wrong": 17,
+      "accepted_unjudgeable": 75,
+      "unresolved_schools": 127,
+      "judge_rate": {
+        "k": 79,
+        "n": 159,
+        "p": 0.4969,
+        "ci95": [
+          0.4201,
+          0.5737
+        ]
+      },
+      "cost_per_1000_records_usd": 2.4459,
+      "latency_ms": {
+        "p50": 19873,
+        "p90": 80454
+      }
+    },
+    {
+      "design": "d2",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna",
+        "google/gemini-2.5-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 337,
+        "n": 463,
+        "p": 0.7279,
+        "ci95": [
+          0.6856,
+          0.7664
+        ]
+      },
+      "precision": {
+        "k": 337,
+        "n": 356,
+        "p": 0.9466,
+        "ci95": [
+          0.9182,
+          0.9656
+        ]
+      },
+      "accepted_correct": 337,
+      "accepted_wrong": 19,
+      "accepted_unjudgeable": 92,
+      "unresolved_schools": 139,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 2.8803,
+      "latency_ms": {
+        "p50": 16422,
+        "p90": 74779
+      }
+    },
+    {
+      "design": "d2",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna",
+        "google/gemini-3.1-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 299,
+        "n": 463,
+        "p": 0.6458,
+        "ci95": [
+          0.6012,
+          0.688
+        ]
+      },
+      "precision": {
+        "k": 299,
+        "n": 320,
+        "p": 0.9344,
+        "ci95": [
+          0.9018,
+          0.9567
+        ]
+      },
+      "accepted_correct": 299,
+      "accepted_wrong": 21,
+      "accepted_unjudgeable": 95,
+      "unresolved_schools": 144,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 3.3613,
+      "latency_ms": {
+        "p50": 16396,
+        "p90": 74779
+      }
+    },
+    {
+      "design": "d2",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna",
+        "meta-llama/llama-4-maverick"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 297,
+        "n": 463,
+        "p": 0.6415,
+        "ci95": [
+          0.5968,
+          0.6838
+        ]
+      },
+      "precision": {
+        "k": 297,
+        "n": 319,
+        "p": 0.931,
+        "ci95": [
+          0.8978,
+          0.954
+        ]
+      },
+      "accepted_correct": 297,
+      "accepted_wrong": 22,
+      "accepted_unjudgeable": 90,
+      "unresolved_schools": 151,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 3.6488,
+      "latency_ms": {
+        "p50": 16396,
+        "p90": 74779
+      }
+    },
+    {
+      "design": "d3",
+      "models": [
+        "qwen/qwen3.8-flash"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 347,
+        "n": 463,
+        "p": 0.7495,
+        "ci95": [
+          0.708,
+          0.7868
+        ]
+      },
+      "precision": {
+        "k": 347,
+        "n": 370,
+        "p": 0.9378,
+        "ci95": [
+          0.9085,
+          0.9582
+        ]
+      },
+      "accepted_correct": 347,
+      "accepted_wrong": 23,
+      "accepted_unjudgeable": 110,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 1.4085,
+      "latency_ms": {
+        "p50": 16396,
+        "p90": 74779
+      }
+    },
+    {
+      "design": "d3",
+      "models": [
+        "google/gemini-2.5-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 340,
+        "n": 463,
+        "p": 0.7343,
+        "ci95": [
+          0.6923,
+          0.7725
+        ]
+      },
+      "precision": {
+        "k": 340,
+        "n": 451,
+        "p": 0.7539,
+        "ci95": [
+          0.7121,
+          0.7914
+        ]
+      },
+      "accepted_correct": 340,
+      "accepted_wrong": 111,
+      "accepted_unjudgeable": 131,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 0.3446,
+      "latency_ms": {
+        "p50": 3380,
+        "p90": 7962
+      }
+    },
+    {
+      "design": "d3",
+      "models": [
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 309,
+        "n": 463,
+        "p": 0.6674,
+        "ci95": [
+          0.6232,
+          0.7088
+        ]
+      },
+      "precision": {
+        "k": 309,
+        "n": 339,
+        "p": 0.9115,
+        "ci95": [
+          0.8765,
+          0.9373
+        ]
+      },
+      "accepted_correct": 309,
+      "accepted_wrong": 30,
+      "accepted_unjudgeable": 110,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 1.1272,
+      "latency_ms": {
+        "p50": 6014,
+        "p90": 10629
+      }
+    },
+    {
+      "design": "d3",
+      "models": [
+        "google/gemini-3.1-flash-lite"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 261,
+        "n": 463,
+        "p": 0.5637,
+        "ci95": [
+          0.5182,
+          0.6082
+        ]
+      },
+      "precision": {
+        "k": 261,
+        "n": 290,
+        "p": 0.9,
+        "ci95": [
+          0.8601,
+          0.9295
+        ]
+      },
+      "accepted_correct": 261,
+      "accepted_wrong": 29,
+      "accepted_unjudgeable": 39,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 0.8256,
+      "latency_ms": {
+        "p50": 2287,
+        "p90": 4205
+      }
+    },
+    {
+      "design": "d4a",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 345,
+        "n": 463,
+        "p": 0.7451,
+        "ci95": [
+          0.7035,
+          0.7827
+        ]
+      },
+      "precision": {
+        "k": 345,
+        "n": 364,
+        "p": 0.9478,
+        "ci95": [
+          0.9199,
+          0.9663
+        ]
+      },
+      "accepted_correct": 345,
+      "accepted_wrong": 19,
+      "accepted_unjudgeable": 102,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 2.0876,
+      "latency_ms": {
+        "p50": 19791,
+        "p90": 77991
+      },
+      "verifier_verdicts": {
+        "confirm": 466,
+        "correct": 14,
+        "not_visible": 0,
+        "no_verdict": 0
+      }
+    },
+    {
+      "design": "d4b",
+      "models": [
+        "qwen/qwen3.8-flash",
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 350,
+        "n": 463,
+        "p": 0.7559,
+        "ci95": [
+          0.7148,
+          0.7929
+        ]
+      },
+      "precision": {
+        "k": 350,
+        "n": 371,
+        "p": 0.9434,
+        "ci95": [
+          0.915,
+          0.9627
+        ]
+      },
+      "accepted_correct": 350,
+      "accepted_wrong": 21,
+      "accepted_unjudgeable": 109,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 2.0876,
+      "latency_ms": {
+        "p50": 19791,
+        "p90": 77991
+      },
+      "verifier_verdicts": {
+        "confirm": 466,
+        "correct": 14,
+        "not_visible": 0,
+        "no_verdict": 0
+      }
+    },
+    {
+      "design": "d4a",
+      "models": [
+        "google/gemini-2.5-flash-lite",
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 320,
+        "n": 463,
+        "p": 0.6911,
+        "ci95": [
+          0.6476,
+          0.7315
+        ]
+      },
+      "precision": {
+        "k": 320,
+        "n": 358,
+        "p": 0.8939,
+        "ci95": [
+          0.8577,
+          0.9217
+        ]
+      },
+      "accepted_correct": 320,
+      "accepted_wrong": 38,
+      "accepted_unjudgeable": 93,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 1.0613,
+      "latency_ms": {
+        "p50": 6852,
+        "p90": 14644
+      },
+      "verifier_verdicts": {
+        "confirm": 451,
+        "correct": 101,
+        "not_visible": 30,
+        "no_verdict": 0
+      }
+    },
+    {
+      "design": "d4b",
+      "models": [
+        "google/gemini-2.5-flash-lite",
+        "openai/gpt-6-luna"
+      ],
+      "n_records": 159,
+      "n_truth_facts": 463,
+      "n_unmeasured": 0,
+      "fact_recall": {
+        "k": 357,
+        "n": 463,
+        "p": 0.7711,
+        "ci95": [
+          0.7306,
+          0.807
+        ]
+      },
+      "precision": {
+        "k": 357,
+        "n": 437,
+        "p": 0.8169,
+        "ci95": [
+          0.778,
+          0.8504
+        ]
+      },
+      "accepted_correct": 357,
+      "accepted_wrong": 80,
+      "accepted_unjudgeable": 115,
+      "unresolved_schools": 0,
+      "judge_rate": {
+        "k": 0,
+        "n": 159,
+        "p": 0.0,
+        "ci95": [
+          0.0,
+          0.0236
+        ]
+      },
+      "cost_per_1000_records_usd": 1.0613,
+      "latency_ms": {
+        "p50": 6852,
+        "p90": 14644
+      },
+      "verifier_verdicts": {
+        "confirm": 451,
+        "correct": 101,
+        "not_visible": 30,
+        "no_verdict": 0
+      }
+    }
+  ],
+  "definitions": "Council Lab task `image-designs`: image-council DESIGNS scored from single reads, plus the loss\ndiagnosis that explains why a council scores below its best single reader.\n\nDesigns (each scored per school (start, end) within \u00b115 min against the gate@8-approved facts, the\n`extract_image` reference):\n  d1  A,B,J  production shape \u2014 two cross-family voters through production consensus, the judge J\n             (third family) consulted only when the pair leaves schools unresolved\n  d2  A,B,C  three cross-family readers through production consensus, no judge: a school is accepted when\n             >= 2 readers of >= 2 families agree. NB consensus clusters START and END separately, so the\n             start and end agreement may come from different pairs of readers.\n  d3  A      one reader alone: its rows after the consensus row gate (`aggregate.normalize_row`)\n  d4  A,V    reader A, then a different-family VERIFIER V shown the image and A's normalised rows, which\n             answers per row confirm / correct / not_visible (times only; it never computes minutes).\n             Scored twice: d4a accepts confirmed rows; d4b also accepts V's corrected times.\n\nA design's reads are the same cached single reads `extract-image` makes (one per model per image), so\ndesigns differ only in how reads are combined \u2014 plus the judge calls d1 makes where it needs them.\n\nPRECISION (`precision`): an accepted fact is CORRECT when the recall match pairs it with an approved fact\n((start, end) within \u00b115, one-to-one, named-first), WRONG when its school is an approved school of that\nrecord but no approved fact matches its times, and UNJUDGEABLE otherwise (a school not in the approved set,\nor named so that it resolves elsewhere). School identity = production's roster resolution of the name, for\napproved, council and solo facts alike (a council fact's name is already resolved; a solo fact's is raw).\nLimits: the approved set is what a human approved from the TEXT read, so a school visible only in the image,\na correctly read school the receipt does not hold, or a name variant all land in UNJUDGEABLE, never in\nWRONG \u2014 precision here is an upper-bound-leaning estimate over the judgeable part.\n\nLOSS DIAGNOSIS (`diagnose_loss`): a voter READ an approved fact when one of its raw rows is paired with it by\nthe recall match (`XI.match`: one-to-one, named-first, \u00b115 on production's normalised times \u2014 the 12-hour\nend included \u2014 whatever the row's band). For every approved fact some voter read but the council did not\naccept, one reason: (a) the readers named the school differently (or the judge did), (b) the readers named\nit the same, in the same band, but disagreed on times beyond \u00b115, (c) only one voter read it and the other\nwas silent or errored, and the judge was silent or not consulted, (d) the reading row was dropped by the\nconsensus row gate (no known band \u2014 a row whose times do not parse cannot be shown to have read anything,\nso it never reaches this count), (e) other (same school and both within \u00b115 of truth but > 15 apart, the\nplausibility gate, a degenerate name, a non-representative row), (f) the judge was consulted and named the\nschool but read other times, (g) the same name under different bands (voters, or a voter and the judge).\nSchool identity here is (band, normalised name) \u2014 production's roster resolution can merge names this\napproximation keeps apart, so (a) is an upper bound.\n",
+  "tolerance_min": 15,
+  "pins": {},
+  "unreadable": [],
+  "verify_prompt": "You check school bell-schedule times against the attached image of a school-district document.\nYou are given rows another reader extracted, each with an id, a grade band, a school name, a start time and an end time.\nFor each row, look at the image and give one verdict:\n- \"confirm\": the image shows this school (or grade band) with these start and end times.\n- \"correct\": the image shows this school but with different regular-day start or end times; give the times exactly as shown.\n- \"not_visible\": the image does not show this school's regular-day times.\nDo not calculate anything. Reply with JSON only: {\"rows\": [{\"id\": <id>, \"verdict\": \"confirm\" | \"correct\" | \"not_visible\", \"start_time\": \"HH:MM\" or null, \"end_time\": \"HH:MM\" or null}]}"
+}

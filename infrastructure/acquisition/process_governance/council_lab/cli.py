@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 import random
 import sys
-import threading
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 
@@ -35,7 +34,7 @@ from infrastructure.acquisition.process_governance.council_lab.runner import Lab
 from infrastructure.acquisition.process_governance.council_lab.stats import fingerprint, percentile, rate
 from infrastructure.acquisition.stage6_handoff import councils as C6
 
-TASKS = ("screen", "extract-image", "extract-text", "judge-replay")
+TASKS = ("screen", "extract-image", "image-designs", "extract-text", "judge-replay")
 BAKEOFF_PRIOR = "stage5-bakeoff"   # DATA_ROOT/cache/<this>/llm — the v1 screen responses (read-only)
 THIRD_RULES = ("judge", "any_of_three")
 
@@ -272,55 +271,71 @@ def _rule_comparison(args, rules: list, test, verdicts, models) -> list:
 
 
 # ------------------------------------------------------------------ extract-image
+def _pool(units: list, split: str, limit) -> list:
+    """THE record pool of the image tasks (#1239): every unit stamped with its district split, then the
+    `split` subset in the seeded shuffle order, cut to `limit`."""
+    by_district = SCR.split_districts([u["district_id"] for u in units], force_dev=())
+    for u in units:
+        u["split"] = by_district[u["district_id"]]
+    pool = [u for u in units if split == "all" or u["split"] == split]
+    random.Random(XI.SEED).shuffle(pool)
+    return pool[:limit] if limit else pool
+
+
+def _extract_cache():
+    """THE extraction response cache of the image tasks (#1232): the lab's own, with the 2026-12-02
+    stage5-sieve responses as a read-only prior under the same request key."""
+    return CACHE.ResponseCache(CACHE.ROOT, "extract", priors=[
+        (paths.DATA_ROOT / "cache" / "stage5-sieve" / "extract", lambda r: {**r, "source": "prior:stage5-sieve"})])
+
+
 def run_extract_image(args, units=None) -> dict:
     units = units if units is not None else XI.load_reference()
-    split = SCR.split_districts([u["district_id"] for u in units], force_dev=())
-    for u in units:
-        u["split"] = split[u["district_id"]]
-    pool = [u for u in units if args.split == "all" or u["split"] == args.split]
-    random.Random(XI.SEED).shuffle(pool)
-    pool = pool[:args.limit] if args.limit else pool
+    pool = _pool(units, args.split, args.limit)
     ref_fp = fingerprint(XI.reference_items(pool))
     rid = SC.run_id("extract-image", ref_fp)
     lab, gov, catalog = _lab(args, "extract-image", rid)
     usage_before = CLI.key_usage() if gov else None
     cfg = C6.get("image")
-    anchor = args.anchor
-    judge = args.judge or cfg["judge"]
+    solo_only = getattr(args, "solo", False)
+    anchor = None if solo_only else args.anchor
+    judge = None if solo_only else (args.judge or cfg["judge"])
     cands = args.candidates.split(",")
-    _check_family(cands, anchor, judge)
-    if gov is not None:
-        _check_candidates(cands, anchor, judge, catalog)
-    cache = CACHE.ResponseCache(CACHE.ROOT, "extract", priors=[
-        (paths.DATA_ROOT / "cache" / "stage5-sieve" / "extract", lambda r: {**r, "source": "prior:stage5-sieve"})])
-    pid = XI.prompt_id_for(cfg, anchor)
+    if solo_only:                       # single readers: no council, so no family rule — vision/liveness only
+        if gov is not None:
+            _check_vision(cands, catalog)
+    else:
+        _check_family(cands, anchor, judge)
+        if gov is not None:
+            _check_candidates(cands, anchor, judge, catalog)
+    cache = _extract_cache()
+    pid = XI.prompt_id_for(cfg, anchor or cands[0])
     labels = None if args.no_context else _live_labels()
     ctxs = {d: (R7.consensus_context_for_district(d, labels) if labels is not None else None)
             for d in sorted({u["district_id"] for u in pool})}
     pins = _parse_pins(args.pin)
-    jlock = threading.Lock()
 
     def one(u):
         try:
             content = R7.resolve_content(u["ddir"], u["rec_key"], u["file"], XI.KIND)
         except OSError as e:
             return {"rec_key": u["rec_key"], "error": f"unreadable: {e}"}
+        readers = cands + ([anchor] if anchor else [])
         calls = {m: XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m),
-                                    pins.get(m)) for m in cands + [anchor]}
+                                    pins.get(m)) for m in readers}
         jbox = {}
 
-        def get_judge():
-            with jlock:
-                if "rec" not in jbox:
-                    jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
-                                                  XI.prompt_id_for(cfg, judge), pins.get(judge))
+        def get_judge():                # one record = one thread: no lock (#1238)
+            if "rec" not in jbox:
+                jbox["rec"] = XI.call_extract(lab, cache, judge, content, catalog.get(judge, {}),
+                                              XI.prompt_id_for(cfg, judge), pins.get(judge))
             return jbox["rec"]
         rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
         solo, councils = {}, {}
-        for m in cands + [anchor]:
+        for m in readers:
             rows = XI.rows_of(calls[m])
             solo[m] = XI.match(u["truth"], XI.solo_facts(rows)) if rows is not None else None
-        for c in cands:
+        for c in ([] if solo_only else cands):
             cr = XI.council(c, anchor, judge, calls, rep_ctx, get_judge)
             if cr["measured"]:
                 mt = XI.match(u["truth"], cr["accepted"])
@@ -341,14 +356,16 @@ def run_extract_image(args, units=None) -> dict:
     errors = [r for r in results if r.get("error")]
     results = [r for r in results if not r.get("error")]
     arms = XI.summarize(results, cands, anchor, judge)
-    n_measured = sum(1 for r in results if any((r["council"].get(c) or {}).get("measured") for c in cands))
+    n_measured = sum(1 for r in results if any((r["council"].get(c) or {}).get("measured") for c in cands)
+                     or (solo_only and any(r["solo"].get(c) for c in cands)))
     reference = {"name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their "
                          "override-effective times; record read as production's best image",
                  "fingerprint": ref_fp, "n_records_total": len(units), "n_records_run": len(pool),
                  "n_truth_facts_run": sum(len(u["truth"]) for u in pool), "split": args.split,
                  "split_seed": SCR.SPLIT_SEED, "dev_fraction": SCR.DEV_FRACTION,
                  "image_file_kinds": dict(Counter(u["file"].split("_")[0] for u in pool))}
-    body = {"council": "image", "fixed_voter": anchor, "judge": judge, "candidates": cands,
+    body = {"council": "image", "mode": "solo" if solo_only else "council", "fixed_voter": anchor,
+            "judge": judge, "candidates": cands,
             "prompt_id": pid, "seed": XI.SEED, "tolerance_min": XI.AGG.TOL, "arms": arms,
             "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
             "unreadable": [e["rec_key"] for e in errors],
@@ -361,6 +378,133 @@ def run_extract_image(args, units=None) -> dict:
     return payload
 
 
+def run_image_designs(args, units=None) -> dict:
+    """Score `--design`s on the extract-image reference from single reads (cached, else bought under the
+    governor), with the d1 judge only where a design needs it; optional loss diagnosis of one d1 design."""
+    from infrastructure.acquisition.process_governance.council_lab import image_designs as ID
+    from infrastructure.acquisition.process_governance.council_lab.stats import rate as _rate
+    designs = ID.parse_designs(args.design)
+    diags = ID.parse_designs([f"d1:{d}" for d in (args.diagnose or [])])
+    designs += [d for d in diags if d not in designs]
+    units = units if units is not None else XI.load_reference()
+    pool = _pool(units, args.split, args.limit)
+    readers = ID.design_models(designs)
+    verifiers = [ms[1] for k, ms in designs if k == "d4"]
+    judges = [ms[2] for k, ms in designs if k == "d1"]
+    pins = _parse_pins(args.pin)
+    for m in pins:                                          # #1231: a pin is honoured or refused, never ignored
+        if m not in readers + verifiers + judges:
+            raise SystemExit(f"--pin: {m!r} is not a model of any --design / --diagnose")
+    ref_fp = fingerprint(XI.reference_items(pool))
+    rid = SC.run_id("image-designs", ref_fp)
+    lab, gov, catalog = _lab(args, "image-designs", rid)
+    usage_before = CLI.key_usage() if gov else None
+    cfg = C6.get("image")
+    scored = [x for k, ms in designs for x in ([("d4a", ms), ("d4b", ms)] if k == "d4" else [(k, ms)])]
+    if gov is not None:
+        _check_vision(readers + judges + verifiers, catalog)
+    cache = _extract_cache()
+    labels = _live_labels()
+    ctxs = {d: R7.consensus_context_for_district(d, labels) for d in sorted({u["district_id"] for u in pool})}
+
+    def one(u):
+        try:
+            content = R7.resolve_content(u["ddir"], u["rec_key"], u["file"], XI.KIND)
+        except OSError as e:
+            return {"rec_key": u["rec_key"], "error": f"unreadable: {e}"}
+        calls = {m: XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m),
+                                    pins.get(m)) for m in readers}
+        rows = {m: XI.rows_of(c) for m, c in calls.items()}
+        jcache = {}
+
+        def get_judge(m):               # one record = one thread: no lock (#1238)
+            if m not in jcache:
+                jcache[m] = XI.call_extract(lab, cache, m, content, catalog.get(m, {}), XI.prompt_id_for(cfg, m),
+                                            pins.get(m))
+            return jcache[m]
+        rep_ctx = R7._rep_consensus_context(ctxs.get(u["district_id"]), u["rec_key"])
+        roster = (rep_ctx or {}).get("roster_recs")
+        res = {}
+        for k, ms in [d for d in designs if d[0] == "d4"]:
+            reader_rows = rows.get(ms[0])
+            if reader_rows is None:
+                res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
+                continue
+            facts = XI.solo_facts(reader_rows)
+            vrec = ID.call_verify(lab, cache, ms[1], facts, content, catalog.get(ms[1], {}), pins.get(ms[1])) \
+                if facts else {"ok": True, "content": '{"rows": []}', "cost": 0.0, "latency_ms": 0}
+            if vrec is None or vrec.get("refused") or not vrec.get("ok"):     # #1229: a failure is unmeasured
+                res[("d4a", ms)] = res[("d4b", ms)] = {"measured": False}
+                continue
+            base = calls[ms[0]] or {}
+            for label, loose in (("d4a", False), ("d4b", True)):
+                v = ID.apply_verdicts(facts, vrec.get("content"), accept_corrections=loose)
+                res[(label, ms)] = {"measured": True, **XI.match(u["truth"], v["accepted"]),
+                                    "precision": ID.precision(u["truth"], v["accepted"], roster), "n_unresolved": 0,
+                                    "judged": False, "verdicts": v["counts"],
+                                    "cost": (base.get("cost") or 0) + (vrec.get("cost") or 0),
+                                    "latency_ms": (base.get("latency_ms") or 0) + (vrec.get("latency_ms") or 0)}
+        for dz in [d for d in designs if d[0] != "d4"]:
+            r = ID.run_design(dz, calls, rep_ctx, get_judge)
+            if not r["measured"]:
+                res[dz] = {"measured": False}
+                continue
+            used = [calls[m] for m in (dz[1][:2] if dz[0] == "d1" else dz[1])]
+            cost = sum((c or {}).get("cost") or 0 for c in used) + ((r["judge_rec"] or {}).get("cost") or 0)
+            lat = max((c or {}).get("latency_ms") or 0 for c in used) + \
+                (((r["judge_rec"] or {}).get("latency_ms") or 0) if r["judged"] else 0)
+            res[dz] = {"measured": True, **XI.match(u["truth"], r["accepted"]),
+                       "precision": ID.precision(u["truth"], r["accepted"], roster),
+                       "n_unresolved": len(r["unresolved"]), "judged": r["judged"], "cost": cost, "latency_ms": lat}
+            if dz in diags:
+                jrows = XI.rows_of(r["judge_rec"]) if r["judged"] else None
+                res[dz]["loss"] = ID.diagnose_loss(u["truth"], rows, list(dz[1][:2]), jrows, r["accepted"])
+        return {"rec_key": u["rec_key"], "n_truth": len(u["truth"]), "designs": res}
+
+    results = _parallel([(lambda u=u: one(u)) for u in pool], args.workers)
+    unreadable = [r["rec_key"] for r in results if r.get("error")]                    # #1230: reported, unmeasured
+    results = [r for r in results if not r.get("error")]
+    table = []
+    for dz in scored:
+        rs = [r["designs"][dz] for r in results if r["designs"][dz]["measured"]]
+        hits = [x for r in rs for x in r["per_truth"]]
+        pc = Counter()
+        for r in rs:
+            pc.update(r["precision"])
+        row = {"design": dz[0], "models": list(dz[1]), "n_records": len(rs), "n_truth_facts": len(hits),
+               "n_unmeasured": sum(1 for r in results if not r["designs"][dz]["measured"]) + len(unreadable),
+               "fact_recall": _rate(sum(1 for x in hits if x), len(hits)),
+               "precision": _rate(pc["correct"], pc["correct"] + pc["wrong"]),
+               "accepted_correct": pc["correct"], "accepted_wrong": pc["wrong"],
+               "accepted_unjudgeable": pc["unjudgeable"],
+               "unresolved_schools": sum(r["n_unresolved"] for r in rs),
+               "judge_rate": _rate(sum(1 for r in rs if r["judged"]), len(rs)),
+               "cost_per_1000_records_usd": round(1000 * sum(r["cost"] for r in rs) / len(rs), 4) if rs else None,
+               "latency_ms": {"p50": percentile([r["latency_ms"] for r in rs], 50),
+                              "p90": percentile([r["latency_ms"] for r in rs], 90)}}
+        if dz[0].startswith("d4"):
+            vc = Counter()
+            for r in rs:
+                vc.update(r.get("verdicts") or {})
+            row["verifier_verdicts"] = dict(vc)
+        if dz in diags:
+            loss = Counter()
+            for r in rs:
+                loss.update(r.get("loss") or {})
+            row["loss_diagnosis"] = dict(sorted(loss.items()))
+        table.append(row)
+    n_measured = sum(t["n_records"] for t in table)
+    reference = {"name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts; production's best image",
+                 "fingerprint": ref_fp, "n_records_run": len(pool), "split": args.split,
+                 "n_truth_facts_run": sum(len(u["truth"]) for u in pool)}
+    body = {"designs": table, "definitions": ID.__doc__, "tolerance_min": XI.AGG.TOL, "pins": pins,
+            "unreadable": unreadable,
+            "verify_prompt": ID.VERIFY_PROMPT if any(k == "d4" for k, _ in designs) else None}
+    payload = SC.build("image-designs", rid, reference, n_measured, body, _spend_block(gov, lab, usage_before))
+    payload["receipt_path"] = str(SC.write("image-designs", payload)) if not args.no_receipt else None
+    return payload
+
+
 def _check_family(cands, anchor, judge) -> None:
     """The production REQ-056 family rule (`councils.diversity_error`, the function `validate()` uses) on
     every candidate council (candidate + fixed voter, judge). Zero spend; runs offline too."""
@@ -370,16 +514,21 @@ def _check_family(cands, anchor, judge) -> None:
             raise SystemExit(f"candidate {c}: {err}")
 
 
+def _check_vision(models, catalog) -> None:
+    """Every model live in the catalog and taking image input (catalog `input_modalities`)."""
+    for m in models:
+        if m not in catalog:
+            raise SystemExit(f"{m} is not in the live OpenRouter catalog")
+        if "image" not in ((catalog[m].get("architecture") or {}).get("input_modalities") or []):
+            raise SystemExit(f"{m} does not take image input (catalog input_modalities)")
+
+
 def _check_candidates(cands, anchor, judge, catalog) -> None:
     """Pre-flight before spending: the family rule, then every member live in the catalog and taking
     image input. Vision is read from the catalog's `input_modalities` — the evidence the curated
     `VISION_CAPABLE` allowlist is built from; a candidate cannot be on the allowlist before it is measured."""
     _check_family(cands, anchor, judge)
-    for m in cands + [anchor, judge]:
-        if m not in catalog:
-            raise SystemExit(f"{m} is not in the live OpenRouter catalog")
-        if "image" not in ((catalog[m].get("architecture") or {}).get("input_modalities") or []):
-            raise SystemExit(f"{m} does not take image input (catalog input_modalities)")
+    _check_vision(cands + [anchor, judge], catalog)
 
 
 def _live_labels() -> dict:
@@ -422,6 +571,15 @@ def build_parser() -> argparse.ArgumentParser:
     x.add_argument("--split", default="test", choices=["dev", "test", "all"])
     x.add_argument("--limit", type=int)
     x.add_argument("--no-context", action="store_true", help="consensus without production context (diagnostic)")
+    x.add_argument("--solo", action="store_true", help="single readers only: no fixed voter, judge or council")
+    d = sub.add_parser("image-designs", help="score image-council designs (d1/d2/d3) from single reads")
+    _common(d)
+    d.add_argument("--design", action="append", required=True,
+                   help="d1:A,B,JUDGE | d2:A,B,C | d3:A | d4:READER,VERIFIER")
+    d.add_argument("--diagnose", action="append",
+                   help="A,B,JUDGE (repeatable): decompose that d1 council's losses against its voters alone")
+    d.add_argument("--split", default="test", choices=["dev", "test", "all"])
+    d.add_argument("--limit", type=int)
     sub.add_parser("extract-text", help="reserved: the text-council re-benchmark (not built in P1)")
     sub.add_parser("judge-replay", help="re-run a candidate judge over a persisted run's escalations")
     return ap
@@ -437,7 +595,8 @@ def main(argv=None):
         a = build_parser().parse_args(argv)
         if a.task == "extract-text":
             raise SystemExit("extract-text is not built yet (P1 scope: screen + extract-image)")
-        out = run_screen(a) if a.task == "screen" else run_extract_image(a)
+        out = (run_screen(a) if a.task == "screen" else run_extract_image(a) if a.task == "extract-image"
+               else run_image_designs(a))
         from infrastructure.acquisition.process_governance.council_lab.report import print_report
         print_report(out)
         return out

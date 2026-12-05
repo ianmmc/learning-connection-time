@@ -1,0 +1,756 @@
+{
+  "lab": "council-lab",
+  "task": "extract-image",
+  "run_id": "extract-image-20261204T071211Z-1a92e7f1",
+  "generated_at": "2026-12-04T07:14:04Z",
+  "verdict": "MEASURED",
+  "n_measured": 30,
+  "reference": {
+    "name": "gate@8-approved (newest row), Stage-9-incorporated receipt facts with their override-effective times; record read as production's best image",
+    "fingerprint": "1a92e7f10fc8ecf0ad914bfee0dab5fd786da3ed69294792f0369f6a7bff1b6e",
+    "n_records_total": 254,
+    "n_records_run": 30,
+    "n_truth_facts_run": 37,
+    "split": "dev",
+    "split_seed": 20261203,
+    "dev_fraction": 0.3,
+    "image_file_kinds": {
+      "page.png": 29,
+      "raster": 1
+    }
+  },
+  "spend": {
+    "mode": "spend",
+    "scope": "job-a-wide",
+    "cap_usd": 1.3,
+    "ledger": "/Volumes/Field Museum/development-2/learning-connection-time/data/cache/council-lab/ledger.jsonl",
+    "run_spend_usd": 0.033941,
+    "scope_total_usd": 1.063607,
+    "refused_for_budget": 9,
+    "cache_hits": 46,
+    "paid_calls": 35,
+    "refused": 9,
+    "errors": 0,
+    "param_mismatch": 0,
+    "key_usage_before": 46.960501588,
+    "key_usage_after": 47.000477835999995,
+    "key_usage_delta": 0.039976
+  },
+  "council": "image",
+  "mode": "solo",
+  "fixed_voter": null,
+  "judge": null,
+  "candidates": [
+    "google/gemini-3.5-flash-lite",
+    "google/gemini-3-flash-preview",
+    "amazon/nova-2-lite-v1"
+  ],
+  "prompt_id": "stage6.extract.vision.v4",
+  "seed": 20261203,
+  "tolerance_min": 15,
+  "arms": {
+    "google/gemini-3.5-flash-lite": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 28,
+        "n": 37,
+        "p": 0.7568,
+        "ci95": [
+          0.5988,
+          0.8664
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 22,
+        "n": 37,
+        "p": 0.5946,
+        "ci95": [
+          0.4349,
+          0.7365
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 24,
+        "n": 30,
+        "p": 0.8,
+        "ci95": [
+          0.6269,
+          0.9049
+        ]
+      },
+      "solo_unmatched_extracted": 6,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 30
+      },
+      "cost_per_1000_docs_usd": 0.91,
+      "latency_ms": {
+        "p50": 1747,
+        "p90": 2190
+      },
+      "error_kinds": {}
+    },
+    "google/gemini-3-flash-preview": {
+      "role": "candidate",
+      "n_records": 21,
+      "n_truth_facts": 27,
+      "solo_fact_recall": {
+        "k": 21,
+        "n": 27,
+        "p": 0.7778,
+        "ci95": [
+          0.5924,
+          0.8939
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 16,
+        "n": 27,
+        "p": 0.5926,
+        "ci95": [
+          0.4073,
+          0.7549
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 17,
+        "n": 21,
+        "p": 0.8095,
+        "ci95": [
+          0.6,
+          0.9233
+        ]
+      },
+      "solo_unmatched_extracted": 8,
+      "call_ok": {
+        "k": 21,
+        "n": 30,
+        "p": 0.7,
+        "ci95": [
+          0.5212,
+          0.8334
+        ]
+      },
+      "schema_valid": {
+        "k": 21,
+        "n": 30,
+        "p": 0.7,
+        "ci95": [
+          0.5212,
+          0.8334
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Google": 20,
+        "None": 9,
+        "Google AI Studio": 1
+      },
+      "cost_per_1000_docs_usd": 1.0198,
+      "latency_ms": {
+        "p50": 2853,
+        "p90": 4769
+      },
+      "error_kinds": {
+        "refused(budget)": 9
+      }
+    },
+    "amazon/nova-2-lite-v1": {
+      "role": "candidate",
+      "n_records": 30,
+      "n_truth_facts": 37,
+      "solo_fact_recall": {
+        "k": 28,
+        "n": 37,
+        "p": 0.7568,
+        "ci95": [
+          0.5988,
+          0.8664
+        ]
+      },
+      "solo_fact_recall_named": {
+        "k": 22,
+        "n": 37,
+        "p": 0.5946,
+        "ci95": [
+          0.4349,
+          0.7365
+        ]
+      },
+      "solo_records_all_recovered": {
+        "k": 23,
+        "n": 30,
+        "p": 0.7667,
+        "ci95": [
+          0.5907,
+          0.8821
+        ]
+      },
+      "solo_unmatched_extracted": 8,
+      "call_ok": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "schema_valid": {
+        "k": 30,
+        "n": 30,
+        "p": 1.0,
+        "ci95": [
+          0.8865,
+          1.0
+        ]
+      },
+      "truncated": 0,
+      "providers": {
+        "Amazon Bedrock": 30
+      },
+      "cost_per_1000_docs_usd": 0.7122,
+      "latency_ms": {
+        "p50": 2578,
+        "p90": 4080
+      },
+      "error_kinds": {}
+    }
+  },
+  "solo_rows": "aggregate.normalize_row (the consensus per-row gate)",
+  "unreadable": [],
+  "per_record": [
+    {
+      "rec_key": "3502370:11e2c8d070",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:8bc5dc9934",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair",
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair",
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:92e5ca87d3",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:79c73d619a",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:162d872bcf",
+      "file": "raster_p-1.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named",
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          "named",
+          null,
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named",
+          null,
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:a48d8df4a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:b0d4b6727e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ae4aed3dab",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          null
+        ],
+        "amazon/nova-2-lite-v1": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:99696e5b91",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0500012:30be5394ca",
+      "file": "page.png",
+      "n_truth": 3,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          null,
+          null,
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          null,
+          null,
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          null,
+          null,
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:ad7a91b356",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:f275e83d2c",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5968fef1b6",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:683c4e8a5d",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:8d0cab8a04",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": [
+          "pair"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:b038abfbf7",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "pair"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:0aca323467",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          null,
+          null
+        ],
+        "google/gemini-3-flash-preview": [
+          "named",
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named",
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:9159694d85",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:141838b26e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5330f1a596",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:1fc9a421a0",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": [
+          "named"
+        ],
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:5bbcc7d3de",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0509000:2ab113e99e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:efa7cb519e",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          null
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:bc76843606",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:968c60e461",
+      "file": "page.png",
+      "n_truth": 2,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "pair",
+          "pair"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "pair",
+          null
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0634320:fd892f18a1",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "3502280:31170892b5",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "2900601:d880a9f87b",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    },
+    {
+      "rec_key": "0404970:2fcee65b72",
+      "file": "page.png",
+      "n_truth": 1,
+      "solo": {
+        "google/gemini-3.5-flash-lite": [
+          "named"
+        ],
+        "google/gemini-3-flash-preview": null,
+        "amazon/nova-2-lite-v1": [
+          "named"
+        ]
+      },
+      "council": {}
+    }
+  ]
+}

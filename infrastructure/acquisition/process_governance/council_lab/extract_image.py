@@ -139,9 +139,11 @@ def _name(f: dict) -> str:
 def match(truth: list, extracted: list, tol: int = AGG.TOL) -> dict:
     """One-to-one: each truth fact takes an unused extracted fact whose start AND end are within
     `tol` minutes — same-name pairings are made first (pass 1), then any remaining in-tolerance pair
-    (pass 2). {'per_truth': ['named'|'pair'|None], 'unmatched_extracted': n}."""
+    (pass 2). {'per_truth': ['named'|'pair'|None], 'assigned': [extracted index|None per truth fact],
+    'unmatched_extracted': n} — `assigned` is THE pairing; precision and the loss diagnosis read it."""
     ext = [(i, _times(e), _name(e)) for i, e in enumerate(extracted or [])]
     per = [None] * len(truth)
+    assigned = [None] * len(truth)
     used = set()
 
     def close(t, e):
@@ -157,8 +159,9 @@ def match(truth: list, extracted: list, tol: int = AGG.TOL) -> dict:
                     continue
                 used.add(i)
                 per[k] = "named" if named else "pair"
+                assigned[k] = i
                 break
-    return {"per_truth": per, "unmatched_extracted": len(ext) - len(used)}
+    return {"per_truth": per, "assigned": assigned, "unmatched_extracted": len(ext) - len(used)}
 
 
 def solo_facts(rows: list) -> list:
@@ -198,7 +201,9 @@ def rows_of(rec) -> "list | None":
 
 
 def council(cand: str, anchor: str, judge: str, recs: dict, rep_ctx, get_judge) -> dict:
-    """Production consensus for the pair (cand, anchor); the judge only on unresolved schools."""
+    """Production consensus for the pair (cand, anchor); the judge only on unresolved schools. A judge
+    call that failed (ok=False) is unmeasured like a missing one: failures are never cached, so a
+    replay could not reproduce 'the judge said nothing' (#1229's rule, on the judge)."""
     rc, ra = rows_of(recs.get(cand)), rows_of(recs.get(anchor))
     if rc is None or ra is None:
         return {"measured": False}
@@ -206,7 +211,7 @@ def council(cand: str, anchor: str, judge: str, recs: dict, rep_ctx, get_judge) 
     judged, jrec = False, None
     if unres and judge:
         jrec = get_judge()
-        if jrec is None or jrec.get("refused"):
+        if rows_of(jrec) is None:
             return {"measured": False}
         judged = True
         acc, unres = AGG.consensus_school_facts({cand: rc, anchor: ra}, {judge: rows_of(jrec) or []},
