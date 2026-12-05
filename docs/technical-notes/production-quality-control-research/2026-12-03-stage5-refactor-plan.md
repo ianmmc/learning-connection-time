@@ -1,5 +1,7 @@
 # Stage 5 refactor: from per-record tagging to spot-check review
 
+> **FROZEN 2026-12-05.** Superseded by `2026-12-05-stage5-flow-and-build-plan.md`; where the two differ, that note governs.
+
 **Status: PLAN — approved by Ian 2026-12-03.** Design of record for the refactor until each phase
 lands; present-state docs (`STAGE5_FILTER_DESIGN.md`, `ACQUISITION_PIPELINE.md`, `METHODOLOGY.md`)
 change only as the code does. Corrections are appended and dated, not rewritten in place.
