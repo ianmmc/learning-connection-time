@@ -523,8 +523,7 @@ def main():
     for d in did_A | did_B:
         br = roster(d)
         if br:
-            recs_by_did[d] = {b: [{"name": sr.get("name"), "school_id": sr.get("school_id")}
-                                  for sr in (br.get(b) or {}).get("slot_recs") or []] for b in BANDS}
+            recs_by_did[d] = SS.roster_recs_of(br)
     rA = c2("A: approved receipts", A, risk)
     rB = c2("B: all production accepted", B, risk)
     cA = c3("A", A, risk)
