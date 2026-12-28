@@ -172,22 +172,23 @@ fires automatically on gate@8 approval — the CLI is the recovery/backfill path
 watchdogs; each script's docstring carries its own check-map, so run the script rather than trusting
 any summary of it.
 
-**Current status (2026-12-05): the Stage 5 refactor (epic #1139) is the active track; its flow is
-agreed and its plan rewritten.** Main `8beffe0`. Plan of record:
+**Current status (2026-12-28): the Stage 5 refactor (epic #1139) is the active track; its first build
+step is in review.** Main `b12957a`. Plan of record:
 `docs/technical-notes/production-quality-control-research/2026-12-05-stage5-flow-and-build-plan.md`
-(the 2026-12-03 note is FROZEN); agreed flow: `docs/diagrams/LCT_Stage_5.drawio.xml`. Merged so far:
-P0 measurements, the Council Lab minimum + catalog liveness, `release_core` + SQL parity, the image
-council repaired on measured evidence (PR #1260), and the screening council in SHADOW mode (PR #1265:
-`screen_verdict` / `screen_call`, `stage5_screen` CLI, caps in `budget.json`) — it writes verdicts and
-changes NO dispatch (`release_core` still refuses a non-None `screen_final`). **Hand-tagging at gate@5 is
-paused** (Ian, 2026-12-03). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5; 57
-districts / 160 bands in `bell_schedules`; 35 of the 57 have every served band complete — the acceptance
-baseline). The LCT-core track (A, #1022 T6) is parked exactly where 12-01 left it: school files loaded
-(`ccd_school_staffing`, 2026-11-03), migration 034 live, every T6 design input decided; the level pair
-stays QUARANTINED (#1017). The repo lives on the external drive (path has a space; PROJECT_HISTORY
-2026-11-30/12-01). Baseline GREEN on main: `lint-imports` **5 kept / 0 broken**, `pytest -q -m "not
-integration"` **3346 passed, 1 skipped**, govdb 425 on the #1265 branch (re-verify on main), Node 106;
-migrations 34/34. #938 (catalog drift) is the one red network test.
+(§4 is the live build table; the 2026-12-03 note is FROZEN); agreed flow:
+`docs/diagrams/LCT_Stage_5.drawio.xml`. Merged since 12-03: the flow drawing + plan (#1278), the
+plan corrections (#1279), the reviewed gate-signals measure (#1286). **Open: PR #1288** (step C1,
+record-grain coverage, #1274): CI green, independently reviewed, 6 of its 8 findings fixed in it,
+#1291 and #1297 left open by design, #1294 a decision. The screening council exists in SHADOW mode but
+**has never produced a verdict**: both 2026-12-05 runs halted on the pinned DeepSeek provider (#1285;
+`screen_verdict` 0 rows, `screen_call` 6 failed rows, about $0.05 booked). **Hand-tagging at gate@5 is
+paused** (Ian, 2026-12-03). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5;
+57 districts / 160 bands in `bell_schedules`; 35 of the 57 have every served band complete — the
+acceptance baseline). The LCT-core track (A, #1022 T6) is parked exactly where 12-01 left it. The repo
+lives on the external drive (path has a space). Baseline on main 2026-12-28: `lint-imports` **5 kept /
+0 broken**, `pytest -q -m "not integration"` **3346 passed, 1 skipped** (3372 / 1 on #1288), Node
+**131**, govdb **425**; migrations 34/34; doctor 18 pass / 1 warn (merged local branches). #938
+(catalog drift) is the one red network test.
 
 **Standing findings that change what to do next:**
 - **#823's remedy is unreachable as designed.** `MAX_TOKENS_CEILING = 32000`
@@ -207,45 +208,45 @@ migrations 34/34. #938 (catalog drift) is the one red network test.
   never written (the CCD ingest's constructor omits it), never read. The in-scope school count is
   `nces_school_counts` in each Stage-1 batch receipt, from `school_sampling.school_index()`.
 
-**Next (RESUME HERE — 2026-12-05).** The next chunk is **S, the Stage 5 refactor**. Read the plan note
-and the epic #1139 body first — together they are a complete cold start. A (#1022 T6) and B are parked.
+**Next (RESUME HERE — 2026-12-28).** The next chunk is **S, the Stage 5 refactor**. Read the plan note
+(§4 build table, §7 open questions) and the epic #1139 body first — together they are a complete cold
+start. A (#1022 T6) and B are parked.
 
 **S. Stage 5 refactor (epic #1139) — Ian spot-checks instead of tagging (REQ-168).**
-1. **B1 (#1134) — Ian:** run the shadow screen on `batch_00058`
-   (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`;
-   without `--spend` it only reports: 127 tier-A/B records, about $0.16 expected). Then
-   `…/2026-12-04-screen-shadow-acceptance-replay-measure.py` reports and **Ian sets the pass mark**
-   against the 35-of-57 baseline. Nothing is switched on before this.
-2. **C1 (#1274)** record-grain coverage (store WHICH schools a record names; fixes #1246) — unblocked,
-   the first build step. Then **C2 (#1135)** gate@5 auto over the agreed flow, **C3 (#1275)** images as
-   a hole-driven fallback, **C4 (#1276)** the incorporation rule, **C5 (#1242)** hub from coverage.
-3. **D0 (#1277) — Ian draws the Stage 6→7 flow** (same method: draw.io XML in `docs/diagrams/`, each
-   version committed and read back as numbered steps). The larger measured loss is there: evidence
-   reaches the council and does not resolve, mostly on multi-school pages (#1217, #681, #712).
-4. **E1 (#1136) sidecar → E2 (#1137) suppress-then-count.** The sidecar capture + reader are MERGED
-   (PR #1166) but **0 sidecar files exist on disk** — no capture has run since. E2 cannot be measured
-   until Ian recaptures a chosen set of existing districts at Stage 3. **No NEW Stage 1 batch until
-   both are live** (Ian, 2026-12-05); districts already at Stage 5 proceed without them.
-5. **Confirmed (Ian, 2026-12-05):** gate@8 and Stage 9 stay conservative while Stages 6→7 are
-   re-engineered — no band-by-band writes, gate@8 manual; and a screen disagreement HOLDS the record
-   for later follow-up without blocking its district.
+1. **Ian: merge #1288**, reading its "A bar that moved" section (blind rate restated 27 to 32 of 306,
+   reconciled unit by unit). Then **Ian: Stage 5 re-ingest** (`GETTING_STARTED` §3a) so existing records
+   carry `roster_coverage`; then `…/2026-12-05-record-coverage-stored-set-measure.py` checks stored vs
+   derived (C1 prints NOTHING MEASURED until then). The re-ingest changes the `data` fingerprint of
+   practically every record (#1294).
+2. **Ian: decide #1285** — retry the pinned screen once, unpin (the configuration the scorecard was
+   measured on), or re-pin after a small agreement check. Then B1 (#1134): the shadow screen on
+   `batch_00058`, the acceptance replay, and **Ian sets the pass mark**. C2 (#1135, gate@5 auto) waits on it.
+3. **Unblocked for Claude now:** E1 remainder (#1136: hidden-panel view #685, flat-file parity, first
+   production reader #1181) and building E2 (#1137, suppress-then-count) on the 181 sidecars in
+   `data/cache/dom-sidecar-recapture/batch_00058-20261205/`. Measuring E2 needs labelled sidecars (Ian's
+   call; the 12-05 recapture met Cloudflare at Old Rochester `2509150` and Orangeburg `4503910` — never
+   retry those). Also unblocked: the measurement #1242 needs before hub-from-coverage is built.
+4. **D0 (#1277) — Ian draws the Stage 6→7 flow** (draw.io XML in `docs/diagrams/`, each version
+   committed and read back as numbered steps). The larger measured loss is there (#1217, #681, #712).
+5. **No NEW Stage 1 batch until E1 and E2 are live** (Ian, 2026-12-05). gate@8 and Stage 9 stay
+   conservative (no band-by-band writes, gate@8 manual); a screen disagreement HOLDS a record without
+   blocking its district.
 - **Rules that are decided — do not re-derive (plan §2):** scripts rank and the council screens only the
   top-ranked representation, verdict per record, no approval shopping; two cross-family voters, no
   judge, disagreement HELD for spot-check; school names and keywords are never gates; the council's
   input is never trimmed; text first, images only to fill a band hole and only with human approval; no
-  paid school-lister; hub-first stays (REQ-116) with the hub identified from coverage.
-- **Proposed, NOT confirmed (plan §6):** every REQ amendment, including Ian's rule that no district is
-  incorporated unless every served band is complete or a logged override (#1276 — not coded today:
-  Stage 9 writes `statutory_fallback` for an unsatisfied band on any gate@8 approval). `screen_verdict`
-  and `screen_call` belong on the precious-state list once Ian adds them; both exist EMPTY in the
-  live governance DB.
-- **Spend:** $2.7353 of the $8 development allotment used; `--spend` runs are Ian's.
-- **B1 is BLOCKED (#1285):** the shadow screen ran twice on 2026-12-05 and halted both times — the
-  pinned DeepSeek provider failed 6 of 6 calls (`429 ttft_deadline_guard`). 0 verdicts written. The fix
-  is a composition decision (retry later / unpin / re-pin), Ian's.
-- **Sidecars for development exist** at `data/cache/dom-sidecar-recapture/batch_00058-20261205/` (181
-  pages, 10 of 12 districts; Old Rochester and Orangeburg met a Cloudflare challenge and are NOT to be
-  retried). Not pipeline state; unlabelled, so it supports building #1137 but not measuring it.
+  paid school-lister; hub-first stays (REQ-116), with the hub rule measured before it is built.
+- **Proposed, NOT confirmed (plan §6):** every REQ amendment, including #1276 (no incorporation unless
+  every served band is complete or a logged override — not coded today). `screen_verdict` and
+  `screen_call` belong on the precious-state list once Ian adds them.
+- **Ian's open housekeeping calls:** whether `data/acquisition/stage5_screen/receipts/` (untracked; 2
+  spend-bearing receipts) is tracked like `council_lab/receipts/` and `extractions/`, or gitignored —
+  don't sweep it into a commit meanwhile; and the stale agent worktrees under `.claude/worktrees/`
+  (`agent-a210…` still holds the `feat/stage5-record-coverage` branch checkout).
+- **Spend:** development allotment $2.7353 of $8 used; screen operating spend about $0.05 (caps in
+  `budget.json`). `--spend` runs are Ian's unless he authorises one.
+- **Worktree agents** reach the governance DB via built-in defaults but NOT the LCT DB (it needs the
+  main checkout's `.env`, never to be given to a worktree): the main session runs LCT-DB scripts.
 
 **A. #1022 → school-file band teacher scopes (epic #724).** Design of record:
 `docs/technical-notes/production-quality-control-research/2026-11-01-school-file-band-scopes-plan.md`
@@ -311,7 +312,7 @@ A1–A7). METHODOLOGY stays present-state and gains the scopes only at T10.
 prefer it and the pre-push refuses a stale one, #955) · `pip install -r requirements.txt && pip install
 -e .` · `docker-compose up -d` (Docker Postgres 16.15 — never `brew services`) · verify with
 `lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3346 passed, 1 skipped on main);
-add `pytest -q -m govdb` (418) and `npm test` in `infrastructure/scraper` (106) when touching those
+add `pytest -q -m govdb` (425) and `npm test` in `infrastructure/scraper` (131) when touching those
 layers. Console: `python3 -m infrastructure.acquisition.process_governance.server` → :8005 (scratch
 servers on **:8015**). Expected counts live in `GETTING_STARTED.md` §3 — their ONE home; §3a carries the
 verified precious-tables `pg_dump` (it runs **inside** the container and must redirect with `>`, never

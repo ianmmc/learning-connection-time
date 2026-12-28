@@ -113,15 +113,15 @@ note ("Execution boundaries on model use").
 
 | Step | Issue | What | Blocked on |
 |---|---|---|---|
-| B1 | #1134 | Ian runs the shadow screen on `batch_00058` (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`); then `2026-12-04-screen-shadow-acceptance-replay-measure.py` reports. | Ian (spend) |
-| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. | none |
+| B1 | #1134 | Ian runs the shadow screen on `batch_00058` (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`); then `2026-12-04-screen-shadow-acceptance-replay-measure.py` reports. **Ran twice 2026-12-05; both halted, 0 verdicts: the pinned DeepSeek provider failed 6 of 6 calls (#1285).** | Ian's composition decision on #1285 |
+| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. **Built and reviewed: PR #1288** (whole-token matching; its blind-rate bar was restated, 27 to 32 of 306, with a unit-by-unit reconciliation). Then a Stage 5 re-ingest populates existing records. | Ian merges #1288, then re-ingests |
 | C2 | #1135 | gate@5 auto over the flow in §1: `release_core` reads the verdict (D1–D3), spot-check queue, gate@8 screen provenance, the two human flags of step 4 and step 10. | B1 reported; Ian sets the pass mark |
 | C3 | #1275 | Images as hole-driven fallback (D10). | the owed hole count; #1276 wording |
 | C4 | #1276 | The incorporation rule (D11) as a requirement, then the gate@8 auto precondition. | Ian approves wording |
-| C5 | #1242 | Hub selection from coverage (D12). | C1 |
+| C5 | #1242 | Hub selection from coverage (D12). **Measure first:** a dispatched unit's set holds a median of 1 school (90th percentile 22), of which a median of 0 (90th percentile 1) has an accepted fact, so "names many schools" is mostly mention. Names shared by two schools stay unresolved (#1287). | C1; its own measurement; #1287 |
 | D0 | #1277 | Draw and agree the Stage 6→7 flow, including the 2-of-3 rule (#1217). | Ian draws |
 | E1 | #1136 | Capture sidecar (#864): capture + reader MERGED (PR #1166). Left: the hidden-panel view (#685), flat-file parity then deletion, a first production reader (#1181). | none |
-| E2 | #1137 | Suppress-then-count on the sidecar (D7). | **Sidecar-bearing captures, which do not exist.** Needs a Stage 3 recapture of a chosen set of existing districts (Ian's run) before it can be measured; building it on fixtures alone would be unmeasured. |
+| E2 | #1137 | Suppress-then-count on the sidecar (D7). | **Build:** unblocked. 181 sidecars from a side recapture of `batch_00058` (2026-12-05) sit in `data/cache/dom-sidecar-recapture/batch_00058-20261205/` (not pipeline state). **Measure:** needs sidecars on LABELLED districts, which do not exist; a side capture of those is Ian's call. |
 | F | #1138 | Requirement and doc reconciliation; retire the frozen label-tuning machinery. | all above |
 
 **Sequencing rule (D8):** `batch_00058` and the #620 remainder run on C1–C5 without suppression. No
@@ -210,6 +210,9 @@ Beyond CLAUDE.md:
 - Subagents implement; the main session verifies by re-running in the main checkout. Agent
   worktrees have no `.venv`; nothing is symlinked into them from the main checkout; pushes go from
   the main checkout. Force-push is not used.
+- In an agent worktree the governance DB connects through built-in defaults, but the LCT DB
+  needs the main checkout's `.env`, which a worktree does not have and must not be given. Any
+  script that reads the LCT DB is therefore run by the main session, in the main checkout.
 - Council composition changes are human edits, except where Ian authorises one explicitly.
 - Every PR gets an independent review; every verified finding becomes an issue; one closing keyword
   per issue in the PR body.

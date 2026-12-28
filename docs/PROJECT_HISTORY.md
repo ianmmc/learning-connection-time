@@ -2818,6 +2818,15 @@ it worse.
   a diagram back as numbered steps.
 - **A model composition can die quietly.** An image-council voter left the provider's catalog and
   nothing noticed; a council naming an absent model is now refused before it is frozen.
+- **A bar measured with a flawed instrument inherits the flaw** (added 2026-12-28). Record coverage's
+  "blind no worse than 27 of 306" was measured with substring name matching; correct whole-word
+  matching gave 32, and five of the six differences were the old matcher's false hits (a name
+  inside "challenge", city names inside run-together addresses). The bar was restated with a
+  unit-by-unit reconciliation the verdict is computed from, never by quietly moving the number.
+- **Naming a school is mostly mentioning it** (added 2026-12-28). A dispatched page's coverage set
+  holds a median of 1 roster school and 22 at the 90th percentile; a median of 0 of them gets an
+  accepted fact. Hub selection cannot read "names many schools" as "covers many schools"
+  without its own measurement (#1242).
 
 Authority: epic #1139; #1131–#1138, #1274–#1277; PRs #1224, #1225, #1243, #1245, #1260, #1265.
 
