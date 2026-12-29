@@ -15,10 +15,11 @@ Config (priority order):
   2. GOVERNANCE_DB_{HOST,PORT,NAME,USER,PASSWORD}  (defaults target the local lct_postgres container)
 """
 import os
+import re
 from contextlib import contextmanager
 from typing import Generator, Optional
 
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
@@ -182,15 +183,22 @@ _PRECIOUS_ALTERS = [
     "ON extraction_request (district_id, target, altitude, route)",
     # PR #248 review: gate_mode.configured_mode is NULLABLE (NULL = inherit the global default) so the
     # #211 license writer never materializes a configured toggle the human didn't set. A table created
-    # under the earlier NOT-NULL + server-default model must shed both. DROP NOT NULL / DROP DEFAULT are
-    # idempotent in Postgres (no-ops when already absent); to_regclass guards a missing table.
+    # under the earlier NOT-NULL + server-default model must shed both. Skipped for a missing table and
+    # for an already-migrated column, because a no-op ALTER COLUMN still takes ACCESS EXCLUSIVE (#1241);
+    # a MISSING column still reaches the ALTER and fails loudly.
     """DO $$ BEGIN
-        IF to_regclass('gate_mode') IS NOT NULL THEN
+        IF to_regclass('gate_mode') IS NOT NULL
+           AND NOT EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid = to_regclass('gate_mode')
+                           AND attname = 'configured_mode' AND NOT attnotnull AND NOT atthasdef) THEN
             ALTER TABLE gate_mode ALTER COLUMN configured_mode DROP NOT NULL;
             ALTER TABLE gate_mode ALTER COLUMN configured_mode DROP DEFAULT;
         END IF;
     END $$""",
 ]
+
+
+# Advisory-lock key for init_precious_schema (the issue number; nothing else in the repo uses one).
+_PRECIOUS_BOOTSTRAP_LOCK = 1241
 
 
 def init_precious_schema() -> None:
@@ -202,7 +210,6 @@ def init_precious_schema() -> None:
     layer, so the contract permits it): otherwise their registration depends on every init caller
     remembering an import, and a forgotten one surfaces as 'relation does not exist' at first write
     (#217 review — calibration_event was registered nowhere in the live app)."""
-    from sqlalchemy import text as _text
     from infrastructure.acquisition.common import calibration  # noqa: F401  (registers calibration_event; local: calibration imports this module)
     from infrastructure.acquisition.common import gate_mode  # noqa: F401  (registers gate_mode, #104; local: gate_mode imports this module)
     from infrastructure.acquisition.common import discovery_policy  # noqa: F401  (registers discovery_policy_event, #164)
@@ -210,5 +217,53 @@ def init_precious_schema() -> None:
     eng = get_engine()
     Base.metadata.create_all(eng)
     with eng.begin() as con:
-        for ddl in _PRECIOUS_ALTERS:
-            con.execute(_text(ddl))
+        # Two bootstraps racing on an OUTDATED DB must take turns: their backfills and later ALTERs hit
+        # the same tables and deadlock. An advisory lock serializes them without touching any table.
+        con.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PRECIOUS_BOOTSTRAP_LOCK})
+        execute_ddl_if_needed(con, _PRECIOUS_ALTERS)
+
+
+# Single-action, unqualified forms only. Anything else (a second comma-separated action, a
+# schema-qualified name) does not match and is executed as written.
+_ALTER_ADD_COL_RE = re.compile(
+    r"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)\s[^,]+$",
+    re.IGNORECASE,
+)
+_CREATE_INDEX_RE = re.compile(
+    r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(\w+)\s*\(",
+    re.IGNORECASE,
+)
+_HAS_COLUMN_SQL = text(
+    "SELECT 1 FROM pg_attribute "
+    "WHERE attrelid = to_regclass(:t) AND attname = :c AND attnum > 0 AND NOT attisdropped"
+)
+_HAS_INDEX_SQL = text(
+    "SELECT 1 FROM pg_index i "
+    "JOIN pg_class c ON c.oid = i.indexrelid "
+    "WHERE i.indrelid = to_regclass(:t) AND c.relname = :idx"
+)
+
+
+def execute_ddl_if_needed(con, statements) -> None:
+    """Execute idempotent schema-bootstrap DDL without taking table locks on no-ops (#1241).
+
+    PostgreSQL acquires an ACCESS EXCLUSIVE lock for `ALTER TABLE ... ADD COLUMN IF NOT EXISTS`
+    and a SHARE lock for `CREATE INDEX IF NOT EXISTS` even when the column or index already
+    exists. Checking `pg_attribute` / `pg_index` first avoids acquiring any lock on the target
+    table in the steady state, while preserving fresh-DB and additive-migration self-bootstrap.
+    (`CREATE TABLE IF NOT EXISTS` already takes no lock on an existing table.) Any other statement
+    runs as written, so a DO block or backfill must carry its own guard.
+    """
+    for ddl in statements:
+        m = _ALTER_ADD_COL_RE.match(ddl)
+        if m:
+            tbl, col = m.group(1).lower(), m.group(2).lower()
+            if con.execute(_HAS_COLUMN_SQL, {"t": tbl, "c": col}).first() is not None:
+                continue
+        else:
+            m = _CREATE_INDEX_RE.match(ddl)
+            if m:
+                idx, tbl = m.group(1).lower(), m.group(2).lower()
+                if con.execute(_HAS_INDEX_SQL, {"t": tbl, "idx": idx}).first() is not None:
+                    continue
+        con.execute(text(ddl))

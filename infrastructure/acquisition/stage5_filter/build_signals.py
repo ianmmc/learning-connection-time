@@ -1189,10 +1189,8 @@ REBUILD_DDL = _SIGNAL_DROP_DDL + _SIGNAL_CREATE_DDL
 def ensure_signal_schema(sess) -> None:
     """Create the derived signal tables if absent + apply additive column migrations (the incremental
     path — never drops). Caller owns the session."""
-    for ddl in _SIGNAL_CREATE_DDL:
-        sess.execute(text(ddl))
-    for ddl in _SIGNAL_ALTERS:
-        sess.execute(text(ddl))
+    gdb.execute_ddl_if_needed(sess, _SIGNAL_CREATE_DDL)
+    gdb.execute_ddl_if_needed(sess, _SIGNAL_ALTERS)
 
 
 def migrate_label_v21(primary, flags, facets):
