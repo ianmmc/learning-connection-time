@@ -21,6 +21,7 @@ from typing import Generator, Optional
 
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 
 from infrastructure.utilities.db_url import engine_connect_args, sqlalchemy_url
@@ -229,8 +230,13 @@ _ALTER_ADD_COL_RE = re.compile(
     r"^\s*ALTER\s+TABLE\s+(\w+)\s+ADD\s+COLUMN\s+IF\s+NOT\s+EXISTS\s+(\w+)\s[^,]+$",
     re.IGNORECASE,
 )
+# SQL comments can separate keywords; they must not route index DDL around verification.
+_SQL_GAP = r"(?:\s|--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)+"
 _CREATE_INDEX_RE = re.compile(
-    r"^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(\w+)\s*\(",
+    rf"^(?:{_SQL_GAP})?CREATE{_SQL_GAP}(?:UNIQUE{_SQL_GAP})?INDEX\b", re.IGNORECASE | re.DOTALL,
+)
+_INDEX_TARGET_RE = re.compile(
+    r"\s+IF\s+NOT\s+EXISTS\s+(\w+)\s+ON\s+(?:ONLY\s+)?(\w+)(?:\s+USING\s+\w+)?\s*\(",
     re.IGNORECASE,
 )
 _HAS_COLUMN_SQL = text(
@@ -240,8 +246,40 @@ _HAS_COLUMN_SQL = text(
 _HAS_INDEX_SQL = text(
     "SELECT 1 FROM pg_index i "
     "JOIN pg_class c ON c.oid = i.indexrelid "
-    "WHERE i.indrelid = to_regclass(:t) AND c.relname = :idx"
+    "WHERE i.indrelid = to_regclass(:t) AND c.relname = :idx AND i.indisvalid"
 )
+
+
+class IndexBootstrapError(RuntimeError):
+    """An unverifiable index is a schema error, not an unavailable database."""
+
+
+def _create_index_if_needed(con, ddl, idx, tbl) -> None:
+    params = {"t": tbl, "idx": idx}
+    if con.execute(_HAS_INDEX_SQL, params).first() is not None:
+        return
+
+    # Concurrent creators can race past IF NOT EXISTS into a catalog uniqueness violation.
+    # Use a connection savepoint so we can check the winner without flushing pending ORM work.
+    conn = con.connection() if isinstance(con, Session) else con
+    try:
+        with conn.begin_nested():
+            conn.execute(text(ddl))
+    except IntegrityError as exc:
+        diag = getattr(exc.orig, "diag", None)
+        if not (diag and diag.schema_name == "pg_catalog" and diag.table_name == "pg_class"
+                and diag.constraint_name == "pg_class_relname_nsp_index"):
+            raise
+
+    # Index names are schema-wide. A NOTICE can mean another table owns the name (#1302).
+    if conn.execute(_HAS_INDEX_SQL, params).first() is None:
+        owner = conn.scalar(text(
+            "SELECT COALESCE(i.indrelid, c.oid)::regclass::text FROM pg_class c "
+            "LEFT JOIN pg_index i ON i.indexrelid = c.oid WHERE c.relname = :idx "
+            "AND c.relnamespace = (SELECT relnamespace FROM pg_class WHERE oid = to_regclass(:t))"
+        ), params)
+        raise IndexBootstrapError(
+            f"Index {idx} missing or invalid on {tbl} after CREATE INDEX IF NOT EXISTS (owner: {owner})")
 
 
 def execute_ddl_if_needed(con, statements) -> None:
@@ -251,8 +289,12 @@ def execute_ddl_if_needed(con, statements) -> None:
     and a SHARE lock for `CREATE INDEX IF NOT EXISTS` even when the column or index already
     exists. Checking `pg_attribute` / `pg_index` first avoids acquiring any lock on the target
     table in the steady state, while preserving fresh-DB and additive-migration self-bootstrap.
-    (`CREATE TABLE IF NOT EXISTS` already takes no lock on an existing table.) Any other statement
-    runs as written, so a DO block or backfill must carry its own guard.
+    (`CREATE TABLE IF NOT EXISTS` already takes no lock on an existing table.)
+
+    Use a READ COMMITTED transaction: the savepoint needs a transaction (not AUTOCOMMIT)
+    and the post-check needs a fresh snapshot to see a concurrent winner (not REPEATABLE READ).
+    Unsupported CREATE INDEX forms fail rather than bypass verification. Other statements
+    run as written, so a DO block or backfill must carry its own guard.
     """
     for ddl in statements:
         m = _ALTER_ADD_COL_RE.match(ddl)
@@ -263,7 +305,9 @@ def execute_ddl_if_needed(con, statements) -> None:
         else:
             m = _CREATE_INDEX_RE.match(ddl)
             if m:
-                idx, tbl = m.group(1).lower(), m.group(2).lower()
-                if con.execute(_HAS_INDEX_SQL, {"t": tbl, "idx": idx}).first() is not None:
-                    continue
+                target = _INDEX_TARGET_RE.match(ddl, m.end())
+                if not target:
+                    raise IndexBootstrapError(f"Unsupported CREATE INDEX statement: {ddl}")
+                _create_index_if_needed(con, ddl, target.group(1).lower(), target.group(2).lower())
+                continue
         con.execute(text(ddl))

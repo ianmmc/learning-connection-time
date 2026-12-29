@@ -13,7 +13,7 @@ import time
 
 import pytest
 from sqlalchemy import text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy.exc import IntegrityError, OperationalError
 
 from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.common import db as gdb
@@ -186,6 +186,101 @@ def _columns(con, table):
         "WHERE attrelid = to_regclass(:t) AND attnum > 0 AND NOT attisdropped"), {"t": table})}
 
 
+def test_signal_bootstrap_rejects_index_on_another_table(scratch):
+    # A matching record index in another schema must not mask the local collision.
+    scratch.execute(text("CREATE SCHEMA zz_1302_other"))
+    scratch.execute(text("CREATE TABLE zz_1302_other.record (tier int)"))
+    scratch.execute(text("CREATE INDEX ix_record_tier ON zz_1302_other.record (tier)"))
+    scratch.execute(text("CREATE TABLE unrelated (tier int)"))
+    scratch.execute(text("CREATE INDEX ix_record_tier ON unrelated (tier)"))
+    with pytest.raises(RuntimeError, match="ix_record_tier.*record.*unrelated"):
+        BS.ensure_signal_schema(scratch)
+
+
+def test_unique_index_collision(scratch):
+    scratch.execute(text("CREATE TABLE intended (id int)"))
+    scratch.execute(text("CREATE TABLE unrelated (id int)"))
+    scratch.execute(text("CREATE INDEX ux_id ON unrelated (id)"))
+    with pytest.raises(RuntimeError, match="ux_id.*intended"):
+        gdb.execute_ddl_if_needed(scratch, [
+            "CREATE UNIQUE INDEX IF NOT EXISTS ux_id ON ONLY intended USING btree (id)"])
+
+
+def test_invalid_index_is_not_a_successful_bootstrap(scratch):
+    # ONLY leaves the parent index invalid without needing an autocommit concurrent build.
+    scratch.execute(text("CREATE TABLE parent (id int) PARTITION BY RANGE (id)"))
+    scratch.execute(text("CREATE TABLE child PARTITION OF parent DEFAULT"))
+    scratch.execute(text("CREATE UNIQUE INDEX ux_parent ON ONLY parent (id)"))
+    assert scratch.scalar(text("SELECT indisvalid FROM pg_index WHERE indexrelid = 'ux_parent'::regclass")) is False
+    with pytest.raises(RuntimeError, match="ux_parent.*invalid.*parent"):
+        gdb.execute_ddl_if_needed(scratch, ["CREATE UNIQUE INDEX IF NOT EXISTS ux_parent ON parent (id)"])
+
+
+@pytest.mark.parametrize("ddl", [
+    'CREATE INDEX IF NOT EXISTS "IxQuoted" ON "QuotedTbl" (id)',
+    "CREATE UNIQUE INDEX IF NOT EXISTS ix_qual ON zz_1241_scratch.target (id)",
+    "CREATE INDEX ix_plain ON target (id)",
+    "-- bootstrap\nCREATE /* deliberate */ UNIQUE INDEX ix_plain ON target (id)",
+])
+def test_unparsed_index_fails_before_execution(scratch, ddl):
+    with pytest.raises(RuntimeError, match="Unsupported CREATE INDEX"):
+        gdb.execute_ddl_if_needed(scratch, [ddl])
+
+
+def test_catalog_constraint_name_does_not_hide_duplicate_data(scratch):
+    scratch.execute(text("CREATE TABLE dup (id int)"))
+    scratch.execute(text("INSERT INTO dup VALUES (1), (1)"))
+    with pytest.raises(IntegrityError):
+        gdb.execute_ddl_if_needed(scratch, [
+            "CREATE UNIQUE INDEX IF NOT EXISTS pg_class_relname_nsp_index ON dup (id)"])
+
+
+def test_console_startup_propagates_index_failure(scratch, monkeypatch):
+    from fastapi.testclient import TestClient
+    from infrastructure.acquisition.process_governance import server
+
+    def bootstrap():
+        gdb.execute_ddl_if_needed(scratch, ["CREATE INDEX ix_plain ON target (id)"])
+
+    monkeypatch.setattr(gdb, "init_precious_schema", bootstrap)
+    with pytest.raises(RuntimeError, match="Unsupported CREATE INDEX"):
+        with TestClient(server.app):
+            pass
+
+
+def test_concurrent_index_creators_accept_the_winner(bounded_waits):
+    from concurrent.futures import ThreadPoolExecutor
+    from sqlalchemy import event
+
+    # Both connections must get past the catalog pre-check before either creates the index.
+    ready = threading.Barrier(2, timeout=5)
+    ddl = "CREATE INDEX IF NOT EXISTS ix_race ON target (id)"
+
+    def create():
+        with bounded_waits.begin() as con:
+            con.execute(text("SET LOCAL search_path TO zz_1302_race"))
+
+            @event.listens_for(con, "before_cursor_execute")
+            def synchronize(conn, cursor, statement, parameters, context, executemany):
+                if statement == ddl:
+                    ready.wait()
+
+            gdb.execute_ddl_if_needed(con, [ddl])
+            assert con.scalar(text("SELECT to_regclass('ix_race')")) is not None
+
+    with bounded_waits.begin() as con:
+        con.execute(text("CREATE SCHEMA zz_1302_race"))
+        con.execute(text("CREATE TABLE zz_1302_race.target (id int)"))
+    try:
+        with ThreadPoolExecutor(2) as pool:
+            workers = [pool.submit(create) for _ in range(2)]
+            for worker in workers:
+                worker.result()
+    finally:
+        with bounded_waits.begin() as con:
+            con.execute(text("DROP SCHEMA zz_1302_race CASCADE"))
+
+
 def test_missing_columns_and_indexes_are_still_added(scratch):
     """The incremental-migration path: a table that predates a column or index still gains it."""
     BS.ensure_signal_schema(scratch)
@@ -230,3 +325,13 @@ def test_unsupported_ddl_forms_are_executed_not_skipped(scratch):
     gdb.execute_ddl_if_needed(scratch, [
         "ALTER TABLE multi ADD COLUMN IF NOT EXISTS x int, ADD COLUMN IF NOT EXISTS y int"])
     assert "y" in _columns(scratch, "multi")
+
+
+def test_index_matcher_does_not_span_two_block_comments():
+    """#1302 verification: a statement before a second comment must not be read as a CREATE INDEX
+    (the helper would then skip it as 'index already present')."""
+    from infrastructure.acquisition.common import db as gdb
+
+    two = "/* a */ INSERT INTO side_effect VALUES (1); /* b */ CREATE INDEX IF NOT EXISTS ix ON t (id)"
+    assert gdb._CREATE_INDEX_RE.match(two) is None
+    assert gdb._CREATE_INDEX_RE.match("/* a */ CREATE INDEX IF NOT EXISTS ix ON t (id)")

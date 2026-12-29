@@ -163,6 +163,8 @@ async def _lifespan(app):
     never orphans a Node capture / claude child. (Migrated from the deprecated @app.on_event.)"""
     try:
         gdb.init_precious_schema()
+    except gdb.IndexBootstrapError:
+        raise
     except Exception as e:
         print(f"[warn] could not init batch schema at startup ({type(e).__name__}: {e}); "
               f"start Docker (lct_postgres) — queue endpoints will error until then")
