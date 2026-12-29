@@ -186,14 +186,20 @@ def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = Tru
 
         try:
             # The catalog seen before confirmation and backup may be stale.
+            # The guard reads the live catalog itself: TRUNCATE ... CASCADE reaches the Stage 9
+            # tables through their foreign keys even when a caller's set leaves them out.
+            live_tables = _existing_tables(conn)
             if existing_tables is None:
-                existing_tables = _existing_tables(conn)
+                existing_tables = live_tables
             if not discard_schedules:
                 for table in STAGE9_TABLES:
-                    if table not in existing_tables:
+                    if table not in live_tables:
                         continue
                     if not dry_run:
                         # Take TRUNCATE's lock before reading so no writer can slip in afterwards.
+                        # Bounded: an open reader must produce an error, not a silent hang that
+                        # also queues every later reader behind this request.
+                        conn.execute(text("SET LOCAL lock_timeout = '10s'"))
                         conn.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
                     if conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() != 0:
                         raise RuntimeError(
@@ -312,6 +318,15 @@ def main():
     if total_rows == 0:
         print("\nDatabase is already empty. Nothing to do.")
         return 0
+
+    # Refuse before asking for confirmation or writing a backup. The locked check inside
+    # truncate_all_tables stays the authoritative one; this only spares a pointless dump.
+    if not args.dry_run and not args.discard_schedules:
+        for table in STAGE9_TABLES:
+            if current_counts.get(table, 0) != 0:
+                print(f"\nRefusing reset: {table} is not empty. Rebuild Phase 6 cannot restore "
+                      "Stage 9 data. Pass --discard-schedules to erase it.")
+                return 1
 
     # Confirmation
     if not args.dry_run and not args.force:

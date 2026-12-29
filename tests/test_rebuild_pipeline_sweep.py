@@ -82,6 +82,7 @@ class TestPhase1ScheduleGuard:
         assert rd.main() == 1
         assert f"Refusing reset: {table}" in capsys.readouterr().out
         assert [str(c.args[0]) for c in reset.execute.call_args_list] == [
+            "SET LOCAL lock_timeout = '10s'",
             f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE", f"SELECT COUNT(*) FROM {table}"
         ]
         reset.begin.return_value.rollback.assert_called_once()
@@ -99,11 +100,31 @@ class TestPhase1ScheduleGuard:
     def test_failed_read_rolls_back(self, reset, monkeypatch, capsys):
         from infrastructure.scripts import reset_database as rd
 
-        reset.execute.side_effect = [None, RuntimeError("unreadable")]
+        reset.execute.side_effect = [None, None, RuntimeError("unreadable")]
         monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
         assert rd.main() == 1
         assert "unreadable" in capsys.readouterr().out
         reset.begin.return_value.rollback.assert_called_once()
+
+    def test_caller_supplied_table_set_cannot_hide_stage9(self, reset):
+        """TRUNCATE districts CASCADE reaches the Stage 9 tables through their foreign keys, so
+        the guard must read the live catalog, not a caller's possibly partial set."""
+        from infrastructure.scripts import reset_database as rd
+
+        with pytest.raises(RuntimeError, match="Refusing reset: bell_schedules"):
+            rd.truncate_all_tables(rd.get_engine(), existing_tables={"districts"}, verbose=False)
+        assert not any("TRUNCATE" in str(c.args[0]) for c in reset.execute.call_args_list)
+
+    def test_refuses_before_confirmation_and_backup(self, reset, monkeypatch, capsys):
+        from infrastructure.scripts import reset_database as rd
+
+        monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {"districts": 1, "bell_schedules": 3})
+        monkeypatch.setattr(rd, "create_backup", lambda *a: pytest.fail("backup written before refusing"))
+        monkeypatch.setattr("builtins.input", lambda *a: pytest.fail("asked to confirm before refusing"))
+        monkeypatch.setattr(sys, "argv", ["reset_database.py"])
+        assert rd.main() == 1
+        assert "Refusing reset: bell_schedules" in capsys.readouterr().out
+        reset.execute.assert_not_called()
 
     def test_failed_status_read_is_not_empty(self, reset, monkeypatch):
         from infrastructure.scripts import reset_database as rd
