@@ -289,6 +289,20 @@ def cascade_facets(facets: dict | None) -> dict | None:
     return {k: v for k, v in facets.items() if k not in MEMBER_STRIPPED_FACET_KEYS}
 
 
+def _reevaluate_gate5(con, action: str) -> None:
+    try:
+        with con.begin_nested():
+            EAL.resolve_gate5_mode(con)
+    except Exception as exc:   # noqa: BLE001 — advisory hook, not a reason to discard a human label
+        # SAVEPOINT or RELEASE itself can fail, leaving PostgreSQL aborted. COMMIT would
+        # silently roll back; let a failed probe escape to session_scope instead (#1316).
+        con.execute(text("SELECT 1"))
+        try:
+            print(f"[gate5-hook] resolve_gate5_mode failed ({action} unaffected): {exc}")
+        except Exception:   # noqa: BLE001 — neither formatting nor printing may abort the write
+            pass
+
+
 @app.post("/api/label/{rec_key}")
 async def save_label(rec_key: str, payload: dict):
     with gdb.session_scope() as con:
@@ -335,14 +349,7 @@ async def save_label(rec_key: str, payload: dict):
         # autonomy license off the LIVE coverage — self-healing (manual review regenerates exactly the
         # labels that restore coverage). DORMANT until gate@5 is set auto: configured manual → a cheap
         # point-read and an immediate return (the reject-bucket scan is skipped — PR #248 review).
-        # SAVEPOINT + swallow (PR #248 review): the hook is advisory to a label save — a transient DB error
-        # or a corrupt gate_mode row inside it must never roll back the human's already-applied label
-        # (session_scope re-raises anything that escapes, discarding the whole transaction).
-        try:
-            with con.begin_nested():
-                EAL.resolve_gate5_mode(con)
-        except Exception as exc:   # noqa: BLE001 — best-effort hook, the label save is the priority
-            print(f"[gate5-hook] resolve_gate5_mode failed (label save unaffected): {exc}")
+        _reevaluate_gate5(con, "label save")
         con.commit()   # persist before exporting, so the JSON backup only reflects committed state
         # Export-on-save: the precious label is backed up to the tracked JSON before we return,
         # so it survives DB loss with zero action from the user (no reliance on remembering).
@@ -397,12 +404,8 @@ async def reset_labels(payload: dict):
         # Same #211 demote-hook as save_label (PR #248 review): a reset REMOVES audited rejects from the
         # coverage window (`_labeled` excludes 'unlabeled'), so it must re-evaluate the license too — else
         # a stale 'auto' license outlives the coverage that earned it until some unrelated future label
-        # save happens to re-fire the hook. Same savepoint isolation: advisory, never fails the reset.
-        try:
-            with con.begin_nested():
-                EAL.resolve_gate5_mode(con)
-        except Exception as exc:   # noqa: BLE001
-            print(f"[gate5-hook] resolve_gate5_mode failed (reset unaffected): {exc}")
+        # save happens to re-fire the hook.
+        _reevaluate_gate5(con, "reset")
         con.commit()   # persist before exporting, so the JSON backup only reflects committed state
         BS.export_labels(con, LABELS_JSON)   # evicts the now-unlabeled rows from the tracked backup
         _refresh_filtered(con, did)
