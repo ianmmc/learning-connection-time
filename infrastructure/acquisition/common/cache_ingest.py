@@ -113,10 +113,8 @@ CACHE_ALTERS = [
 def ensure_cache_schema(con) -> None:
     """Create the four cross-stage cache tables if absent + apply additive column migrations
     (idempotent). Caller owns the session."""
-    for ddl in CACHE_DDL:
-        con.execute(text(ddl))
-    for alter in CACHE_ALTERS:
-        con.execute(text(alter))
+    gdb.execute_ddl_if_needed(con, CACHE_DDL)
+    gdb.execute_ddl_if_needed(con, CACHE_ALTERS)
 
 
 def load_candidates(ddir: Path) -> dict:
