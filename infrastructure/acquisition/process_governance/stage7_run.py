@@ -298,10 +298,7 @@ def consensus_context_for_district(did: str, labels_by_rec: dict) -> dict:
             # #693/#721: the slot spine WITH ids — the roster-anchored identity resolver's input
             # (resolve_school_identity). Same source, richer grain; names-only roster_by_band
             # stays for #707's N=1 resolution.
-            roster_recs = {b: [{"name": sr.get("name"), "school_id": sr.get("school_id")}
-                               for sr in (m.get("slot_recs") or [])]
-                           for b, m in br.items()
-                           if isinstance(m, dict) and not b.startswith("_")}
+            roster_recs = SS.roster_recs_of(br)
     except Exception as e:  # noqa: BLE001 — advisory context: no roster ⇒ no N=1 resolution
         print(f"[consensus-context] roster lookup failed for {did} "
               f"({type(e).__name__}: {str(e)[:80]}) — N=1/identity resolution disabled", flush=True)
