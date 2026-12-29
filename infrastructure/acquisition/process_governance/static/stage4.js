@@ -7,7 +7,7 @@
 // Vanilla JS on the MMM tokens; reuses the q-*/s2-*/s3-* styles.
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api } = window.LCT;
+  const { esc, postJSON, api, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   let CURRENT = null;   // batch_id
   let POLL = null;      // poll timer while a run is in flight
@@ -157,7 +157,7 @@
 
   async function runProcess() {
     if (!confirm("Run Stage 4 processing for this batch?\n\nRuns every local text harvester (pdftotext, pdfplumber, camelot) and OCR (tesseract) against each captured page — fast, free, local. Already-processed districts are skipped. Runs in the background — progress streams here.")) return;
-    try { await api(`/api/process/${CURRENT}/run`, postJSON({ actor: "ian" })); }
+    try { await api(`/api/process/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Couldn't start processing: " + e.message); return; }
     startPoll();
     loadStatus(CURRENT);

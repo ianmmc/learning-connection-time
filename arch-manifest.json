@@ -141,6 +141,12 @@
         "name": "statusBadge",
         "home": "infrastructure/acquisition/process_governance/static/common.js",
         "scope": "infrastructure/acquisition/process_governance/static"
+      },
+      {
+        "_comment": "#260: operator identity is ONE client-side accessor (returns the operator string) so actor literals cannot fork across the console views' ~36 call sites.",
+        "name": "currentActor",
+        "home": "infrastructure/acquisition/process_governance/static/common.js",
+        "scope": "infrastructure/acquisition/process_governance/static"
       }
     ]
   },

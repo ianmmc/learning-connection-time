@@ -41,5 +41,9 @@ window.LCT = (function () {
   // like esc(). 5 dp: per-rep costs run ~$0.001xx — 4 dp truncates the real trailing digit.
   const usd = (n) => "$" + (Number(n) || 0).toFixed(5);
 
-  return { esc, postJSON, api, statusBadge, safeUrl, usd };
+  // Operator identity for audit attribution (#260). ONE home: call sites ask here instead of
+  // spelling the operator literal, so a second operator is a single edit rather than 36.
+  const currentActor = () => "ian";
+
+  return { esc, postJSON, api, statusBadge, safeUrl, usd, currentActor };
 })();

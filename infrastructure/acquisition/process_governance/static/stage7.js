@@ -6,7 +6,7 @@
 // (gate@8). Vanilla JS on the MMM tokens; reuses q-*/badge/btn styles + a few s7-* rules.
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api, usd } = window.LCT;   // usd: shared 5-dp formatter (PR #256 review)
+  const { esc, postJSON, api, usd, currentActor } = window.LCT;   // usd: shared 5-dp formatter (PR #256 review)
   let inited = false, CURRENT = null;
 
 
@@ -222,7 +222,7 @@
   }
 
   async function reviewRequest(id, status, did) {
-    try { await api(`/api/extract/request/${id}`, postJSON({ status, actor: "ian" })); }
+    try { await api(`/api/extract/request/${id}`, postJSON({ status, actor: currentActor() })); }
     catch (e) { alert("Review failed: " + e.message); return; }
     refreshAfterAction(did);
   }
@@ -233,7 +233,7 @@
   async function executeRequest(id, did) {
     if (!confirm("Execute this district's approved 7->6 re-dispatches as ONE bundle? All approved alternate-rep directives for this district ride a single new Stage-6 dispatch (= one depth-guard round), re-extracted by a subsequent, budget-gated Stage-7 run.")) return;
     let out;
-    try { out = await api(`/api/extract/execute/${id}`, postJSON({ actor: "ian" })); }
+    try { out = await api(`/api/extract/execute/${id}`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Execute failed: " + e.message); return; }
     const files = (out.alt_files || []).join(", ") || "the alternate rep(s)";
     let msg = `Bundled ${out.n_bundled || 1} re-dispatch(es) (${files}) → new handoff ${out.handoff_hash} = one round. Run Stage 7 on it to extract (budget-gated).`;
@@ -247,7 +247,7 @@
     let prev;
     // #736: the viewed district rides as district_id so the unscoped sweep fronts ITS directives
     // ahead of the 12-district cap — the human's just-approved directive can't spill silently.
-    try { prev = await api(`/api/extract/compose-followup/preview`, postJSON({ handoff_hash: handoffHash || null, district_id: did || null, actor: "ian" })); }
+    try { prev = await api(`/api/extract/compose-followup/preview`, postJSON({ handoff_hash: handoffHash || null, district_id: did || null, actor: currentActor() })); }
     catch (e) { alert("Compose preview failed: " + e.message); return; }
     showComposeModal(prev, handoffHash, did);
   }
@@ -312,7 +312,7 @@
 
   async function doCompose(handoffHash, did) {
     let out;
-    try { out = await api(`/api/extract/compose-followup`, postJSON({ handoff_hash: handoffHash || null, district_id: did || null, actor: "ian" })); }
+    try { out = await api(`/api/extract/compose-followup`, postJSON({ handoff_hash: handoffHash || null, district_id: did || null, actor: currentActor() })); }
     catch (e) { alert("Compose failed: " + e.message); return; }
     let msg = (out.batches || []).map((b) =>
       `Draft follow-up ${b.batch_id} (${b.scope}-scoped): ${b.n_districts} district(s), ${b.n_requests} directive(s) executed.`).join("\n")
