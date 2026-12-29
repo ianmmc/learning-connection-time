@@ -2955,22 +2955,22 @@ requirements:
     description: "Stage 3 iframe/embed capture + cms_hint promotion. Two V2 findings are structural not
       heuristic: the embedded_feed pollution (live-feed pages) and the embedded-calendar clusters are usually
       an <iframe>/<embed> or JS widget pointing at a known third-party host. Stage 3 (capture_discovery.mjs)
-      records iframe_srcs[] (categorized social-feed/calendar/doc-viewer/other) + embed_present alongside the
-      existing fingerprint — cheap, additive, future captures. Promotes cms_hint from the Stage-3 fingerprint
-      (console rollup only) into the Stage-5 record signal (the grouping key of REQ-113). Also verifies whether
-      Playwright reads same-origin iframe innerText today (a possible capture-completeness gap, not a filter
-      one). Schema.org OpeningHoursSpecification deliberately NOT chased (research: <5% on K-12 CMS)."
+      records iframe_hosts (hostnames), embed_hosts (distinct host categories), and embed_present in the
+      HTML capture fingerprint. Promotes cms_hint from the Stage-3 fingerprint (console rollup only) into
+      the Stage-5 record signal (the grouping key of REQ-113). Capture reads visible text from every
+      accessible frame, including cross-origin frames. Schema.org OpeningHoursSpecification deliberately
+      NOT chased (research: <5% on K-12 CMS)."
     type: functional
     priority: should
     status: tested
     acceptance_criteria:
-      - capture_discovery.mjs records iframe_srcs[] (categorized by host) + embed_present per capture; unit-tested on the pure categorizer
+      - capture_discovery.mjs records iframe_hosts, embed_hosts, and embed_present per HTML capture; the host categorizer is unit-tested
       - cms_hint is threaded from captures.json fingerprint into the Stage-5 record signals_json at ingest
-      - the iframe-innerText capture question is answered in the note (fixed if a gap, documented if not)
+      - page.txt includes text from frames that Playwright can evaluate
     tests:
       - infrastructure/scraper/capture_fingerprint.test.mjs (categorizeEmbedHost)
     created: "2026-07-01T00:00:00Z"
-    updated: "2026-07-01T00:00:00Z"
+    updated: "2026-12-29T08:00:00Z"
     notes: "Design: STAGE5_FILTER_DESIGN.md §6. Additive to Stage 3; applies to future captures
       (existing captures backfill cms_hint only, which is already on disk)."
 
@@ -4467,12 +4467,12 @@ requirements:
     acceptance_criteria:
       - "Discovery runs a deterministic cheapest-first cascade — Wave-1 raw-index SERP before Wave-2 speculative WebSearch (stage2-discovery-provider decision)"
       - "Per-run budget caps are declared config-as-data and schema-validated (tests/test_config_schemas.py)"
-      - "Council composition is measured in the cost_benchmark lab, never guessed (the council-lab discipline)"
+      - "Use Council Lab (#80) measurements, not guesses, to select council composition; cost calibration is separate"
       - "Actual $ spend is reviewed periodically — operational, not deterministically unit-testable — via the periodic sweep"
     enforced_by: ["tests/test_config_schemas.py"]
     verification: mixed
     created: "2026-07-22T00:00:00Z"
-    updated: "2026-07-22T00:00:00Z"
+    updated: "2026-12-29T08:00:00Z"
     notes: "Ian's commandment #3. Deterministic slices: budget-cap config validation + the cheapest-first
       discovery cascade. enforced_by lists only confidently-citeable anchors (test_config_schemas.py; the
       cascade/budget REQ IDs to be cross-linked when re-verified) — under-claim over mis-cite. Actual-$ burn
