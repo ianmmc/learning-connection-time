@@ -100,6 +100,26 @@ class TestToken:
 
 class TestQaReport:
 
+    def test_outlier_limits_are_per_scope_and_direction(self):
+        scopes = ("teachers_only", "core_sped", "teachers_gened", "instructional_sped",
+                  "teachers_core", "instructional", "instructional_plus_support", "all")
+        rows = [_row(scope, value, did=f"{prefix}{i}") for scope in scopes
+                for prefix, values in [("L", [4.9, 4.5, 4, 3, 2, 0.4]), ("H", [201, 210, 230, 260, 300, 350])]
+                for i, value in enumerate(values)]
+        outliers = _report(rows)["outliers"]
+        assert outliers == _report(rows[::-1])["outliers"]
+        assert [(o["scope"], o["district_id"]) for o in outliers] == [
+            (scope, f"{prefix}{i}") for scope in scopes for prefix in "LH" for i in range(5, 0, -1)
+        ]
+
+    def test_ties_at_cutoff(self):
+        for value in (1, 210):
+            rows = [_row("teachers_only", value, did=did) for did in "edcba"]
+            rows.append(dict(rows[0], district_name="Another"))
+            outliers = _report(rows)["outliers"]
+            assert outliers == _report(rows[::-1])["outliers"]
+            assert [o["district_name"] for o in outliers] == ["A", "B", "C", "D", "Another"]
+
     def test_scope_summary_entry_carries_the_caveat(self):
         r = _report([_row("teachers_only", 20.0)],
                     _summary(teachers_only=20.0, teachers_elementary=30.0, teachers_secondary=15.0))
