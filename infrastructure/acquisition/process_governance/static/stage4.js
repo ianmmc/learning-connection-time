@@ -12,6 +12,26 @@
   let CURRENT = null;   // batch_id
   let POLL = null;      // poll timer while a run is in flight
   let inited = false;
+  let PENDING_RUN = null;   // single in-flight Run confirmation for this pane
+  const DETAIL_LOOKUP_TIMEOUT_MS = 3000;
+
+  function cancelPendingRun() {
+    if (!PENDING_RUN) return;
+    const p = PENDING_RUN;
+    PENDING_RUN = null;
+    if (p.controller) { try { p.controller.abort(); } catch (_) {} }
+  }
+
+  function isPendingRunValid(pending) {
+    if (!pending || PENDING_RUN !== pending) return false;
+    if (CURRENT !== pending.batchId) return false;
+    const btn = pending.btn;
+    if (!btn || !btn.isConnected) return false;
+    if ($g("#s4-run") !== btn) return false;
+    if (btn.dataset.batchId !== pending.batchId) return false;
+    if (btn.dataset.eligible !== "1") return false;
+    return true;
+  }
 
 
   window.initStage4 = function () {
@@ -58,11 +78,19 @@
 
   // ----------------------------- detail + status -----------------------------
   async function loadStatus(id) {
+    if (CURRENT !== id) cancelPendingRun();
     CURRENT = id;
     document.querySelectorAll("#s4-list .q-batch").forEach((x) => x.classList.toggle("active", x.dataset.id === id));
     let s;
     try { s = await api(`/api/process/${id}`); }
-    catch (e) { $g("#s4-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+    catch (e) {
+      if (CURRENT === id) {
+        cancelPendingRun();
+        $g("#s4-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`;
+      }
+      return;
+    }
+    if (CURRENT !== id) return;   // ignore stale status response if selection changed
     renderDetail(s);
     if (s.job && s.job.state === "running") startPoll(); else stopPoll();
   }
@@ -97,14 +125,14 @@
     const failNote = r.failed ? ` · <span class="s3-fail">${r.failed} failed (retriable)</span>` : "";
     let html = `<div class="q-detail-head">
         <div><h2>${esc(s.batch_id)} ${headBadge}</h2>
-          <div class="q-sub">Stage&nbsp;4 · Process (ungated) · <b>${r.done}/${processable} processed</b>${flagNote}${failNote}
-            ${r.done ? ` · ${r.processed_all} all · ${r.processed_partial} partial · ${r.no_usable_text_any} no-usable-text · ${r.n_docs} docs · ${r.n_usable} usable · ${r.n_not_usable} not usable` : ""}</div></div>
+          <div class="q-sub">Stage&nbsp;4 · Process (ungated) · <b>${r.done}/${processable} processed</b>${flagNote}${failNote}</div>
+          ${r.done ? `<div class="q-sub q-smeta" data-feat="s4-cumulative-rollup">Cumulative district totals (all-time, not this run only): ${r.processed_all} all · ${r.processed_partial} partial · ${r.no_usable_text_any} no-usable-text · ${r.n_docs} docs · ${r.n_usable} usable · ${r.n_not_usable} not usable</div>` : ""}</div>
         <div class="q-actions">${actionHtml}</div></div>`;
 
     if (s.job) html += jobFeed(s.job);
 
     html += `<table class="s2-table"><thead><tr>
-        <th>District</th><th>Status</th><th>Docs</th><th>Usable</th><th>Not&nbsp;usable</th></tr></thead><tbody>`;
+        <th>District</th><th>Status</th><th title="Cumulative all-time processed docs on disk for this district">Docs (all-time)</th><th title="Cumulative all-time usable docs">Usable</th><th title="Cumulative all-time not-usable docs">Not&nbsp;usable</th></tr></thead><tbody>`;
     html += s.districts.map((d) => {
       const errCell = d.status === "failed" && d.error
         ? `<td colspan="3" class="s3-errs"><span title="${esc(d.error)}">${esc(d.error.slice(0, 90))}…</span></td>`
@@ -118,8 +146,14 @@
 
     html += toolPanel(s.sources);
 
+    cancelPendingRun();
     $g("#s4-detail").innerHTML = html;
-    const run = $g("#s4-run"); if (run && canRun) run.onclick = runProcess;
+    const run = $g("#s4-run");
+    if (run) {
+      run.dataset.batchId = s.batch_id;
+      run.dataset.eligible = canRun ? "1" : "0";
+      if (canRun) run.onclick = () => runProcess(s.batch_id, run);
+    }
 
     // Keep THIS batch's left-pane chip in sync with the header during a live run (same badge, same
     // source as Stage 3 — the list is only re-fetched on view-show, but the detail polls).
@@ -135,7 +169,7 @@
     if (!sources || !sources.length) return "";
     const chips = sources.map(([k, v]) => `<span class="badge badge-neutral s3-host">${esc(k)} <b>${v}</b></span>`).join(" ");
     return `<div class="s3-hosts"><div class="s3-host-grp">
-        <div class="q-smeta">Usable representations by tool (which harvesters/OCR are yielding usable text)</div>${chips}</div></div>`;
+        <div class="q-smeta">Usable representations by tool (cumulative all-time — which harvesters/OCR are yielding usable text)</div>${chips}</div></div>`;
   }
 
   function jobFeed(job) {
@@ -155,12 +189,85 @@
         <ul class="s2-ev">${evs || "<li class=\"q-smeta\">starting…</li>"}</ul></div>`;
   }
 
-  async function runProcess() {
-    if (!confirm("Run Stage 4 processing for this batch?\n\nRuns every local text harvester (pdftotext, pdfplumber, camelot) and OCR (tesseract) against each captured page — fast, free, local. Already-processed districts are skipped. Runs in the background — progress streams here.")) return;
-    try { await api(`/api/process/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
-    catch (e) { alert("Couldn't start processing: " + e.message); return; }
-    startPoll();
-    loadStatus(CURRENT);
+  // #669: dialog copy derives from the server-computed redo_attempted attribute (BT.redoes_attempted
+  // via /api/queue/{batch_id}) so a redo batch never claims already-processed districts are skipped;
+  // when batch detail cannot be loaded, fall back to neutral wording so Run stays unblocked.
+  function processConfirmCopy(batchId, redoAttempted) {
+    let existing;
+    if (redoAttempted === true) {
+      existing = "This is a redo batch: already-processed districts will be re-processed in full (not skipped).";
+    } else if (redoAttempted === false) {
+      existing = "Already-processed districts are skipped.";
+    } else {
+      existing = "Batch redo mode could not be checked — eligible districts will run according to this batch's server settings.";
+    }
+    return `Run Stage 4 processing for batch ${batchId}?\n\nRuns every local text harvester (pdftotext, pdfplumber, camelot) and OCR (tesseract) against each captured page — fast, free, local. ${existing} Runs in the background — progress streams here.`;
+  }
+
+  function fetchQueueDetail(id, controller, timeoutMs) {
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      const done = (fn, val) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (controller && controller.signal && controller.signal.removeEventListener) {
+          controller.signal.removeEventListener("abort", onAbort);
+        }
+        fn(val);
+      };
+      const onAbort = () => done(reject, new Error("aborted"));
+      const timer = setTimeout(() => {
+        if (controller) { try { controller.abort(); } catch (_) {} }
+        done(reject, new Error("timeout"));
+      }, timeoutMs);
+      if (controller && controller.signal && controller.signal.addEventListener) {
+        if (controller.signal.aborted) { onAbort(); return; }
+        controller.signal.addEventListener("abort", onAbort, { once: true });
+      }
+      const opts = controller ? { signal: controller.signal } : undefined;
+      api(`/api/queue/${id}`, opts).then(
+        (q) => done(resolve, q),
+        (err) => done(reject, err)
+      );
+    });
+  }
+
+  async function runProcess(batchId, runBtn) {
+    if (PENDING_RUN) return;   // only one pending confirmation per pane
+    const id = batchId || CURRENT;
+    const btn = runBtn || $g("#s4-run");
+    if (!id || CURRENT !== id || !btn || !btn.isConnected || $g("#s4-run") !== btn || btn.dataset.batchId !== id || btn.dataset.eligible !== "1" || btn.disabled) return;
+
+    btn.disabled = true;
+    const controller = typeof AbortController === "function" ? new AbortController() : null;
+    const pending = { batchId: id, btn, controller };
+    PENDING_RUN = pending;
+
+    const release = (reenable) => {
+      const stillCurrent = isPendingRunValid(pending);
+      if (PENDING_RUN === pending) PENDING_RUN = null;
+      if (reenable && stillCurrent) btn.disabled = false;
+    };
+
+    let redoAttempted = null;
+    try {
+      const q = await fetchQueueDetail(id, controller, DETAIL_LOOKUP_TIMEOUT_MS);
+      if (q && typeof q.redo_attempted === "boolean") redoAttempted = q.redo_attempted;
+    } catch (_) { /* fall back to neutral copy; never block a run on detail lookup failure or timeout */ }
+
+    if (!isPendingRunValid(pending)) { release(false); return; }
+    if (!confirm(processConfirmCopy(id, redoAttempted))) { release(true); return; }
+    if (!isPendingRunValid(pending)) { release(false); return; }
+
+    try { await api(`/api/process/${id}/run`, postJSON({ actor: currentActor() })); }
+    catch (e) {
+      release(true);
+      alert("Couldn't start processing: " + e.message);
+      return;
+    }
+    release(false);
+    if (CURRENT === id) { startPoll(); loadStatus(id); }
   }
 
   // ----------------------------- polling -----------------------------
