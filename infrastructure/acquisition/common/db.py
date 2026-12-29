@@ -231,7 +231,7 @@ _ALTER_ADD_COL_RE = re.compile(
     re.IGNORECASE,
 )
 # SQL comments can separate keywords; they must not route index DDL around verification.
-_SQL_GAP = r"(?:\s|--[^\n]*|/\*.*?\*/)+"
+_SQL_GAP = r"(?:\s|--[^\n]*|/\*(?:[^*]|\*(?!/))*\*/)+"
 _CREATE_INDEX_RE = re.compile(
     rf"^(?:{_SQL_GAP})?CREATE{_SQL_GAP}(?:UNIQUE{_SQL_GAP})?INDEX\b", re.IGNORECASE | re.DOTALL,
 )
@@ -274,8 +274,8 @@ def _create_index_if_needed(con, ddl, idx, tbl) -> None:
     # Index names are schema-wide. A NOTICE can mean another table owns the name (#1302).
     if conn.execute(_HAS_INDEX_SQL, params).first() is None:
         owner = conn.scalar(text(
-            "SELECT i.indrelid::regclass::text FROM pg_index i "
-            "JOIN pg_class c ON c.oid = i.indexrelid WHERE c.relname = :idx "
+            "SELECT COALESCE(i.indrelid, c.oid)::regclass::text FROM pg_class c "
+            "LEFT JOIN pg_index i ON i.indexrelid = c.oid WHERE c.relname = :idx "
             "AND c.relnamespace = (SELECT relnamespace FROM pg_class WHERE oid = to_regclass(:t))"
         ), params)
         raise IndexBootstrapError(

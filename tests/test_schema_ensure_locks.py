@@ -325,3 +325,13 @@ def test_unsupported_ddl_forms_are_executed_not_skipped(scratch):
     gdb.execute_ddl_if_needed(scratch, [
         "ALTER TABLE multi ADD COLUMN IF NOT EXISTS x int, ADD COLUMN IF NOT EXISTS y int"])
     assert "y" in _columns(scratch, "multi")
+
+
+def test_index_matcher_does_not_span_two_block_comments():
+    """#1302 verification: a statement before a second comment must not be read as a CREATE INDEX
+    (the helper would then skip it as 'index already present')."""
+    from infrastructure.acquisition.common import db as gdb
+
+    two = "/* a */ INSERT INTO side_effect VALUES (1); /* b */ CREATE INDEX IF NOT EXISTS ix ON t (id)"
+    assert gdb._CREATE_INDEX_RE.match(two) is None
+    assert gdb._CREATE_INDEX_RE.match("/* a */ CREATE INDEX IF NOT EXISTS ix ON t (id)")
