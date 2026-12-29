@@ -541,13 +541,13 @@ def _model_dead(c: dict) -> bool:
 
 
 def council_degraded(calls: list) -> "dict | None":
-    """#709/#793 (REQ-174): did a VOTER's context window make this rep's read structurally
-    incomplete? Two shapes, both "the model could not hold the answer", both fatal to REQ-056
-    cross-family consensus over the rows that went missing:
+    """#709/#793 (REQ-174): did a VOTER's call leave some or all of this rep's read incomplete
+    for REQ-056 cross-family consensus?
 
       • `model_unavailable` — a voter's model does not exist / has no endpoints (#1121, #1122):
         it never read the document. A dead JUDGE is marked `judge_unavailable` (its unresolved
         rows were never adjudicated).
+      • `transient_failure` — the final voter call failed with a transient error (#1145).
       • `context_refused`  — the call was refused pre-flight or 400'd (ok=False). Zero facts.
       • `window_truncated` — the call SUCCEEDED with `finish_reason == 'length'` (#793). The reply
         was cut mid-flight, so what parsed is not known to be all of it. Because #169 already
@@ -557,9 +557,9 @@ def council_degraded(calls: list) -> "dict | None":
       • `degenerate_repetition` — the reply was one row repeated (#812). Outranks the truncation
         that usually stops it, and needs no truncation to occur (#814).
 
-    Returns {models, reasons, kinds} or None. Reads `error_kind == 'context'` when present and
-    falls back to the error text's context markers, and reads `finish_reason` — all three ride
-    the stored call record, so the #716 replay derives the SAME marker from receipts written
+    Returns {models, reasons, kinds} or None. Reads the stored error kind, with positive
+    transient/context text fallbacks for legacy calls, and `finish_reason`, so the #716 replay
+    derives the SAME marker from receipts written
     before any of this existed (Memphis 3004896917ca and Orange 0e1bf02c3ea6 for the refusal;
     Baldwin 0100270 and Stroudsburg 4222860 for the truncation) at zero spend.
 
@@ -586,6 +586,8 @@ def council_degraded(calls: list) -> "dict | None":
             ek = c.get("error_kind")
             if _model_dead(c):
                 seen[MF.DEGRADED_UNAVAILABLE] = c.get("error") or "model unavailable"
+            elif MF.is_transient_failure(ek, c.get("error"), OR.CONTEXT_ERROR_MARKERS):
+                seen[MF.DEGRADED_TRANSIENT] = c.get("error") or "transient provider failure"
             elif (ek == "context") if ek else any(m in err for m in OR.CONTEXT_ERROR_MARKERS):
                 seen[MF.DEGRADED_REFUSED] = c.get("error") or "context refusal"
         # #812: checked without an `ok` gate. NOT because live errored calls carry salvaged facts
@@ -605,7 +607,7 @@ def council_degraded(calls: list) -> "dict | None":
         # #816: truncation stays gated on `ok` — the mid-stream-error path returns ok=False with
         # `finish_reason` still populated, so an ungated check would mint DEGRADED_TRUNCATED from
         # a transiently-errored call and re-route a URL that genuinely timed out (the exact #802
-        # shape, one field over). A transient error is the retry machinery's to handle.
+        # shape, one field over).
         if c.get("ok") and c.get("finish_reason") == "length":
             seen[MF.DEGRADED_TRUNCATED] = (
                 f"reply truncated at the window ({c.get('completion_tokens') or '?'} completion "

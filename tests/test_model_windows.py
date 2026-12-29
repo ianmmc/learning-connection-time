@@ -6,10 +6,13 @@ report (2026-08-16-714-709-context-accounting.md) carries the refresh command. T
 Orange 1201440 (both voters zeroed) and Memphis 4700148 (mistral 400) — the numbers in the
 mistral tests are those receipts' verbatim shapes.
 """
+import json
+from pathlib import Path
+
 import pytest
 
 from infrastructure.acquisition.common.model_families import (
-    DEGRADED_LOOPED, DEGRADED_REFUSED, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
+    DEGRADED_LOOPED, DEGRADED_REFUSED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
     WINDOW_MARGIN_TOKENS, usable_output)
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 from infrastructure.acquisition.process_governance.stage7_run import council_degraded
@@ -17,6 +20,51 @@ from openai_fakes import sdk_error as _sdk_error  # noqa: E402  (#933: the REAL 
 
 MISTRAL = "mistralai/mistral-small-24b-instruct-2501"
 GEMINI = "google/gemini-2.5-flash-lite"
+
+
+def _stored_voter_failure(filename):
+    root = Path(__file__).resolve().parents[1]
+    receipt = json.loads((root / "data/acquisition/extractions" / filename).read_text())
+    call, = (c for rep in receipt["district"]["reps"] for c in rep["calls"]
+             if c["role"] == "voter" and not c["ok"])
+    return call
+
+
+@pytest.mark.parametrize("filename,prefix", [
+    ("extraction_a2bc80c004ca_0100270_20260703T032156Z.json", "JSON error injected into SSE stream"),
+    ("extraction_c8cd7773bdf8_0509000_20260804T044856Z.json",
+     "Error code: 429 - {'error': {'message': 'Provider returned error'"),
+])
+def test_1145_legacy_transient_receipts(filename, prefix):
+    call = _stored_voter_failure(filename)
+    assert "error_kind" not in call and call["error"].startswith(prefix)
+    for form in (call, {**call, "error_kind": None}):
+        assert council_degraded([form])["kinds"] == {call["model"]: DEGRADED_TRANSIENT}
+
+
+@pytest.mark.parametrize("error,expected", [
+    ("Error code: 429 - upstream timeout (context window: 32768)", DEGRADED_TRANSIENT),
+    ("Error code: 500 - maximum context length is 32768 tokens", DEGRADED_TRANSIENT),
+    ("Error code: 400 - context window exceeded (timeout in metadata)", DEGRADED_REFUSED),
+    ("no OPENROUTER_API_KEY", None),
+    ("TypeError: expected a string", None),
+    ("", None),
+])
+def test_1145_legacy_fallback_order_and_no_default(error, expected):
+    mark = council_degraded([{"model": MISTRAL, "role": "voter", "ok": False, "error": error}])
+    assert mark is None if expected is None else mark["kinds"] == {MISTRAL: expected}
+
+
+def test_1145_deepinfra_context_marker_uses_http_status():
+    call = _stored_voter_failure("extraction_e8a0da973ec5_5000395_20260824T150547Z.json")
+    text = call["error"]
+    assert "Input too long: 49223 input tokens" in text and "context_length_exceeded" in text
+    assert OR.classify_error(400, text) == "context"
+    assert OR.classify_error(500, text) == "transient"
+    assert council_degraded([{**call, "error_kind": None}])["kinds"] == {call["model"]: DEGRADED_REFUSED}
+    # Do not silently override an explicit classification on an already-written receipt.
+    assert call["error_kind"] == "transient"
+    assert council_degraded([call])["kinds"] == {call["model"]: DEGRADED_TRANSIENT}
 
 
 def test_windows_catalog_parity_with_family():
@@ -197,10 +245,8 @@ class TestCouncilDegraded:
         d = council_degraded(calls)
         assert d and d["models"] == [MISTRAL]
 
-    def test_transient_and_judge_failures_do_not_mark(self):
+    def test_judge_context_failure_does_not_mark(self):
         assert council_degraded([
-            {"model": MISTRAL, "role": "voter", "ok": False, "error_kind": "transient",
-             "error": "timeout"},
             {"model": "q", "role": "judge", "ok": False, "error_kind": "context",
              "error": "maximum context length"},
         ]) is None
@@ -283,17 +329,13 @@ class TestTruncationDegrades793:
     def test_802_present_transient_error_kind_is_authoritative(self):
         """#802: the text markers are the FALLBACK for legacy receipts, never an override — a call
         authoritatively classified 'transient' whose message merely echoes window metadata (a
-        timeout string quoting request params) must NOT mark the council degraded."""
-        assert council_degraded([
-            {"model": MISTRAL, "role": "voter", "ok": False, "error_kind": "transient",
-             "error": "upstream timeout while streaming (model context window: 32768)"},
-        ]) is None
-        # and the fallback still works when error_kind is ABSENT (a legacy receipt)
-        d = council_degraded([
-            {"model": MISTRAL, "role": "voter", "ok": False,
-             "error": "maximum context length is 32768 tokens"},
-        ])
-        assert d and d["kinds"] == {MISTRAL: DEGRADED_REFUSED}
+        timeout string quoting request params) must NOT mark a refusal."""
+        call = {"model": MISTRAL, "role": "voter", "ok": False,
+                "error": "upstream timeout while streaming (model context window: 32768)"}
+        assert council_degraded([{**call, "error_kind": "transient"}])["kinds"] == {
+            MISTRAL: DEGRADED_TRANSIENT}
+        assert council_degraded([{**call, "error_kind": "other"}]) is None
+        assert council_degraded([call])["kinds"] == {MISTRAL: DEGRADED_REFUSED}
 
 
 class TestClassifyAndEstimate:
@@ -479,20 +521,22 @@ class TestLoopDegrades812:
         AS DATA: a record that DOES carry looped facts classifies whatever its ok flag says."""
         c = self._looped_call(ok=False, error_kind="transient", error="stream reset")
         assert council_degraded([c])["kinds"] == {GEMINI: DEGRADED_LOOPED}
-        # the live errored shape — no facts — is a harmless no-op, not a marker
+        # No facts means no loop, with or without a transient diagnosis.
+        c["facts"] = []
+        assert council_degraded([c])["kinds"] == {GEMINI: DEGRADED_TRANSIENT}
         assert council_degraded([{"model": GEMINI, "role": "voter", "ok": False,
-                                  "error_kind": "transient", "error": "stream reset",
+                                  "error_kind": "other", "error": "stream reset",
                                   "facts": []}]) is None
 
     def test_816_transient_error_with_length_finish_is_not_truncated(self):
         """#816: the mid-stream-error path returns ok=False with finish_reason still populated —
         minting DEGRADED_TRUNCATED from it would re-route a URL that genuinely timed out (the
         #802 shape, one field over). Truncation stays gated on ok."""
-        assert council_degraded([
-            {"model": MISTRAL, "role": "voter", "ok": False, "error_kind": "transient",
-             "error": "mid-stream: upstream disconnected", "finish_reason": "length",
-             "facts": [], "n_facts": 0},
-        ]) is None
+        call = {"model": MISTRAL, "role": "voter", "ok": False, "error_kind": "transient",
+                "error": "mid-stream: upstream disconnected", "finish_reason": "length",
+                "facts": [], "n_facts": 0}
+        assert council_degraded([call])["kinds"] == {MISTRAL: DEGRADED_TRANSIENT}
+        assert council_degraded([{**call, "error_kind": "other"}]) is None
 
     def test_814_untruncated_loop_still_marks(self):
         """#814: New Haven 0626910's verbatim shape — 420 rows / 1 distinct, ok=True,
@@ -511,16 +555,18 @@ class TestLoopDegrades812:
     def test_precedence_order_is_overflow_refused_looped_truncated(self):
         """#822 prepends OVERFLOW; the #812 relative order below it is unchanged; #1122 slots a
         dead voter (model_unavailable) FIRST (#1158 — a missing model is no symptom of overflow) and
-        a dead judge last."""
+        a dead judge last. #1145 slots transient below all document/window kinds."""
         from infrastructure.acquisition.common.model_families import (
             DEGRADED_OVERFLOW, DEGRADED_PRECEDENCE, strongest_kind)
         from infrastructure.acquisition.common.model_families import (
             DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_UNAVAILABLE)
         assert DEGRADED_PRECEDENCE == (
             DEGRADED_UNAVAILABLE, DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED,
-            DEGRADED_TRUNCATED, DEGRADED_JUDGE_UNAVAILABLE)
+            DEGRADED_TRUNCATED, DEGRADED_TRANSIENT, DEGRADED_JUDGE_UNAVAILABLE)
         assert strongest_kind([DEGRADED_TRUNCATED, DEGRADED_LOOPED]) == DEGRADED_LOOPED
         assert strongest_kind([DEGRADED_LOOPED, DEGRADED_REFUSED]) == DEGRADED_REFUSED
+        assert strongest_kind([DEGRADED_TRANSIENT, DEGRADED_TRUNCATED]) == DEGRADED_TRUNCATED
+        assert strongest_kind([DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_TRANSIENT]) == DEGRADED_TRANSIENT
 
 
 class TestOperatorSurfaces815:

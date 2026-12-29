@@ -88,7 +88,8 @@ BILLING_AUTH_STATUS = {401, 402}   # key/balance — every later call fails iden
 # Provider 400 messages that mean the CONTEXT WINDOW was exceeded (structural, not transient):
 # OpenRouter/Mistral: "This endpoint's maximum context length is 32768 tokens. However, you
 # requested ...". Matched case-insensitively on stable substrings, not exact text.
-CONTEXT_ERROR_MARKERS = ("maximum context length", "context length", "context window")
+CONTEXT_ERROR_MARKERS = ("maximum context length", "context length", "context window",
+                         "context_length_exceeded")
 
 
 def classify_error(status: "int | None", message: str) -> str:

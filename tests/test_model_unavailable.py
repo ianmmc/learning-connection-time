@@ -95,11 +95,13 @@ def test_dead_judge_has_its_own_marker():
     assert d["models"] == [QWEN] and d["kinds"] == {QWEN: MF.DEGRADED_JUDGE_UNAVAILABLE}
 
 
-def test_other_judge_failures_and_transient_voters_still_do_not_mark():
-    assert council_degraded([
+def test_transient_voter_is_marked_but_recovered_voter_and_transient_judge_are_not():
+    d = council_degraded([
         {"model": MIS, "role": "voter", "ok": False, "error_kind": "transient", "error": "timeout"},
+        {"model": GEM, "role": "voter", "ok": True, "transient_retries": 1},
         {"model": QWEN, "role": "judge", "ok": False, "error_kind": "transient", "error": "timeout"},
-    ]) is None
+    ])
+    assert d["kinds"] == {MIS: MF.DEGRADED_TRANSIENT}
 
 
 def test_unavailable_is_the_strongest_kind_and_judge_the_weakest():
