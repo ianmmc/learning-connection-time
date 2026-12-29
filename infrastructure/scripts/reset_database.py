@@ -8,11 +8,13 @@ This script performs a controlled database reset that:
 3. Verifies the empty state
 
 Usage:
-    python infrastructure/scripts/reset_database.py [--no-backup] [--force]
+    python infrastructure/scripts/reset_database.py [--no-backup] [--force] [--discard-schedules] [--dry-run]
 
 Options:
     --no-backup    Skip backup creation (use with caution)
     --force        Skip confirmation prompt
+    --discard-schedules  Allow deletion of Stage 9 data
+    --dry-run      Check whether reset would be allowed without changing data
 """
 
 import argparse
@@ -30,6 +32,8 @@ from sqlalchemy import text
 from infrastructure.database.connection import get_engine, session_scope, get_database_url
 
 
+STAGE9_TABLES = ("district_grade_minutes", "bell_schedules")
+
 # Tables in order of truncation (respects foreign key dependencies)
 # Tables with FK dependencies should be listed BEFORE tables they depend on
 TRUNCATION_ORDER = [
@@ -39,8 +43,7 @@ TRUNCATION_ORDER = [
     "calculation_runs",
 
     # Layer 2: Enrichment system
-    "district_grade_minutes",
-    "bell_schedules",
+    *STAGE9_TABLES,
     "enrichment_attempts",
     "enrichment_queue",
     "enrichment_batches",
@@ -89,10 +92,14 @@ TRUNCATION_ORDER = [
 def get_existing_tables(engine) -> set:
     """Get set of tables that actually exist in the database."""
     with engine.connect() as conn:
-        result = conn.execute(text(
-            "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
-        ))
-        return {row[0] for row in result}
+        return _existing_tables(conn)
+
+
+def _existing_tables(conn) -> set:
+    result = conn.execute(text(
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public'"
+    ))
+    return {row[0] for row in result}
 
 
 def create_backup(backup_dir: Path) -> str:
@@ -152,7 +159,8 @@ def get_all_table_counts(engine, existing_tables: set = None) -> dict:
     return counts
 
 
-def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = True) -> dict:
+def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = True, *,
+                        discard_schedules: bool = False, dry_run: bool = False) -> dict:
     """
     Truncate all tables using CASCADE.
 
@@ -160,13 +168,12 @@ def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = Tru
         engine: SQLAlchemy engine
         existing_tables: Set of tables that exist (for filtering)
         verbose: Print progress
+        discard_schedules: Allow deletion of Stage 9 data
+        dry_run: Check for refusal without truncating
 
     Returns:
         Dictionary of table: status
     """
-    if existing_tables is None:
-        existing_tables = get_existing_tables(engine)
-
     results = {}
 
     with engine.connect() as conn:
@@ -178,6 +185,27 @@ def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = Tru
         trans = conn.begin()
 
         try:
+            # The catalog seen before confirmation and backup may be stale.
+            if existing_tables is None:
+                existing_tables = _existing_tables(conn)
+            if not discard_schedules:
+                for table in STAGE9_TABLES:
+                    if table not in existing_tables:
+                        continue
+                    if not dry_run:
+                        # Take TRUNCATE's lock before reading so no writer can slip in afterwards.
+                        conn.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
+                    if conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() != 0:
+                        raise RuntimeError(
+                            f"Refusing reset: {table} is not empty. Rebuild Phase 6 cannot restore "
+                            "Stage 9 data. Use --skip-reset when rebuilding or explicitly "
+                            "pass --discard-schedules to erase it."
+                        )
+
+            if dry_run:
+                trans.rollback()
+                return results
+
             for table in TRUNCATION_ORDER:
                 if table not in existing_tables:
                     continue  # Skip tables that don't exist
@@ -239,6 +267,14 @@ def main():
         help="Skip confirmation prompt"
     )
     parser.add_argument(
+        "--discard-schedules", action="store_true",
+        help="Allow deletion of bell schedules and per-grade minutes"
+    )
+    parser.add_argument(
+        "--dry-run", action="store_true",
+        help="Check whether reset would be allowed without changing data"
+    )
+    parser.add_argument(
         "--backup-dir",
         type=Path,
         default=project_root / "data" / "backups",
@@ -268,6 +304,8 @@ def main():
                 print(f"  {table}: {count:,} rows")
         else:
             print(f"  {table}: {count}")
+            print("Cannot determine database state; refusing reset.")
+            return 1
 
     print(f"\nTotal rows to delete: {total_rows:,}")
 
@@ -276,7 +314,7 @@ def main():
         return 0
 
     # Confirmation
-    if not args.force:
+    if not args.dry_run and not args.force:
         print("\n" + "=" * 60)
         print("WARNING: This will DELETE ALL DATA in the database!")
         print("=" * 60)
@@ -287,7 +325,7 @@ def main():
 
     # Backup
     backup_file = None
-    if not args.no_backup:
+    if not args.dry_run and not args.no_backup:
         print("\n--- Creating backup ---")
         try:
             backup_file = create_backup(args.backup_dir)
@@ -295,18 +333,23 @@ def main():
             print(f"Backup failed: {e}")
             print("Use --no-backup to proceed without backup (not recommended)")
             return 1
-    else:
+    elif not args.dry_run:
         print("\n--- Skipping backup (--no-backup specified) ---")
 
     # Truncate
-    print("\n--- Truncating tables ---")
+    print("\n--- DRY RUN: checking reset ---" if args.dry_run else "\n--- Truncating tables ---")
     try:
-        results = truncate_all_tables(engine, existing_tables)
+        truncate_all_tables(engine, discard_schedules=args.discard_schedules,
+                            dry_run=args.dry_run)
     except Exception as e:
         print(f"\nTruncation failed: {e}")
         if backup_file:
             print(f"Restore from backup: psql learning_connection_time < {backup_file}")
         return 1
+
+    if args.dry_run:
+        print("DRY RUN: reset would proceed.")
+        return 0
 
     # Verify
     print("\n--- Verifying empty state ---")

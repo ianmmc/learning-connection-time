@@ -6,6 +6,7 @@
 - #466 rebuild threshold is the named EXPECTED_MIN_DISTRICTS constant
 """
 
+import sys
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -55,6 +56,88 @@ class TestRebuildThresholdConstant:
     def test_no_inline_literal_left(self):
         src = Path('infrastructure/scripts/rebuild_database.py').read_text()
         assert 'counts.get("districts", 0) < 17000' not in src
+
+
+class TestPhase1ScheduleGuard:
+    @pytest.fixture
+    def reset(self, monkeypatch):
+        from infrastructure.scripts import reset_database as rd
+
+        engine = MagicMock()
+        conn = engine.connect.return_value.__enter__.return_value
+        monkeypatch.setattr(rd, "get_engine", lambda: engine)
+        # The status display predates the transaction. A writer may commit in between.
+        monkeypatch.setattr(rd, "_existing_tables", lambda conn: {"districts", "bell_schedules"})
+        monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {"districts": 1, "bell_schedules": 0})
+        monkeypatch.setattr(rd, "verify_empty_state", lambda *args: True)
+        conn.execute.return_value.scalar.return_value = 1
+        return conn
+
+    @pytest.mark.parametrize("table", ["bell_schedules", "district_grade_minutes"])
+    def test_direct_reset_refuses_before_any_truncate(self, reset, table, monkeypatch, capsys):
+        from infrastructure.scripts import reset_database as rd
+
+        monkeypatch.setattr(rd, "_existing_tables", lambda conn: {"lct_calculations", table})
+        monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
+        assert rd.main() == 1
+        assert f"Refusing reset: {table}" in capsys.readouterr().out
+        assert [str(c.args[0]) for c in reset.execute.call_args_list] == [
+            f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE", f"SELECT COUNT(*) FROM {table}"
+        ]
+        reset.begin.return_value.rollback.assert_called_once()
+
+    def test_pre_migration_reset(self, reset, monkeypatch):
+        from infrastructure.scripts import reset_database as rd
+
+        reset.execute.return_value.scalar.return_value = 0
+        monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
+        assert rd.main() == 0
+        sql = [str(c.args[0]) for c in reset.execute.call_args_list]
+        assert all("district_grade_minutes" not in stmt for stmt in sql)
+        assert "TRUNCATE districts CASCADE" in sql
+
+    def test_failed_read_rolls_back(self, reset, monkeypatch, capsys):
+        from infrastructure.scripts import reset_database as rd
+
+        reset.execute.side_effect = [None, RuntimeError("unreadable")]
+        monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
+        assert rd.main() == 1
+        assert "unreadable" in capsys.readouterr().out
+        reset.begin.return_value.rollback.assert_called_once()
+
+    def test_failed_status_read_is_not_empty(self, reset, monkeypatch):
+        from infrastructure.scripts import reset_database as rd
+
+        monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {"bell_schedules": "ERROR"})
+        monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
+        assert rd.main() == 1
+        reset.execute.assert_not_called()
+
+    @pytest.mark.parametrize("args, proceeds, truncates", [
+        ([], False, False),
+        (["--dry-run"], False, False),
+        (["--discard-schedules"], True, True),
+        (["--dry-run", "--discard-schedules"], True, False),
+        (["--skip-reset"], True, False),
+    ])
+    def test_rebuild_cli(self, reset, args, proceeds, truncates, monkeypatch, capsys):
+        from infrastructure.scripts import rebuild_database as rb, reset_database as rd
+
+        def run_reset(script, flags, dry_run=False):
+            assert script == rb.SCRIPTS["reset"] and not dry_run
+            monkeypatch.setattr(sys, "argv", [script, *flags])
+            return rd.main() == 0
+
+        monkeypatch.setattr(sys, "argv", ["rebuild_database.py", *args])
+        with patch.object(rb, "session_scope"), patch.object(rb, "verify_table_counts", return_value={}), \
+             patch.object(rb, "run_script", side_effect=run_reset) as run, \
+             patch.object(rb, "phase_2_foundation", return_value=False) as phase2:
+            assert rb.main() == 1  # Stop at Phase 2 even if reset succeeded.
+        assert run.call_count == (0 if "--skip-reset" in args else 1)
+        assert phase2.called is proceeds
+        if not proceeds:
+            assert "Refusing reset: bell_schedules" in capsys.readouterr().out
+        assert any(str(c.args[0]).startswith("TRUNCATE") for c in reset.execute.call_args_list) is truncates
 
 
 class TestPhase2bDryRun:
