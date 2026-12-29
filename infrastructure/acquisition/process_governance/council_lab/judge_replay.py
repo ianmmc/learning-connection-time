@@ -80,18 +80,20 @@ def live_labels() -> dict:
 
 def replay_judge(handoff_hash: str, *, lab, cache, judge_model: str = None, council_id: str = "image",
                  root=None, gt_path: str = None, limit: int = None, labels: dict = None) -> dict:
-    """Replay `judge_model` (default: the council's configured judge) on every escalated rep in
-    `handoff_hash`'s receipts. Returns per-rep stats + an aggregate + baseline-vs-candidate GT
-    scorecards. One judge call per escalated rep (up to `limit`), each through the lab gate (#1192):
-    `lab.call` -> cache -> governor (hard cap, ledger). An offline `lab` (no governor) reads the cache
-    only; an escalation whose judge response is not cached is counted `not_cached`, never bought.
+    """Replay `judge_model` (explicitly required — #1264: never defaults to live council_configs.json) on
+    every escalated rep in `handoff_hash`'s receipts. Returns per-rep stats + an aggregate +
+    baseline-vs-candidate GT scorecards. One judge call per escalated rep (up to `limit`), each through
+    the lab gate (#1192): `lab.call` -> cache -> governor (hard cap, ledger). An offline `lab` (no
+    governor) reads the cache only; an escalation whose judge response is not cached is counted
+    `not_cached`, never bought.
 
     #1128: consensus runs with production's per-rep context (`stage7_run.consensus_context_for_district`
     + `_rep_consensus_context`: band grain from the label, the Stage-1 roster) — without it a replay can
     partition accepted/unresolved differently from production on the SAME stored voter rows. `labels`
     defaults to the live label table (#738)."""
+    if not judge_model:
+        raise ValueError("judge_model is required (replay_judge does not default to the live council config)")
     cfg = C6.get(council_id)
-    judge_model = judge_model or cfg["judge"]
     prompt_id = P.select_prompt_id(cfg, judge_model)
     entry = (lab.catalog or {}).get(judge_model, {})
 
@@ -223,7 +225,7 @@ def main(argv=None):
     import argparse
     ap = argparse.ArgumentParser(description="Council Lab — judge-replay experiment (#80/#82)")
     ap.add_argument("handoff_hash", help="e.g. a2bc80c004ca-image")
-    ap.add_argument("--judge", help="candidate judge model id (default: the council's configured judge)")
+    ap.add_argument("--judge", required=True, help="candidate judge model id")
     ap.add_argument("--council", default="image")
     ap.add_argument("--gt", help="path to gt_proposals.json (default: newest gt_curation)")
     ap.add_argument("--limit", type=int, help="cap the number of judge calls (cheap sanity run)")
@@ -233,6 +235,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.spend and a.cap_usd is None:
         raise SystemExit("--spend requires --cap-usd (the hard cap for this scope)")
+    if not a.judge:
+        raise SystemExit("--judge is required (judge-replay does not default to the live council config)")
     from infrastructure.acquisition.process_governance.council_lab import cache as CACHE
     from infrastructure.acquisition.process_governance.council_lab.cli import _lab
     lab, _gov, _cat = _lab(a, "judge-replay", f"judge-replay-{a.handoff_hash}")
