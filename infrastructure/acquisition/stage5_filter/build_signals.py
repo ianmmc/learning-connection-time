@@ -1900,8 +1900,7 @@ def ingest(root: Path, assert_floor: bool = False):
     gdb.init_precious_schema()           # PRECIOUS label + cluster_split (models); never dropped
     ingested: list = []
     with gdb.session_scope() as sess:
-        for ddl in REBUILD_DDL:          # drop + rebuild the DERIVED signal tables
-            sess.execute(text(ddl))
+        gdb.execute_ddl_if_needed(sess, REBUILD_DDL)
         CI.ensure_cache_schema(sess)     # cross-stage cache is live/never-dropped — ensure, then upsert below
         import_splits(sess)              # restore cluster splits to the table if it was wiped
         splits = {r[0] for r in sess.execute(text("SELECT rec_key FROM cluster_split"))}
