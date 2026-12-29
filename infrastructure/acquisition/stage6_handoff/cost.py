@@ -4,7 +4,7 @@ A council call costs `Σ_voters(call) + escalation_rate × judge(call)` — the 
 judge only on disagreement). Per-model rates come from the config-as-data `council_cost_model.json`,
 which supports two shapes per model:
   * **token model** (size-scaled): `price_in/out_per_mtok` + `input_tokens_per_char`/`input_base_tokens`
-    + `output_tokens_per_school`/`output_base_tokens` — the measured form `cost_benchmark.py` fits;
+    + `output_tokens_per_school`/`output_base_tokens` — the form supported for measured rates;
   * **flat**: `per_call_usd` — the shipped bootstrap form (prior measurement, no size scaling).
 
 Pure: dicts in, numbers out. No DB, no other-stage imports, no network. Imports only `common`.
@@ -29,7 +29,7 @@ class CostModelError(ValueError):
 
 
 def load_cost_model() -> dict:
-    """The shipped cost model document (bootstrap until `cost_benchmark.py` rewrites it as measured)."""
+    """Load the shipped cost model, currently a flat-rate bootstrap pending Council Lab calibration."""
     return config_loader.load(KNOB)
 
 

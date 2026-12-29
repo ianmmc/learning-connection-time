@@ -85,6 +85,17 @@ def test_probe_receipts_are_structured(catalog):
             assert not missing, f"{s['code']} probe: missing {missing}"
 
 
+@pytest.mark.parametrize(('code', 'urls'), [
+    ('KS', {'https://datacentral.ksde.org/', 'https://datacentral.ksde.gov/'}),
+    ('PA', {'https://data.pa.gov/resource/4i7t-z435.json'
+            '?%24select=min%28school_year%29%2Cmax%28school_year%29%2Ccount%28%2A%29'}),
+], ids=['KS', 'PA'])
+def test_december_catalog_corrections_keep_their_probe_evidence(catalog, code, urls):
+    state = next(s for s in catalog['states'] if s['code'] == code)
+    assert any(p['date'] == '2026-12-29' and urls <= set(p['urls_tried'])
+               for p in state['probes']), code
+
+
 def test_acquisition_receipts_are_structured(catalog):
     """Every acquisition receipt must be well-formed: required fields, a
     valid-shaped sha256, and a path under data/raw/state/.

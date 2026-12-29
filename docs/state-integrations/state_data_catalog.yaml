@@ -3,7 +3,7 @@
 # Probe/acquisition agents append receipt records here; humans review diffs.
 meta:
   version: '1'
-  updated: '2026-07-20'
+  updated: '2026-12-29'
   purpose: >-
     Source of truth for the SEA data collection campaign: what each state education agency publishes,
     probe results, and acquisition receipts. STATE_DATA_AVAILABILITY_ASSESSMENT.md is REGENERATED from
@@ -776,7 +776,7 @@ states:
 - code: DC
   name: District of Columbia
   portals:
-  - https://osse.dc.gov/page/data-and-reports-0
+  - https://osse.dc.gov/page/osse-data-and-reports
   priority_seed: high
   integration:
     status: none
@@ -835,6 +835,16 @@ states:
       ID field found anywhere; DC's own directories carry only internal LEA/School codes — a crosswalk
       would need a manual OSSE Data Request or name-matching against NCES CCD. True per-school SPED child-count/environment
       data (vs. the SEPR compliance scorecard) also not confirmed as a direct download.
+  - date: '2026-12-29'
+    urls_tried:
+    - https://osse.dc.gov/page/data-and-reports-0
+    - https://osse.dc.gov/page/osse-data-and-reports
+    - >-
+      https://osse.dc.gov/sites/default/files/dc/sites/osse/page_content/attachments/DC%20School%20Report%20Card%20Aggregate%20Enrollment%20Data%20%282025%29.xlsx
+    outcome: confirmed
+    notes: >-
+      The old portal returned 404. The replacement Data and Reports page and the existing 2025
+      aggregate enrollment workbook both returned 200.
   acquisitions:
   - source_url: >-
       https://osse.dc.gov/sites/default/files/dc/sites/osse/page_content/attachments/DC%20School%20Report%20Card%20Aggregate%20Enrollment%20Data%20%282025%29.xlsx
@@ -1509,19 +1519,20 @@ states:
   data:
     enrollment:
       availability: confirmed
-      year: 2025-26
+      year: 2026-27
       format: Excel
       access: direct-download
       urls:
-      - https://www.in.gov/doe/files/corporation-enrollment-grade-2006-26.xlsx
-      - https://www.in.gov/doe/files/corporation-enrollment-grade-gender-2006-26.xlsx
+      - https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-2006-27.xlsx
+      - https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-gender-2006-27.xlsx
+      - https://secure.in.gov/doe/it/data-center-and-reports/Data-Files/corporation-enrollment-ell-special-education-2006-27.xlsx
     staffing:
       availability: reported-partial
       year: 2021-22
       format: Excel/PDF
       access: direct-download
       urls:
-      - https://www.in.gov/doe/files/SY2020-21-Teacher-Statistics-Report.xlsx
+      - https://www.in.gov/dA/835fe516cf/SY2021-22-Teacher-Statistics-Report.xlsx?language_id=1
     sped:
       availability: confirmed
       year: 2025-26
@@ -1556,6 +1567,20 @@ states:
       file; SY2020-21). Richer "EdData" source sits behind an OIDC login wall, not pursued. No state-published
       district-to-NCES crosswalk file found (IN LEAIDs derivable from NCES CCD directly: FIPS 18 + corp
       code).
+  - date: '2026-12-29'
+    urls_tried:
+    - https://www.in.gov/doe/it/data-center-and-reports/
+    - https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-2006-27.xlsx
+    - https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-gender-2006-27.xlsx
+    - https://secure.in.gov/doe/it/data-center-and-reports/Data-Files/corporation-enrollment-ell-special-education-2006-27.xlsx
+    - https://www.in.gov/dA/835fe516cf/SY2021-22-Teacher-Statistics-Report.xlsx?language_id=1
+    outcome: confirmed-partial
+    notes: >-
+      All three enrollment workbooks have a 2027 tab. The subgroup workbook gives total enrollment
+      and October-certified English learner counts on that tab, but no special education counts.
+      The portal's newer 2021-22 Teacher Statistics Report is a statutory workbook, not a general
+      corporation teacher-FTE series. Check the REQ-026 vintage window before blending 2026-27
+      enrollment with older NCES data.
   acquisitions:
   - source_url: https://www.in.gov/doe/files/corporation-enrollment-grade-2006-26.xlsx
     retrieved: '2026-07-20'
@@ -1600,7 +1625,7 @@ states:
 - code: KS
   name: Kansas
   portals:
-  - https://datacentral.ksde.org/
+  - https://datacentral.ksde.gov/
   priority_seed: medium
   integration:
     status: none
@@ -1657,6 +1682,13 @@ states:
       ELL-count report confirmed among visible categories. No KSDE-hosted bulk crosswalk file found; NCES
       CCD per-district lookup shows the KS state ID (e.g. "KS-D0500") next to the NCES ID, confirming
       the mapping exists publicly, just not as a bulk file from a KS-hosted source.
+  - date: '2026-12-29'
+    urls_tried:
+    - https://datacentral.ksde.org/
+    - https://datacentral.ksde.gov/
+    outcome: confirmed
+    notes: >-
+      The old .org portal returned HTTP 301 to the .gov portal, which returned HTTP 200.
   acquisitions: []
   flags:
   - follow-up-manual
@@ -3455,6 +3487,7 @@ states:
   name: Pennsylvania
   portals:
   - https://www.pa.gov/agencies/education/data-and-reporting
+  - https://data.pa.gov/
   priority_seed: integrated
   integration:
     status: integrated
@@ -3463,10 +3496,11 @@ states:
   data:
     enrollment:
       availability: confirmed
-      year: 2024-25
-      format: varies
-      access: direct-download
-      urls: []
+      year: 2025-26
+      format: JSON
+      access: api
+      urls:
+      - https://data.pa.gov/resource/4i7t-z435.json
     staffing:
       availability: confirmed
       year: 2024-25
@@ -3491,9 +3525,23 @@ states:
       format: null
       access: unknown
       urls: []
-  probes: []
+  probes:
+  - date: '2026-12-29'
+    urls_tried:
+    - https://data.pa.gov/
+    - https://data.pa.gov/api/views/4i7t-z435.json
+    - https://data.pa.gov/resource/4i7t-z435.json?$limit=1
+    - https://data.pa.gov/resource/4i7t-z435.json?%24select=min%28school_year%29%2Cmax%28school_year%29%2Ccount%28%2A%29
+    outcome: confirmed
+    notes: >-
+      The Department of Education's Socrata dataset covers enrollment by LEA, school and gender
+      from 2018-19 through 2025-26 (minimum and maximum school_year in the rows) and includes
+      Pre-K fields. Metadata reports Public Domain U.S.
+      Government and a row update of 2026-07-01. Use SoQL pagination (`$limit` and `$offset`) for
+      bulk retrieval rather than relying on the default page size.
   acquisitions: []
-  flags: []
+  flags:
+  - api-available
   notes: null
 - code: PR
   name: Puerto Rico
