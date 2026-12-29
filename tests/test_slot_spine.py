@@ -519,3 +519,43 @@ class TestBandSatisfied:
     def test_thresholds_ride_along(self):
         v = SP.band_satisfied({}, None, [])
         assert v["thresholds"] == {"min_coverage": 0.6, "min_plurality": 0.6, "min_sampled": 3}
+
+    def test_plurality_unrounded_boundaries_1341(self):
+        # #1341: 0.5995 rounds to 0.600 at 3 decimals but must NOT pass >= 0.60.
+        assert not SP.meets_plurality_threshold(0.5995)
+        assert SP.meets_plurality_threshold(0.6)
+        assert SP.meets_plurality_threshold(0.60049)
+
+        assert not SP.band_satisfied(
+            {"n_slots": 0, "n_sampled": 402, "plurality_share": 0.5995}, None, [])["satisfied"]
+        for share in (0.6, 0.60049):
+            v = SP.band_satisfied(
+                {"n_slots": 0, "n_sampled": 402, "plurality_share": share}, None, [])
+            assert v["satisfied"] and v["basis"] == "plurality"
+
+        # Same unrounded boundary on conflict ladder rung (a)
+        below = SP.resolve_slot_conflict(
+            {"gross": 400, "school": "Oak"}, {"gross": 380},
+            {"n_sampled": 402, "plurality_share": 0.5995, "gross_minutes": 400})
+        assert below["rung"] == "unresolved"
+        for share in (0.6, 0.60049):
+            hit = SP.resolve_slot_conflict(
+                {"gross": 400, "school": "Oak"}, {"gross": 380},
+                {"n_sampled": 402, "plurality_share": share, "gross_minutes": 400})
+            assert hit["rung"] == "sample_sufficiency" and hit["leans"] == "direct"
+
+        # Conflict note percentage formats from the 3-decimal rounded share (17/19 -> 0.895 -> 90%)
+        # so it matches the band panel display while the threshold decision stays on the raw share.
+        seventeen_of_nineteen = SP.resolve_slot_conflict(
+            {"gross": 400, "school": "Oak"}, {"gross": 380},
+            {"n_sampled": 19, "plurality_share": 17 / 19, "gross_minutes": 400})
+        assert seventeen_of_nineteen["rung"] == "sample_sufficiency"
+        assert "plurality 90%" in seventeen_of_nineteen["note"]
+
+        # plurality_share returns the unrounded ratio and ignores excluded rows
+        schools = [{"gross": 400}] * 241 + [{"gross": 390}] * 161 + [
+            {"gross": 400, "excluded": {"reason": "non-regular"}}]
+        raw = SP.plurality_share(schools)
+        assert raw == 241 / 402
+        assert round(raw, 3) == 0.6
+        assert not SP.meets_plurality_threshold(raw)
