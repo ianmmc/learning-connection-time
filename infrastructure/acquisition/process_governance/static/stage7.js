@@ -160,7 +160,7 @@
   // it". `unassessable` is surfaced separately and never folded into the degraded count: it means
   // the check could not run (a binary rep has no countable clock times), not that the rep was fine.
   const DEGRADED_LABEL = {
-    output_overflow: "estimated output exceeded the council's ceiling",
+    output_overflow: "estimated output exceeded the issued max_tokens cap (application clamp or weakest member's usable window)",
     model_unavailable: "a voter's model is unavailable (no endpoints)",
     transient_failure: "a voter's call failed with a transient error",
     judge_unavailable: "the judge's model is unavailable (no endpoints)",

@@ -487,7 +487,7 @@ def _content_n_times(kind: str, content) -> "int | None":
 
 
 def _content_overflow(cfg: dict, kind: str, content) -> "bool | None":
-    """#822 — does what we are ABOUT TO SEND exceed this council's ceiling? Tri-state; `None` is
+    """#822 — does what we are ABOUT TO SEND need more output than we can request? `None` is
     un-assessable (an image rep has no countable times), never False.
 
     Recomputed from the RESOLVED CONTENT rather than read back off the frozen rep, so this is a real

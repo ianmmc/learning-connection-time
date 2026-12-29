@@ -22,6 +22,53 @@ MISTRAL = "mistralai/mistral-small-24b-instruct-2501"
 GEMINI = "google/gemini-2.5-flash-lite"
 
 
+@pytest.mark.parametrize("ceiling,kind,n_times,sent_cap,before,after", [
+    (65535, "text", 907, 31972, False, False),
+    (65535, "text", 908, 32000, False, True),
+    (65535, "text", 1859, 32000, False, True),
+    (65535, "text", 1860, 32000, True, True),
+    (32000, "text", 907, 31972, False, False),
+    (32000, "text", 908, 32000, True, True),
+    (16384, "text", 464, 16356, False, False),
+    (16384, "text", 465, 16384, True, True),
+    (65535, "image", None, 16000, None, None),
+    (32000, "image", None, 16000, None, None),
+    (16384, "image", None, 16000, None, None),
+])
+def test_1261_overflow_uses_the_issued_cap(monkeypatch, ceiling, kind, n_times, sent_cap, before, after):
+    from types import SimpleNamespace
+
+    from infrastructure.acquisition.common import model_families as MF
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+    from infrastructure.acquisition.stage6_handoff import councils, package, prompts
+
+    cfg = councils.load_configs()["image"]
+    members = MF.council_members(cfg)
+    if ceiling != 65535:
+        model = members[-1]
+        monkeypatch.setitem(MODEL_WINDOWS, model, {**MODEL_WINDOWS[model], "max_out": ceiling})
+
+    sent = []
+
+    def create(**body):
+        sent.append(body["max_tokens"])
+        return iter(())
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(OR, "_client", lambda *_: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    content = "8:00 " * n_times if kind == "text" else "data:image/png;base64,eA=="
+    assert R7._content_n_times(kind, content) == n_times
+    assert MF.council_ceiling(cfg, 5000) == ceiling
+    for model in members:
+        R7._call(model, prompts.select_prompt_id(cfg, model), kind, content)
+    assert len(sent) == len(members)
+    assert min(sent) == sent_cap
+
+    dispatch = package._overflow_for(cfg, {"kind": kind, "n_times": n_times, "n_chars": len(content)})
+    assert (dispatch, R7._content_overflow(cfg, kind, content)) == (after, after), f"before: {before}"
+
+
 def _stored_voter_failure(filename):
     root = Path(__file__).resolve().parents[1]
     receipt = json.loads((root / "data/acquisition/extractions" / filename).read_text())
@@ -705,11 +752,8 @@ class TestOverflowDegrades822:
         assert estimate_output_tokens(None) is None
         assert rep_overflow(cfg, None, None) is not False    # explicit: the trap this guards
 
-    def test_the_need_estimate_is_unclamped_so_the_image_ceiling_stays_falsifiable(self):
-        """`size_max_tokens` clamps to 32,000, which is BELOW the image council's ceiling (65,535 since 2026-12-04) —
-        so a clamped need could never exceed it and '0 records overflow the image council' would be
-        true by construction. The need estimate must be able to exceed what it is compared against,
-        or the comparison is not a measurement."""
+    def test_the_need_estimate_is_unclamped_so_overflow_stays_falsifiable(self):
+        """A clamped need could never exceed the application's issued cap."""
         from infrastructure.acquisition.common.model_families import (
             MAX_TOKENS_CEILING, council_ceiling, estimate_output_tokens, size_max_tokens)
         from infrastructure.acquisition.stage6_handoff import councils as C6

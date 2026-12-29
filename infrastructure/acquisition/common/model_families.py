@@ -141,17 +141,18 @@ def estimate_output_tokens(n_times: "int | None") -> "int | None":
     which is emphatically not zero (see `rep_overflow`).
 
     Deliberately NOT clamped, unlike `size_max_tokens`. The two answer different questions ("how
-    much would this rep need?" vs "how much may we ask for?") and #822's review found that
-    conflating them makes the image council's ceiling unreachable: the clamp tops out at 32,000
-    while that council's ceiling is 32,768, so an image overflow could never be detected and the
-    issue's "0 records exceed the image council" would have been true by construction rather than
-    by measurement. A need estimate that cannot exceed the thing it is compared against is not a
-    measurement."""
+    much would this rep need?" vs "how much may we ask for?"). A clamped need cannot exceed the
+    issued cap when request sizing is the limit, making that overflow invisible (#822, #1261)."""
     if n_times is None:
         return None
     if not n_times:
         return 0
     return math.ceil(n_times / _TIMES_PER_SCHOOL * _TOKENS_PER_SCHOOL * _SIZING_HEADROOM)
+
+
+def issued_max_tokens(requested: int, usable: "int | None") -> int:
+    """Apply a known output limit without changing legacy requests for uncatalogued models."""
+    return min(requested, usable) if usable is not None else requested
 
 
 def size_max_tokens(n_times: "int | None") -> int:
@@ -167,7 +168,7 @@ def size_max_tokens(n_times: "int | None") -> int:
     est = estimate_output_tokens(n_times)
     if not est:
         return DEFAULT_MAX_TOKENS
-    return max(DEFAULT_MAX_TOKENS, min(est, MAX_TOKENS_CEILING))
+    return max(DEFAULT_MAX_TOKENS, issued_max_tokens(est, MAX_TOKENS_CEILING))
 
 
 def estimate_prompt_tokens(n_chars: "int | None", n_images: int = 0) -> int:
@@ -214,9 +215,15 @@ def council_ceiling(council_cfg: dict, est_prompt_tokens: int) -> "int | None":
     return min(caps)
 
 
+def council_issued_ceiling(council_cfg: dict, est_prompt_tokens: int) -> "int | None":
+    """The council's maximum issued cap, including retry headroom; unknown stays unknown."""
+    declared = council_ceiling(council_cfg, est_prompt_tokens)
+    return issued_max_tokens(MAX_TOKENS_CEILING, declared) if declared is not None else None
+
+
 def rep_overflow(council_cfg: dict, n_chars: "int | None", n_times: "int | None",
                  kind: str = "text", system_chars: int = 0) -> "bool | None":
-    """Does this rep's estimated output exceed its assigned council's ceiling?
+    """Does this rep's estimated output exceed the cap issued to its council's weakest member?
 
     `n_chars` is the rep's CONTENT size; `system_chars` is the system prompt the caller will send
     with it (#846 — the caller supplies it because the prompt registry lives in Stage 6, which the
@@ -236,9 +243,10 @@ def rep_overflow(council_cfg: dict, n_chars: "int | None", n_times: "int | None"
     if est is None:
         return None
     total_chars, n_images = rep_prompt_size(n_chars, system_chars, kind)
-    ceiling = council_ceiling(council_cfg, estimate_prompt_tokens(total_chars, n_images))
+    ceiling = council_issued_ceiling(council_cfg, estimate_prompt_tokens(total_chars, n_images))
     if ceiling is None:
         return None
+    # Initial sizing covers the estimate whenever it fits under this ceiling.
     return est > ceiling
 
 
@@ -250,9 +258,9 @@ def rep_overflow(council_cfg: dict, n_chars: "int | None", n_times: "int | None"
 DEGRADED_REFUSED = "context_refused"     # the voter never answered — its window rejected the request
 DEGRADED_TRUNCATED = "window_truncated"  # the voter answered PARTIALLY — some rows are missing
 DEGRADED_LOOPED = "degenerate_repetition"  # #812: the voter answered with ONE row over and over
-# #822: the rep's ESTIMATED output exceeds the assigned council's ceiling (its weakest member's
-# `usable_output`). Unlike the three above — each a fact about a call that was actually made — this
-# is knowable PRE-FLIGHT, from content size + council membership alone, before a cent is spent.
+# #822: the rep's ESTIMATED output exceeds the cap issued to the council's weakest member.
+# Unlike the three above — each a fact about a call that was actually made — this is knowable
+# PRE-FLIGHT, from content size + council membership alone, before a cent is spent.
 DEGRADED_OVERFLOW = "output_overflow"
 # #1122: a VOTER whose call failed because the model does not exist / has no endpoints (error_kind
 # 'model_unavailable', #1121) never read the document at all — "model absent" is not "model found
