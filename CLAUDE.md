@@ -238,10 +238,9 @@ start. A (#1022 T6) and B are parked.
 - **Proposed, NOT confirmed (plan §6):** every REQ amendment, including #1276 (no incorporation unless
   every served band is complete or a logged override — not coded today). `screen_verdict` and
   `screen_call` belong on the precious-state list once Ian adds them.
-- **Ian's open housekeeping calls:** whether `data/acquisition/stage5_screen/receipts/` (untracked; 2
-  spend-bearing receipts) is tracked like `council_lab/receipts/` and `extractions/`, or gitignored —
-  don't sweep it into a commit meanwhile; and the stale agent worktrees under `.claude/worktrees/`
-  (`agent-a210…` still holds the `feat/stage5-record-coverage` branch checkout).
+- **Screen receipts are tracked** (`data/acquisition/stage5_screen/receipts/`, like `council_lab/receipts/`;
+  Ian, 2026-12-28). **Ian's open housekeeping call:** the stale agent worktrees under `.claude/worktrees/`
+  (`agent-a210…` still holds the merged `feat/stage5-record-coverage` branch checkout).
 - **Spend:** development allotment $2.7353 of $8 used; screen operating spend about $0.05 (caps in
   `budget.json`). `--spend` runs are Ian's unless he authorises one.
 - **Worktree agents** reach the governance DB via built-in defaults but NOT the LCT DB (it needs the
