@@ -1,5 +1,7 @@
 "use strict";
 
+const { currentActor } = window.LCT;   // #260: operator identity has ONE home (common.js)
+
 // ---- v2.1 taxonomy (single source for the UI; mirrors STAGE5_FILTER_DESIGN §4) ----
 // AXIS 1 (radio, pick one): the target's SHAPE — each derives minutes + routes to Stage 6/7 differently.
 const TARGET = [
@@ -340,7 +342,7 @@ async function flagTarget(scope, target_id, label) {
   if (directive === null) return;   // cancelled
   try {
     await fetch("/api/followup", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, target_id, directive, actor: "ian" }) });
+      body: JSON.stringify({ scope, target_id, directive, actor: currentActor() }) });
   } catch (e) { alert("Couldn't flag: " + e.message); return; }
   loadTree();   // attention changed server-side -> the flagged item jumps to the top
 }
@@ -358,7 +360,7 @@ async function resetLabels(scope, target_id, label) {
   let resp;
   try {
     resp = await fetch("/api/reset-labels", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ scope, target_id, actor: "ian" }) });
+      body: JSON.stringify({ scope, target_id, actor: currentActor() }) });
   } catch (e) { alert("Couldn't reset labels: " + e.message); return; }
   if (!resp.ok) { alert(`Couldn't reset labels: HTTP ${resp.status}`); return; }   // destructive — don't fake success
   await loadTree();                                   // labels/topology/attention changed -> rebuild the tree
@@ -376,7 +378,7 @@ async function resetLabels(scope, target_id, label) {
 async function populateViewSelect(sel) {
   if (!sel) return;
   let views = [];
-  try { views = await (await fetch("/api/views?actor=ian")).json(); } catch (_) {}
+  try { views = await (await fetch(`/api/views?actor=${encodeURIComponent(currentActor())}`)).json(); } catch (_) {}
   views.forEach((v) => { const o = document.createElement("option"); o.value = v.id; o.textContent = v.name; o.dataset.config = JSON.stringify(v.config); sel.appendChild(o); });
   sel.onchange = () => {
     const opt = sel.selectedOptions[0];
@@ -390,7 +392,7 @@ async function saveCurrentView() {
   if (!name) return;
   try {
     await fetch("/api/views", { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name, config: VIEW, actor: "ian" }) });
+      body: JSON.stringify({ name, config: VIEW, actor: currentActor() }) });
   } catch (e) { alert("Couldn't save view: " + e.message); return; }
   loadTree();
 }

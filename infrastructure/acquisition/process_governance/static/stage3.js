@@ -6,7 +6,7 @@
 // on the MMM tokens; mirrors stage2.js conventions and reuses its styles (q-*, s2-* table/job classes).
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api } = window.LCT;
+  const { esc, postJSON, api, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   let CURRENT = null;   // batch_id
   let POLL = null;      // poll timer while a run is in flight
@@ -158,7 +158,7 @@
 
   async function runCapture() {
     if (!confirm("Run Stage 3 capture for this batch?\n\nFetches and persists every candidate page (text + screenshot + PDF + Drive exports), one district at a time via headless Playwright. Already-captured districts are skipped. Runs in the background — progress streams here.")) return;
-    try { await api(`/api/capture/${CURRENT}/run`, postJSON({ actor: "ian" })); }
+    try { await api(`/api/capture/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Couldn't start capture: " + e.message); return; }
     startPoll();
     loadStatus(CURRENT);
