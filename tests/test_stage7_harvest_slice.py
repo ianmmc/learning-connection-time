@@ -17,6 +17,20 @@ REC = "5508790:6cc3deb70a"          # <district_id>:<capture-hash>
 DDIR = "5508790_marshall_school_district"
 
 
+@pytest.mark.parametrize("rec_key", ["malformed_key", "5508790:"])
+def test_plumbing_skips_malformed_key_without_a_model_call(monkeypatch, capsys, rec_key):
+    bad = {"district_id": "5508790", "rec_key": rec_key, "file": "capture.txt", "kind": "text"}
+    monkeypatch.setattr(R7, "load_handoff", lambda path: {})
+    monkeypatch.setattr(R7.R6, "plan_requests", lambda doc: [bad])
+    monkeypatch.setattr(R7, "district_dirs", lambda ids: {"5508790": DDIR})
+    monkeypatch.setattr(R7, "_require_key", lambda: None)
+    monkeypatch.setattr(R7, "resolve_content", lambda *a: pytest.fail("malformed rep reached content lookup"))
+    monkeypatch.setattr(R7.OR, "call", lambda *a, **kw: pytest.fail("malformed rep reached a model"))
+
+    assert R7.run_plumbing("unused") == []
+    assert rec_key in capsys.readouterr().err
+
+
 @pytest.mark.parametrize("slice_file", ["harvest_slice.txt", "timebearing_slice.txt"])
 def test_slice_rep_uses_resolver(tmp_path, monkeypatch, slice_file):
     """A slice rep reads the relocated file the resolver points at — never the capture dir.

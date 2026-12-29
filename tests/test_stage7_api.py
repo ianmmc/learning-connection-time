@@ -230,9 +230,11 @@ def test_compose_followup_endpoint(monkeypatch):
 def test_execute_endpoint_success(monkeypatch):
     monkeypatch.setattr(SRV.EX, "execute_alternate_dispatch",
                         lambda rid, **kw: {"ok": True, "handoff_hash": "NEW", "path": "/x",
-                                           "alt_file": "raster_p-1.png", "council": {"k": "image"}})
+                                           "n_bundled": 1, "swept": [rid], "skipped": [],
+                                           "alt_files": ["raster_p-1.png"]})
     r = client.post("/api/extract/execute/7", json={"actor": "zz"})
     assert r.status_code == 200 and r.json()["handoff_hash"] == "NEW"
+    assert r.json()["n_bundled"] == 1 and r.json()["alt_files"] == ["raster_p-1.png"]
 
 
 def test_execute_endpoint_refused_is_409(monkeypatch):

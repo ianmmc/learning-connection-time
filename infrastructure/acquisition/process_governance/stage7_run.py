@@ -20,6 +20,7 @@ Entry points:
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from sqlalchemy import bindparam, text
@@ -104,6 +105,15 @@ def _require_key():
                          "set a key to run")
 
 
+def _probe_capture_hash(rec_key: str) -> str | None:
+    _, _, capture_hash = rec_key.partition(":")
+    if not capture_hash:
+        # Production records its own per-rep failure; a probe has no such failure row.
+        print(f"Skipping probe record {rec_key!r}: missing capture hash", file=sys.stderr)
+        return None
+    return capture_hash
+
+
 # ---------------------------------------------------------------------------
 # Slice 1 — single-call plumbing
 # ---------------------------------------------------------------------------
@@ -116,6 +126,8 @@ def run_plumbing(handoff_path, *, limit: int = 1) -> list[dict]:
     _require_key()
     out = []
     for planned in plan[:limit]:
+        if _probe_capture_hash(planned["rec_key"]) is None:
+            continue
         content = resolve_content(ddirs[planned["district_id"]], planned["rec_key"],
                                   planned["file"], planned["kind"])
         res = OR.call(R6.build_request(planned, content),      # #180: size like the production path
@@ -903,7 +915,9 @@ def image_handoff_variant(doc: dict, *, council_id: str = "image") -> dict:
         ddir = ddirs.get(d["district_id"])
         recs = []
         for rec in d["records"]:
-            h = rec["rec_key"].split(":", 1)[1]
+            h = _probe_capture_hash(rec["rec_key"])
+            if h is None:
+                continue
             capdir = (paths.RAW_CAPTURES / ddir / "captures" / h) if ddir else None
             png = _pick_png(capdir) if capdir else None
             if png:

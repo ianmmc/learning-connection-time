@@ -29,6 +29,24 @@ ACQ = REPO / "infrastructure" / "acquisition"
 TESTS = REPO / "tests"
 
 _JOINED_LITERALS = re.compile(r"[\"']\s*[\"']")          # "…" "…" (incl. across newlines) -> one string
+_INLINE_CONSOLE_NAME_ORDER = re.compile(r"""\bORDER BY\b[^;"']*?\bname\b""", re.I)
+
+
+def test_console_sql_does_not_inline_name_ordering():
+    """Keep new console SQL from bypassing the shared case-fold and tie ordering (#677)."""
+    server = (ACQ / "process_governance" / "server.py").read_text(encoding="utf-8")
+    assert not _INLINE_CONSOLE_NAME_ORDER.search(_normalize(server)), (
+        "Use _display_name_order for console name sorts")
+
+
+@pytest.mark.parametrize("sql", [
+    '"ORDER BY name, district_id"',
+    '"""ORDER BY state,\n pipeline_state,\n name"""',
+    '"ORDER BY "\n"name"',
+    "\"ORDER BY COALESCE(d.name, '')\"",
+])
+def test_console_sql_guard_catches_inline_name_ordering(sql):
+    assert _INLINE_CONSOLE_NAME_ORDER.search(_normalize(sql))
 
 
 def _normalize(src: str) -> str:
