@@ -209,7 +209,7 @@ def council(cand: str, anchor: str, judge: str, recs: dict, rep_ctx, get_judge) 
         return {"measured": False}
     acc, unres = AGG.consensus_school_facts({cand: rc, anchor: ra}, context=rep_ctx)
     judged, jrec = False, None
-    if unres and judge:
+    if judge and any(AGG.judge_can_resolve(u) for u in unres):
         jrec = get_judge()
         if rows_of(jrec) is None:
             return {"measured": False}
