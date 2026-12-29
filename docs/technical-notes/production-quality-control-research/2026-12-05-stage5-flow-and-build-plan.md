@@ -114,7 +114,7 @@ note ("Execution boundaries on model use").
 | Step | Issue | What | Blocked on |
 |---|---|---|---|
 | B1 | #1134 | Ian runs the shadow screen on `batch_00058` (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`); then `2026-12-04-screen-shadow-acceptance-replay-measure.py` reports. **Ran twice 2026-12-05; both halted, 0 verdicts: the pinned DeepSeek provider failed 6 of 6 calls (#1285).** | Ian's composition decision on #1285 |
-| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. **Built and reviewed: PR #1288** (whole-token matching; its blind-rate bar was restated, 27 to 32 of 306, with a unit-by-unit reconciliation). Then a Stage 5 re-ingest populates existing records. | Ian merges #1288, then re-ingests |
+| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. **Built, reviewed and merged: PR #1288 (2026-12-28)** (whole-token matching; its blind-rate bar was restated, 27 to 32 of 306, with a unit-by-unit reconciliation). Then a Stage 5 re-ingest populates existing records. | Ian re-ingests; then the stored-set measure checks C1 |
 | C2 | #1135 | gate@5 auto over the flow in §1: `release_core` reads the verdict (D1–D3), spot-check queue, gate@8 screen provenance, the two human flags of step 4 and step 10. | B1 reported; Ian sets the pass mark |
 | C3 | #1275 | Images as hole-driven fallback (D10). | the owed hole count; #1276 wording |
 | C4 | #1276 | The incorporation rule (D11) as a requirement, then the gate@8 auto precondition. | Ian approves wording |
