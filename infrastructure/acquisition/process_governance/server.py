@@ -145,6 +145,12 @@ def _terminate_group(proc) -> None:
         pass
 
 
+def batch_run_in_flight(batch_id: str) -> bool:
+    """Whether a console run owns this batch, regardless of which stage or caller started it."""
+    lock = _BATCH_RUN_LOCKS.get(batch_id)
+    return lock is not None and lock.locked()
+
+
 def _acquire_batch_run(batch_id: str):
     """Take the per-batch run lock (non-blocking) or 409. The job thread MUST release it in finally."""
     with _BATCH_RUN_GUARD:
@@ -1180,7 +1186,8 @@ def _record_gate1(district_rows, *, event_type: str, actor: str, note: str = "")
 @app.get("/api/queue")
 def queue_list():
     with gdb.session_scope() as con:
-        return BSTORE.list_batches(con)
+        batches = BSTORE.list_batches(con)
+    return [{**b, "run_in_flight": batch_run_in_flight(b["batch_id"])} for b in batches]
 
 
 @app.post("/api/queue/create")
@@ -1631,7 +1638,8 @@ def discover_status(batch_id: str):
             row["domain_decision"] = decisions.get(did)
             row["confirmed_domain"] = confirmed.get(did)
     return {"batch_id": batch_id, "batch_status": batch["batch_status"], "districts": districts,
-            "rollup": H2.rollup(districts), "job": _job_view(batch_id)}
+            "rollup": H2.rollup(districts), "run_in_flight": batch_run_in_flight(batch_id),
+            "job": _job_view(batch_id)}
 
 
 @app.post("/api/discover/{batch_id}/run")
@@ -1652,9 +1660,6 @@ async def discover_run(batch_id: str, payload: dict):
     if batch["batch_status"] != "approved":
         raise HTTPException(409, f"batch {batch_id} is '{batch['batch_status']}' — gate@1 approval is "
                                  f"required before discovery")
-    existing = _DISCOVER_JOBS.get(batch_id)
-    if existing and existing["state"] == "running":
-        raise HTTPException(409, f"discovery already running for {batch_id}")
     run_lock = _acquire_batch_run(batch_id)   # cross-stage mutual exclusion per batch (issue #47)
 
     from datetime import datetime, timezone
@@ -1713,7 +1718,7 @@ def capture_status(batch_id: str):
         raise HTTPException(404, f"no such batch {batch_id}")
     st = H3.status_for_batch(batch)
     return {"batch_id": batch_id, "batch_status": batch["batch_status"], **st,
-            "job": _capture_job_view(batch_id)}
+            "run_in_flight": batch_run_in_flight(batch_id), "job": _capture_job_view(batch_id)}
 
 
 @app.post("/api/capture/{batch_id}/run")
@@ -1726,9 +1731,6 @@ async def capture_run(batch_id: str, payload: dict):
     batch = _batch_from_db(batch_id)
     if batch is None:
         raise HTTPException(404, f"no such batch {batch_id}")
-    existing = _CAPTURE_JOBS.get(batch_id)
-    if existing and existing["state"] == "running":
-        raise HTTPException(409, f"capture already running for {batch_id}")
     run_lock = _acquire_batch_run(batch_id)   # cross-stage mutual exclusion per batch (issue #47)
 
     from datetime import datetime, timezone
@@ -1767,9 +1769,6 @@ async def capture_retry(batch_id: str, payload: dict):
     batch = _batch_from_db(batch_id)
     if batch is None:
         raise HTTPException(404, f"no such batch {batch_id}")
-    existing = _CAPTURE_JOBS.get(batch_id)
-    if existing and existing["state"] == "running":
-        raise HTTPException(409, f"capture already running for {batch_id}")
     run_lock = _acquire_batch_run(batch_id)
 
     from datetime import datetime, timezone
@@ -1922,7 +1921,7 @@ def process_status(batch_id: str):
         raise HTTPException(404, f"no such batch {batch_id}")
     st = H4.status_for_batch(batch)
     return {"batch_id": batch_id, "batch_status": batch["batch_status"], **st,
-            "job": _process_job_view(batch_id)}
+            "run_in_flight": batch_run_in_flight(batch_id), "job": _process_job_view(batch_id)}
 
 
 @app.post("/api/process/{batch_id}/run")
@@ -1935,9 +1934,6 @@ async def process_run(batch_id: str, payload: dict):
     batch = _batch_from_db(batch_id)
     if batch is None:
         raise HTTPException(404, f"no such batch {batch_id}")
-    existing = _PROCESS_JOBS.get(batch_id)
-    if existing and existing["state"] == "running":
-        raise HTTPException(409, f"processing already running for {batch_id}")
     run_lock = _acquire_batch_run(batch_id)   # cross-stage mutual exclusion per batch (issue #47)
 
     from datetime import datetime, timezone
@@ -3517,6 +3513,32 @@ def _autoflow_followup(batch_id: str, actor: str) -> None:
     except HTTPException as e:
         job["state"], job["error"], job["finished_at"] = "error", f"batch busy: {e.detail}", _now()
         return
+
+    def _run_stage(stage, jobs, runner, batch, **kwargs):
+        # Use the same progress feed as manual runs, without releasing the chain's batch lock
+        # between stages or making the feed responsible for mutual exclusion.
+        job["stage"] = stage
+        stage_job = {"state": "running", "started_at": _now(), "actor": actor, "events": []}
+        jobs[batch_id] = stage_job
+
+        def _ev(kind, p):
+            stage_job["events"].append({"kind": kind, **p})
+            if stage == "process":
+                job["stages"].setdefault("events", stage_job["events"])
+
+        try:
+            summary = runner(batch, actor=actor, on_event=_ev, **kwargs)
+            stage_job.update(state="done", summary=summary)
+            job["stages"][stage] = (summary or {}).get("summary", summary)
+        except SystemExit as e:
+            stage_job.update(state="halted", error=f"CONTROL FAILURE: {e}")
+            raise
+        except BaseException as e:
+            stage_job.update(state="error", error=f"{type(e).__name__}: {e}")
+            raise
+        finally:
+            stage_job["finished_at"] = _now()
+
     try:
         # gate@1 auto-approve (idempotent: a re-run finds it already approved). The swallow is
         # STATUS-AWARE (#168/#198 review): approve_batch raises BatchLocked for ANY non-draft status, so
@@ -3545,25 +3567,15 @@ def _autoflow_followup(batch_id: str, actor: str) -> None:
         # edits), so its working-store content is stable across the stage runs.
         batch = _batch_from_db(batch_id)
 
-        job["stage"] = "discover"                 # Stage 2
         def _w2(district, residual, domain):
             return H2._wave2_claude(district, residual, domain, _run=_tracked_run)
-        s2 = H2.run_batch(batch, actor=actor, wave2_runner=_w2)
-        job["stages"]["discover"] = (s2 or {}).get("summary", s2)
-
-        job["stage"] = "capture"                  # Stage 3
-        s3 = H3.run_batch(batch, actor=actor, _run=_tracked_run)
-        job["stages"]["capture"] = (s3 or {}).get("summary", s3)
+        _run_stage("discover", _DISCOVER_JOBS, H2.run_batch, batch, wave2_runner=_w2)
+        _run_stage("capture", _CAPTURE_JOBS, H3.run_batch, batch, _run=_tracked_run)
 
         # Stage 4 + the Stage-5 ingest as ONE operation (#235: autoflow used to stop after run_batch
         # without ever ingesting — the batch_00014-00017 silent failure; the shared helper makes the
-        # hand-off impossible to forget at any call site). Events use the same {kind: ...} shape as
-        # every other job-event bucket in this file.
-        job["stage"] = "process"                  # Stage 4 (+ filter ingest)
-        def _ev(kind, p):
-            job["stages"].setdefault("events", []).append({"kind": kind, **p})
-        s4 = run_stage4_with_ingest(batch, actor=actor, on_event=_ev)
-        job["stages"]["process"] = (s4 or {}).get("summary", s4)
+        # hand-off impossible to forget at any call site).
+        _run_stage("process", _PROCESS_JOBS, run_stage4_with_ingest, batch)
 
         job["stage"], job["state"] = "gate@5", "done"     # landed at the review gate — STOP
     except SystemExit as e:

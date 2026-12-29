@@ -67,7 +67,7 @@
     // Stage-contextual badge: this batch's Stage-3 progress (captured + flagged / total), not the
     // stale gate@1 "approved". A draft shows as a blocker.
     const badge = b.status === "approved"
-      ? window.progressBadge(b.progress, "stage3")
+      ? window.progressBadge(b.progress, "stage3", b.run_in_flight)
       : window.LCT.statusBadge(b.status);   // #198 review: shared tone (abandoned -> red, not draft-neutral)
     el.innerHTML = `<div class="q-batch-top"><span class="q-batch-id">${esc(b.batch_id)}</span>${badge}</div>
       <div class="q-batch-meta">${esc(b.batch_type)} · ${b.n_districts} district${b.n_districts === 1 ? "" : "s"} · ${esc(b.nces_year)}</div>`;
@@ -85,13 +85,14 @@
     catch (e) {
       if (CURRENT === id) {
         cancelPendingRun();
+        stopPoll();
         $g("#s3-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`;
       }
       return;
     }
     if (CURRENT !== id) return;   // ignore stale status response if selection changed
     renderDetail(s);
-    if (s.job && s.job.state === "running") startPoll(); else stopPoll();
+    if (s.run_in_flight) startPoll(); else stopPoll();
   }
 
   // Per-district badge via the shared label map (outcomes.js): `done` shows the capture outcome,
@@ -101,7 +102,8 @@
 
   function renderDetail(s) {
     const r = s.rollup;
-    const running = s.job && s.job.state === "running";
+    const running = s.run_in_flight;
+    const runningLabel = s.job?.state === "running" ? "Capture running…" : "Batch running…";
     const retriable = (r.todo || 0) + (r.failed || 0);   // failed districts re-dispatch on the next run
     const canRun = retriable > 0 && !running;
 
@@ -111,12 +113,12 @@
     else if (retriable === 0 && r.awaiting_discovery > 0 && !running)
       actionHtml = `<span class="s2-note">${r.awaiting_discovery} district${r.awaiting_discovery === 1 ? "" : "s"} await Stage&nbsp;2 discovery before capture.</span>`;
     else if (retriable === 0 && !running) actionHtml = `<span class="s2-note">All capturable districts captured.</span>`;
-    else actionHtml = `<button id="s3-run" class="btn btn-primary${running ? " run-anim" : ""}"${canRun ? "" : " disabled"}>${running ? "Capture running…" : (r.failed ? "Run / retry capture ▶" : "Run capture ▶")}</button>`;
+    else actionHtml = `<button id="s3-run" class="btn btn-primary${running ? " run-anim" : ""}"${canRun ? "" : " disabled"}>${running ? runningLabel : (r.failed ? "Run / retry capture ▶" : "Run capture ▶")}</button>`;
 
     // Header badge = the SAME stage-contextual progress badge as the left pane (not the stale gate@1
     // "approved"); a draft still shows as a blocker.
     const headBadge = s.batch_status === "approved"
-      ? window.progressBadge({ total: r.total, captured: r.done, flagged: r.manual_flag_all }, "stage3")
+      ? window.progressBadge({ total: r.total, captured: r.done, flagged: r.manual_flag_all }, "stage3", running)
       : window.LCT.statusBadge(s.batch_status || "—");   // #198 review: shared tone
     const capturable = r.total - r.manual_flag_all;
     const flagNote = r.manual_flag_all ? ` · ${r.manual_flag_all} no-links` : "";
