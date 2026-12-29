@@ -21,6 +21,7 @@ under a DIFFERENT name is beyond static reach.
 import ast
 import functools
 import json
+import os
 import re
 from pathlib import Path
 
@@ -109,12 +110,53 @@ def test_manifest_enforced_sections_are_nonempty():
 
 
 # ----------------------------- external programs -----------------------------
-def _scanned_py_files():
-    excluded = set(MANIFEST["scan"]["excluded_dirs"])
-    for root in MANIFEST["scan"]["python_roots"]:
-        for p in (REPO / root).rglob("*.py"):
-            if not excluded & set(p.parts):
-                yield p
+def _scanned_py_files(roots=None, excluded=None):
+    """Yield every .py file under `roots` (default: manifest `scan.python_roots`), pruning
+    `excluded` directory names (default: manifest `scan.excluded_dirs`) relative to each root."""
+    excluded = set(MANIFEST["scan"]["excluded_dirs"] if excluded is None else excluded)
+    roots = [REPO / r for r in MANIFEST["scan"]["python_roots"]] if roots is None else [Path(r) for r in roots]
+    for root in roots:
+        # Prune excluded_dirs in-place so os.walk never enumerates node_modules / __pycache__ (#998).
+        for dirpath, dirs, files in os.walk(root):
+            dirs[:] = [d for d in dirs if d not in excluded]
+            for f in files:
+                if f.endswith(".py"):
+                    yield Path(dirpath) / f
+
+
+def test_scanned_py_files_matches_rglob_and_prunes_nested_excluded_dirs(tmp_path, monkeypatch):
+    """#998: os.walk pruning yields the exact same file set as rglob + part filtering on a tree
+    with shallow and nested excluded directories, and never opens any excluded descendant."""
+    excluded = {"node_modules", "__pycache__"}
+    root = tmp_path / "node_modules" / "repo" / "pkg"
+    for rel in (
+        "top.py",
+        "sub/keep.py",
+        "sub/notes.txt",
+        "node_modules/skip_shallow.py",
+        "sub/node_modules/deep/skip_nested.py",
+        "sub/__pycache__/skip_cache.py",
+    ):
+        p = root / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text("x = 1\n", encoding="utf-8")
+
+    # Compute the rglob oracle before spying so its own traversal isn't attributed to the walker.
+    rglobbed = {p for p in root.rglob("*.py") if not excluded & set(p.relative_to(root).parts)}
+
+    real_scandir = os.scandir
+    opened = set()
+
+    def spy_scandir(path="."):
+        opened.add(Path(path))
+        return real_scandir(path)
+
+    monkeypatch.setattr(os, "scandir", spy_scandir)
+    walked = set(_scanned_py_files(roots=[root], excluded=excluded))
+
+    assert walked == rglobbed == {root / "top.py", root / "sub" / "keep.py"}
+    assert opened == {root, root / "sub"}
+    assert not [d for d in opened if excluded & set(d.relative_to(root).parts)]
 
 
 def _argv_head(node):

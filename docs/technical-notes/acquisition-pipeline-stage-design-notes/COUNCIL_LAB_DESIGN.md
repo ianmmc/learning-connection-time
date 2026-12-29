@@ -94,7 +94,7 @@ historical evidence, pinned to it by a test that its request JSON is identical p
   `validate.py`. Pure helpers unit-tested (`test_council_lab.py`); the paid replay is a CLI experiment.
 - Validated faithful: the baseline reconstruction reproduces the report's exact **88.5% band / 98.1%
   school** on the image run before any judge is added.
-- CLI: `python3 -m infrastructure.acquisition.process_governance.council_lab <handoff_hash> [--judge …]
+- CLI: `python3 -m infrastructure.acquisition.process_governance.council_lab <handoff_hash> --judge MODEL
   [--limit N] [--gt …]`.
 - **First result (Qwen-VL image judge, #82, 2026-07-04):** replayed all 33 escalated reps, $0.045.
   The swapped-in `qwen/qwen3-vl-235b-a22b-instruct` judge made **32/33** successful calls (1 transient

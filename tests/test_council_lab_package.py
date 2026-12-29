@@ -432,7 +432,8 @@ def test_1128_replay_passes_productions_consensus_context(tmp_path, monkeypatch)
     monkeypatch.setattr(JR.AGG, "consensus_school_facts",
                         lambda rows, judge=None, context=None: seen.append(context) or ([], []))
     lab = Lab(governor=Governor(1.0, tmp_path / "l.jsonl", "s", "r"), catalog={"qwen/qwen3-235b-a22b-2507": {}})
-    out = JR.replay_judge("zz", root=tmp_path, council_id="low-cost-text", lab=lab,
+    out = JR.replay_judge("zz", root=tmp_path, council_id="low-cost-text",
+                          judge_model="qwen/qwen3-235b-a22b-2507", lab=lab,
                           cache=CACHE.ResponseCache(tmp_path, "judge"),
                           labels={"0100270:aa": "district_hub_by_band"})
     assert out["aggregate"]["reps_replayed"] == 1
