@@ -1,0 +1,59 @@
+{
+  "stage": 5,
+  "stage_name": "screen",
+  "mode": "shadow",
+  "run_id": "screen-20261205T091200Z-d9e0b1f1",
+  "spend": true,
+  "generated_at": "2026-12-05T09:12:00Z",
+  "screen_config_id": "screen-v1@d9e0b1f1",
+  "prompt_version": "v1-2026-12-01",
+  "decision_rule": "hold_on_disagreement",
+  "voters": [
+    "deepseek/deepseek-v4.1-flash-1017",
+    "google/gemini-3.1-flash-lite"
+  ],
+  "pins": {
+    "deepseek/deepseek-v4.1-flash-1017": {
+      "order": [
+        "Sail Research"
+      ],
+      "allow_fallbacks": false
+    }
+  },
+  "provenance": {
+    "lab_run_id": "screen-20261204T062503Z-3c18a9a2",
+    "reference_fingerprint": "3c18a9a24047bca4f56c3427a3b999224c6578fc08c5ac5fecf0ac4765454fab",
+    "receipt": "council_lab_screen.20261204T062512Z.py-5a92edea.json",
+    "pin_lab_run_id": "screen-20261204T040230Z-3c18a9a2",
+    "pin_receipt": "council_lab_screen.20261204T040448Z.py-75c30bb9.json",
+    "measured_sent_params_source": "data/cache/stage5-bakeoff/llm/*.json \u2014 the 2026-12-01 bake-off response cache the Council Lab TEST scorecard was scored from (read as its priors). Tally of `sent_params` over every record with prompt_version v1-2026-12-01: deepseek/deepseek-v4.1-flash-1017 2,708 records, google/gemini-3.1-flash-lite 3,029 records, each with exactly ONE set (the values above). That cache is UNTRACKED (gitignored, under DATA_ROOT); the tracked Council Lab receipts do NOT carry these lists. Tallied 2026-12-04 (#1269)."
+  },
+  "catalog_check": "checked",
+  "caps": {
+    "screen_per_district_usd": 0.25,
+    "screen_per_run_usd": 5.0,
+    "screen_max_consecutive_voter_errors": 3
+  },
+  "districts": {
+    "0600153": {
+      "candidates": 15,
+      "reused": 0,
+      "not_screenable": {},
+      "to_screen": 15,
+      "screened": 0,
+      "finals": {
+        "keep": 0,
+        "reject": 0,
+        "hold": 0
+      },
+      "hold_causes": {},
+      "voter_errors": 3,
+      "reused_calls": 0,
+      "budget_skipped": 13,
+      "spend_usd": 0.02573528,
+      "district_capped": false
+    }
+  },
+  "halted": "3 consecutive voter errors (max 3); last: deepseek/deepseek-v4.1-flash-1017 transient: mid-stream: Provider returned error | {\"code\": 429, \"message\": \"Provider returned error\", \"metadata\": {\"error_type\": \"rate_limit_exceeded\", \"provider_code\": \"ttft_deadline_guard\"}}",
+  "run_spend_usd": 0.025735
+}
