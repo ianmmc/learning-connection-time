@@ -225,7 +225,10 @@ def resolve_school_identity(name, band, roster_recs):
                 continue
             sid = _sid_of(r)
             by_norm.setdefault(rk, set()).add(sid)
-            by_norm.setdefault(_strip_grade_span(rk), set()).add(sid)
+            # #1349: a grade-span-only name ('K-8 School') strips to ''; never index the empty key.
+            rk_stripped = _strip_grade_span(rk)
+            if rk_stripped:
+                by_norm.setdefault(rk_stripped, set()).add(sid)
             for a in _acronyms(r.get("name")):
                 by_acr.setdefault(a, set()).add(sid)
             toks.append((frozenset(rk.split()), sid))
@@ -253,7 +256,8 @@ def resolve_school_identity(name, band, roster_recs):
         words = nkey.split()
         no_initial = " ".join(words[1:]) if len(words) > 1 and len(words[0]) == 1 else None
         forms = [("", nkey)]
-        if stripped != nkey:
+        # #1349: never match a grade-span-only name whose stripped form is empty.
+        if stripped and stripped != nkey:
             forms.append(("grade_span", stripped))
         if no_initial:
             forms.append(("leading_initial", no_initial))

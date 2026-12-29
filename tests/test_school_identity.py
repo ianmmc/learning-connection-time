@@ -210,3 +210,38 @@ def test_resolution_is_stable_under_its_own_output():
     k1, i1 = resolve_school_identity("lincoln west science health", "high", CLEVELAND)
     k2, i2 = resolve_school_identity(k1, "high", CLEVELAND)
     assert (k1, i1["school_id"]) == (k2, i2["school_id"])
+
+
+# --- #1349: empty grade-span key must never be indexed or matched ----------------------------
+
+GRADE_SPAN_ROSTER = {
+    "elementary": recs(("K-8 School", "010000000001"),
+                       ("Lincoln Elementary School", "010000000002")),
+    "middle": recs(("K-8 School", "010000000001"),),
+}
+
+
+@pytest.mark.parametrize("extracted,band,expected_sid,expected_rule", [
+    # #1349 repro: 'K-8 School' strips to '' and 'PreK-5 Elementary' strips to '' — must NOT match.
+    ("PreK-5 Elementary", "elementary", None, None),
+    ("PK-5 Elementary", "elementary", None, None),
+    ("K-5 Elementary", "elementary", None, None),
+    ("K-12 Academy", "elementary", None, None),
+    ("5th Grade School", "elementary", None, None),
+    # Exact match on the non-empty normalized key ('k 8') still works unchanged.
+    ("K-8 Schools", "elementary", "010000000001", "exact"),
+    ("K-8 School", "middle", "010000000001", "exact"),
+    # Non-empty grade-span stripping still resolves unchanged.
+    ("Lincoln K-8", "elementary", "010000000002", "grade_span"),
+    ("Lincoln PreK-5 Elementary", "elementary", "010000000002", "grade_span"),
+])
+def test_1349_grade_span_empty_key_never_indexed_or_matched(
+        extracted, band, expected_sid, expected_rule):
+    key, info = resolve_school_identity(extracted, band, GRADE_SPAN_ROSTER)
+    if expected_sid is None:
+        assert key == norm_school(extracted)
+        assert info is None
+    else:
+        assert info is not None
+        assert info["school_id"] == expected_sid
+        assert info["rule"] == expected_rule
