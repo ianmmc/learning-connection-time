@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-02T12:00:00Z"
+last_updated: "2026-12-29T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4801,15 +4801,18 @@ requirements:
     depends_on: [REQ-051, REQ-056, REQ-117]
 
   - id: REQ-175
-    github_issue: "#822 (output-overflow monitoring); epic #706; carries the unbuilt monitoring half
-      of #714. Corpus sweep + the two corrected premises:
+    github_issue: "#822 (output-overflow monitoring); #1261 (the verdict reads the issued cap); epic
+      #706; carries the unbuilt monitoring half of #714. Corpus sweep + the two corrected premises:
       docs/technical-notes/production-quality-control-research/2026-08-18-output-overflow-measure.py"
-    description: "OUTPUT-OVERFLOW MONITORING — a rep whose ESTIMATED OUTPUT exceeds its assigned
-      council's ceiling is detected PRE-FLIGHT (at dispatch, from content size + council membership,
-      before a cent is spent) and again at extraction, and can never record as a clean zero. The
-      ceiling is the WEAKEST member's usable_output at the same prompt estimate — voters AND judge,
-      since a call the judge cannot serve is a call the council cannot serve — never a per-model or
-      global constant. Recorded as DEGRADED_OVERFLOW, a first-class kind heading DEGRADED_PRECEDENCE
+    description: "OUTPUT-OVERFLOW MONITORING — a rep whose ESTIMATED OUTPUT exceeds the cap ISSUED
+      to its assigned council is detected PRE-FLIGHT (at dispatch, from content size + council
+      membership, before a cent is spent) and again at extraction, and can never record as a clean
+      zero. The issued cap is the WEAKEST member's usable_output at the same prompt estimate —
+      voters AND judge, since a call the judge cannot serve is a call the council cannot serve —
+      limited by the request clamp MAX_TOKENS_CEILING that every call is sized under: the cap a
+      call is actually given, never the larger figure a council merely declares. It has ONE
+      implementation (council_issued_ceiling), read by request sizing and by the Stage 6 and
+      Stage 7 verdicts. Recorded as DEGRADED_OVERFLOW, a first-class kind heading DEGRADED_PRECEDENCE
       (it is the CAUSE the other three are symptoms of: a council that structurally cannot emit the
       answer will then refuse, truncate, or loop). Surfaced at gate@6 (per-rep badge) and gate@7
       (run banner), and persisted on extraction.degraded_json — before this, NONE of the four kinds
@@ -4824,9 +4827,10 @@ requirements:
         1200180:52b4f372cd, 0100270:e1ecbe7cfe, 3501110:ed61346ff2 — n_times 477-658); a fitting rep
         does not. Two of the four have since left the dispatch population via a gate@5 target_absent
         label — the sweep reports the REASON, so an explained absence is never read as a miss"
-      - "P2: the ceiling is the weakest council member's usable_output — a council whose judge is
-        narrower than both voters takes the judge's; an uncatalogued member yields None (unknown),
-        never an assumed-infinite ceiling"
+      - "P2: the issued cap is the weakest council member's usable_output, limited by
+        MAX_TOKENS_CEILING — a council whose judge is narrower than both voters takes the judge's;
+        a council whose members all declare more than the clamp takes the clamp; an uncatalogued
+        member yields None (unknown), never an assumed-infinite cap"
       - "P3: an overflow can never coexist with a clean-zero run record — a run with 0 accepted /
         0 unresolved and an overflow rep still ships degraded_json.n >= 1 to gate@7"
       - "P4: the output estimate has EXACTLY ONE implementation, asserted by IDENTITY
@@ -4849,10 +4853,10 @@ requirements:
       - "P5: the corpus population is swept and reported: 43 reps / 43 records / 19 districts
         overflow (35 of them already ceiling <= 0, i.e. prompt alone fills the window), 8 reps
         un-assessable, over 873 sent reps / 114 districts (2026-08-18)"
-      - "P6: estimate_output_tokens is UNCLAMPED. size_max_tokens clamps to MAX_TOKENS_CEILING
-        (32,000), which is BELOW the image council's 32,768 ceiling — so a clamped need could never
-        exceed it and the issue's '0 records exceed the image council' was true by construction.
-        A need estimate that cannot exceed what it is compared against is not a measurement"
+      - "P6: estimate_output_tokens is UNCLAMPED. size_max_tokens clamps the REQUEST to
+        MAX_TOKENS_CEILING, and the issued cap is never above that clamp — so a clamped need could
+        never exceed the cap and every verdict would read 'fits' by construction. A need estimate
+        that cannot exceed what it is compared against is not a measurement"
       - "P7: the empty/unknown-kinds default is pinned to a NAMED kind (DEGRADED_DEFAULT =
         context_refused), NOT to DEGRADED_PRECEDENCE[0] — prepending OVERFLOW must not retroactively
         relabel #709-#793-era receipts as a pre-flight claim they never made"
@@ -4860,8 +4864,8 @@ requirements:
       Two of this issue's own stated premises were falsified by measurement before implementation,
       the tenth instance of the standing "measure the thing before fixing it" lesson.
       (1) The vision tier was un-flaggable by CONSTRUCTION, for two independent reasons: image reps
-      carry n_chars/n_times NULL in `representation` (so the estimate floors), and the clamp tops out
-      below the image council's ceiling. The reported "0 records exceed the image council's ceiling"
+      carry n_chars/n_times NULL in `representation` (so the estimate floors), and the need was
+      clamped below the image council's ceiling. The reported "0 records exceed the image council's ceiling"
       was therefore a tautology. The corrected reading is 0 overflow AND 8 un-assessable — unmeasured,
       not clean. This matters to epic #80: the vision tier is exactly where the higher-ceiling remedy
       routing (#823) lives, so a False there would bias the population those experiments choose among.
@@ -4872,6 +4876,8 @@ requirements:
       undercount of their ceiling. Cedar Rapids itself is not among them (~3,878 need vs 16,384).
     tests:
       - "tests/test_model_windows.py::TestOverflowDegrades822 (P1/P2/P4/P6/P7 + precedence)"
+      - "tests/test_model_windows.py::test_1261_overflow_uses_the_issued_cap (P2 — the verdict
+        against the declared ceiling and against the issued cap, side by side)"
       - "tests/test_model_windows.py::TestReviewFindings843to849 (P4 call-site equality, P8; 10 of
         11 verified to FAIL against the pre-fix code)"
       - "tests/test_stage7_api.py::test_822_* (P3 — the clean-zero payload, and a pre-822 row
