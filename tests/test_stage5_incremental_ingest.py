@@ -10,12 +10,17 @@ real governance data (safe even while the console is open):
      human label on that district survives the re-ingest (the precious label table is never deleted).
 """
 import json
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import create_engine, text
 
 from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
+from infrastructure.utilities.db_url import PSYCOPG_CONNECT_ARGS
 
 # #201: all 3 tests hit the governance DB via gov_session (CONNECTION-SCOPED TEMP tables) — mark govdb so
 # they run in CI's governance-db job and are excluded from the DB-free job (was leaking as a skip).
@@ -108,3 +113,154 @@ def test_delete_scopes_to_one_district(gov_session, tmp_path):
     BS.delete_district_signal_rows(gov_session, "111")
     assert _record_count(gov_session, "111") == 0
     assert _record_count(gov_session, "222") == 1     # untouched
+
+
+@pytest.fixture
+def ingest_db(gov_session, tmp_path, monkeypatch):
+    # TEMP tables can't exercise commits across connections. Never put public on this search path.
+    from infrastructure.acquisition.process_governance import server  # noqa: F401 (register precious models)
+
+    admin = BS.gdb.get_engine()
+    schema = "ingest_" + uuid4().hex
+    engine = create_engine(admin.url, connect_args={
+        **PSYCOPG_CONNECT_ARGS, "options": f"-c search_path={schema} -c lock_timeout=2s",
+    })
+    monkeypatch.setattr(BS.gdb, "_engine", engine)
+    monkeypatch.setattr(BS.gdb, "_SessionLocal", None)
+    for name in ("import_splits", "import_labels", "export_splits", "export_labels"):
+        monkeypatch.setattr(BS, name, lambda sess: 0)
+    monkeypatch.setattr(BS, "load_batches", dict)
+    monkeypatch.setattr(BS, "nces_school_counts", dict)
+    monkeypatch.setattr(BS, "HARVEST_SLICES_DIR", tmp_path / "slices")
+    with admin.begin() as con:
+        con.execute(text(f"CREATE SCHEMA {schema}"))
+    try:
+        BS.gdb.init_precious_schema()
+        yield engine
+    finally:
+        engine.dispose()
+        with admin.begin() as con:
+            con.execute(text(f"DROP SCHEMA {schema} CASCADE"))
+
+
+def test_ingest_engine_disables_auto_prepare(ingest_db):
+    with ingest_db.connect() as con:
+        assert con.connection.driver_connection.prepare_threshold is None
+
+
+def test_negated_human_work(gov_session):
+    rows = gov_session.execute(text(
+        f"""SELECT l.status, NOT {HAS_HUMAN_WORK}
+            FROM (VALUES (NULL), ('unlabeled'), ('labeled')) AS l(status)"""))
+    assert dict(rows.fetchall()) == {None: True, "unlabeled": True, "labeled": False}
+
+
+def _run(root, full):
+    if full:
+        return BS.ingest(root)
+    return BS.ingest_batch(["111"], root, regenerate_filtered=False)
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_orphan_report(ingest_db, tmp_path, capsys, full):
+
+    def run():
+        _run(tmp_path, full)
+        return capsys.readouterr().out
+
+    empty = run()
+    assert empty.splitlines()[-2:] == ["orphaned this run: NOTHING MEASURED", "orphaned labels: NOTHING MEASURED"]
+    assert "NOTHING MEASURED" in empty and "orphaned this run: 0" not in empty
+    assert "orphaned labels: NOTHING MEASURED" in empty
+    path = _seed(tmp_path, "111", n_records=3) / "processed.json"
+    rows = json.loads(path.read_text())
+    run()
+    with ingest_db.begin() as s:
+        s.execute(text("UPDATE label SET status='labeled', primary_label='unusable' WHERE rec_key='111:h1'"))
+        s.execute(text("INSERT INTO label (rec_key) VALUES ('222:old')"))
+    path.write_text(json.dumps(rows[:1]))
+    shrink = run()
+    assert "orphaned this run: 2" in shrink
+    assert "111: 1 labeled orphaned, 1 auto-seeded" in shrink
+    assert "orphaned labels: 3 (1 with human work; 2 districts)" in shrink
+    assert "orphaned this run: 0" in run()
+    # Equal totals can hide a new loss when another URL returns.
+    path.write_text(json.dumps(rows[1:2]))
+    swap = run()
+    assert "111: 0 labeled orphaned, 1 auto-seeded" in swap
+    assert "orphaned labels: 3 (0 with human work; 2 districts)" in swap
+    with ingest_db.connect() as s:
+        assert s.scalar(text("SELECT primary_label FROM label WHERE rec_key='111:h1'")) == "unusable"
+
+
+@pytest.mark.parametrize("full", [False, True])
+@pytest.mark.parametrize("step", ["_attached_labels", "_orphan_report"])
+def test_reporting_failure(ingest_db, tmp_path, monkeypatch, capsys, full, step):
+    _seed(tmp_path, "111")
+    observed = []
+
+    def fail(sess, *args):
+        observed.append(sess.scalar(text("SHOW transaction_read_only")))
+        if step == "_orphan_report":
+            with ingest_db.connect() as other:
+                observed.append(_record_count(other, "111"))
+        raise RuntimeError("probe\nsecond line")
+
+    monkeypatch.setattr(BS, step, fail)
+    result = _run(tmp_path, full)
+    with ingest_db.connect() as con:
+        assert _record_count(con, "111") == 1
+    assert observed == (["on", 1] if step == "_orphan_report" else ["on"])
+    assert result == (None if full else {"districts": ["111"], "n_districts": 1, "n_records": 1,
+                                         "n_filtered_written": 0, "n_send": 0})
+    lines = capsys.readouterr().out.splitlines()
+    assert lines[-2].startswith("labeled_topology:" if full else "ingest_batch:")
+    assert lines[-1].startswith("[warn]") and "probe" in lines[-1]
+    assert sum(line.startswith("[warn]") for line in lines) == 1
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_null_status(ingest_db, tmp_path, capsys, full):
+    with ingest_db.begin() as con:
+        con.execute(text("ALTER TABLE label ALTER COLUMN status DROP NOT NULL"))
+        con.execute(text("INSERT INTO label (rec_key, status) VALUES ('999:old', NULL)"))
+    _seed(tmp_path, "111")
+    _run(tmp_path, full)
+    assert capsys.readouterr().out.endswith("orphaned labels: 1 (0 with human work; 1 district)\n")
+    with ingest_db.connect() as con:
+        assert _record_count(con, "111") == 1
+
+
+def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
+    _seed(tmp_path, "111")
+    BS.ingest(tmp_path)
+    barrier = Barrier(2, timeout=5)
+    snapshot = BS._attached_labels
+
+    def synchronize(*args):
+        result = snapshot(*args)
+        barrier.wait()  # Both readers have touched record before either tries DROP.
+        return result
+
+    monkeypatch.setattr(BS, "_attached_labels", synchronize)
+    with ThreadPoolExecutor(2) as pool:
+        list(pool.map(BS.ingest, [tmp_path, tmp_path]))
+    assert not barrier.broken
+    assert "[warn]" not in capsys.readouterr().out
+    with ingest_db.connect() as con:
+        assert _record_count(con, "111") == 1
+
+
+@pytest.mark.parametrize("ids", [set, tuple, iter])
+def test_batch_iterable(ingest_db, tmp_path, ids, capsys):
+    _seed(tmp_path, "111")
+    BS.ingest(tmp_path)
+    result = BS.ingest_batch(ids(["111"]), tmp_path, regenerate_filtered=False)
+    assert result["districts"] == ["111"]
+    assert "orphaned this run: 0" in capsys.readouterr().out
+
+
+def test_snapshot_without_label(gov_session):
+    gov_session.execute(text("SET LOCAL search_path TO pg_temp"))
+    gov_session.execute(text("CREATE TEMP TABLE record (rec_key text, district_id text)"))
+    assert BS._attached_labels(gov_session) == {}
