@@ -1,10 +1,10 @@
 """Council Lab command line.
 
   python -m infrastructure.acquisition.process_governance.council_lab screen [--rule R] [...]
-  python -m infrastructure.acquisition.process_governance.council_lab extract-image [...]
-  python -m infrastructure.acquisition.process_governance.council_lab judge-replay <handoff_hash> [...]
+  python -m infrastructure.acquisition.process_governance.council_lab extract-image --candidates M --anchor A --judge J [...]
+  python -m infrastructure.acquisition.process_governance.council_lab judge-replay <handoff_hash> --judge MODEL [...]
   (a command line that does not START with a task name still runs the judge replay, as the single
-  module did — `<hash> --limit 1` and `--limit 1 <hash>` alike)
+  module did — `<hash> --judge MODEL --limit 1` and `--limit 1 --judge MODEL <hash>` alike)
 
 Default = OFFLINE: cache only, zero spend, every table reproduced from cached responses (no key is
 needed). `--spend` requires `--cap-usd` (a hard cap on the ledger total of `--scope`, cumulative across
@@ -290,6 +290,15 @@ def _extract_cache():
 
 
 def run_extract_image(args, units=None) -> dict:
+    solo_only = getattr(args, "solo", False)
+    anchor = None if solo_only else args.anchor
+    judge = None if solo_only else args.judge
+    # #1264: require explicit --anchor and --judge (no default following live council_configs.json)
+    # so model identities stay pinned across council edits (exact receipt replay still depends on
+    # prompt mapping, reference inputs, consensus context, and the response cache).
+    if not solo_only and (not anchor or not judge):
+        missing = [f for f, v in (("--anchor", anchor), ("--judge", judge)) if not v]
+        raise SystemExit(f"extract-image requires {' and '.join(missing)} unless --solo is set")
     units = units if units is not None else XI.load_reference()
     pool = _pool(units, args.split, args.limit)
     ref_fp = fingerprint(XI.reference_items(pool))
@@ -297,9 +306,6 @@ def run_extract_image(args, units=None) -> dict:
     lab, gov, catalog = _lab(args, "extract-image", rid)
     usage_before = CLI.key_usage() if gov else None
     cfg = C6.get("image")
-    solo_only = getattr(args, "solo", False)
-    anchor = None if solo_only else args.anchor
-    judge = None if solo_only else (args.judge or cfg["judge"])
     cands = args.candidates.split(",")
     if solo_only:                       # single readers: no council, so no family rule — vision/liveness only
         if gov is not None:
@@ -566,8 +572,8 @@ def build_parser() -> argparse.ArgumentParser:
     x = sub.add_parser("extract-image")
     _common(x)
     x.add_argument("--candidates", required=True)
-    x.add_argument("--anchor", default="mistralai/mistral-large-2512")
-    x.add_argument("--judge")
+    x.add_argument("--anchor", help="fixed voter model id (required unless --solo)")
+    x.add_argument("--judge", help="judge model id (required unless --solo)")
     x.add_argument("--split", default="test", choices=["dev", "test", "all"])
     x.add_argument("--limit", type=int)
     x.add_argument("--no-context", action="store_true", help="consensus without production context (diagnostic)")

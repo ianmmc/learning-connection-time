@@ -297,7 +297,7 @@ def test_1192_replay_offline_makes_no_paid_call(tmp_path, monkeypatch):
     _replay_env(monkeypatch, tmp_path)
     monkeypatch.setattr(R7, "_call", lambda *a, **k: pytest.fail("paid call outside the governor"))
     lab = Lab(governor=None, catalog={})
-    out = JR.replay_judge("zz", root=tmp_path, council_id="x", labels={}, lab=lab,
+    out = JR.replay_judge("zz", root=tmp_path, council_id="x", judge_model="qwen/j", labels={}, lab=lab,
                           cache=CACHE.ResponseCache(tmp_path, "judge"))
     assert out["aggregate"]["reps_replayed"] == 0 and out["aggregate"]["not_cached"] == 1
 
@@ -308,7 +308,7 @@ def test_1192_replay_spend_goes_through_the_governor_and_ledger(tmp_path, monkey
     monkeypatch.setattr(R7, "_call", lambda *a, **k: OR.CallResult(model="qwen/j", ok=True, content="[]",
                                                                     cost_usd=0.003))
     g = Governor(1.0, tmp_path / "l.jsonl", "replay", "r")
-    out = JR.replay_judge("zz", root=tmp_path, council_id="x", labels={},
+    out = JR.replay_judge("zz", root=tmp_path, council_id="x", judge_model="qwen/j", labels={},
                           lab=Lab(governor=g, catalog={"qwen/j": {}}), cache=CACHE.ResponseCache(tmp_path, "judge"))
     assert out["aggregate"]["reps_replayed"] == 1 and g.spent == pytest.approx(0.003)
 
@@ -320,7 +320,7 @@ def test_1192_replay_requires_a_lab():
 
 def test_1192_replay_cli_spend_requires_a_cap(monkeypatch):
     with pytest.raises(SystemExit, match="cap-usd"):
-        JR.main(["zz", "--spend"])
+        JR.main(["zz", "--judge", "qwen/j", "--spend"])
 
 
 # ------------------------------------------------------------------ #1200: old judge-replay command lines
@@ -337,3 +337,45 @@ def test_1200_task_commands_are_not_rerouted(monkeypatch):
     monkeypatch.setattr(JR, "main", lambda a=None: pytest.fail("rerouted"))
     with pytest.raises(SystemExit, match="not built"):
         CLIMOD.main(["extract-text"])
+
+
+# ------------------------------------------------------------------ #1264: no live-config / stale defaults
+def test_1264_extract_image_parser_has_no_anchor_or_judge_defaults():
+    a = CLIMOD.build_parser().parse_args(["extract-image", "--candidates", "google/a"])
+    assert a.anchor is None and a.judge is None
+
+
+@pytest.mark.parametrize("anchor,judge,missing", [
+    (None, None, "--anchor and --judge"),
+    ("openai/b", None, "--judge"),
+    (None, "qwen/j", "--anchor"),
+])
+def test_1264_extract_image_requires_anchor_and_judge_unless_solo(monkeypatch, anchor, judge, missing):
+    monkeypatch.setattr(XI, "load_reference", lambda: pytest.fail("must refuse before loading reference"))
+    monkeypatch.setattr(CLIMOD, "_lab", lambda *a, **k: pytest.fail("must refuse before building lab"))
+    args = argparse.Namespace(spend=False, cap_usd=None, scope=None, workers=1, pin=None, no_receipt=True,
+                              candidates="google/a", anchor=anchor, judge=judge, split="all", limit=None,
+                              no_context=True, solo=False)
+    with pytest.raises(SystemExit, match=missing):
+        CLIMOD.run_extract_image(args)
+
+
+def test_1264_judge_replay_refuses_implicit_live_judge(tmp_path):
+    with pytest.raises(ValueError, match="judge_model is required"):
+        JR.replay_judge("zz", root=tmp_path, council_id="image", labels={},
+                        lab=Lab(governor=None, catalog={}), cache=CACHE.ResponseCache(tmp_path, "judge"))
+
+
+def test_1264_judge_replay_cli_refuses_implicit_live_judge(capsys):
+    with pytest.raises(SystemExit) as exc:
+        JR.main(["zz"])
+    assert exc.value.code == 2
+    assert "--judge" in capsys.readouterr().err
+
+
+def test_1264_judge_replay_help_shows_judge_as_required(capsys):
+    with pytest.raises(SystemExit) as exc:
+        JR.main(["--help"])
+    assert exc.value.code == 0
+    out = capsys.readouterr().out
+    assert "--judge JUDGE" in out and "[--judge" not in out
