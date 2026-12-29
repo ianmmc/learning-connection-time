@@ -10,7 +10,7 @@
 // dispatches (incl. all pre-draft history) read "console". Vanilla JS on the MMM tokens; reuses q-*/badge/btn.
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api, statusBadge, usd } = window.LCT;
+  const { esc, postJSON, api, statusBadge, usd, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
 
   // Origin badge/note for a frozen dispatch — driven by the server-derived `origin`. 'draft' (the normal
@@ -96,7 +96,7 @@
 
   async function createDraft() {
     try {
-      const v = await api("/api/dispatch/create", postJSON({ actor: "ian" }));
+      const v = await api("/api/dispatch/create", postJSON({ actor: currentActor() }));
       await loadList(v.draft_id);
     } catch (e) { alert("Create failed: " + e.message); }
   }
@@ -290,14 +290,14 @@
       </div>`;
   }
 
-  // #822: does this rep's estimated output exceed the assigned council's ceiling (its weakest
-  // member's usable window)? TRI-STATE, and the third state gets its OWN rendering: `null` means
+  // #822: does this rep's estimated output exceed the issued max_tokens cap?
+  // TRI-STATE, and the third state gets its OWN rendering: `null` means
   // un-assessable (an image rep carries no countable clock times), which is NOT "fits". Rendering
   // un-assessable as clean is precisely how the vision tier read as fine while being unmeasured.
   function overflowBadge(rep) {
     if (rep.overflow === true) {
       return `<span class="badge badge-red" data-feat="overflow-badge" data-overflow="true"
-        title="estimated output exceeds this council's ceiling (weakest member's usable window) — the call cannot return a complete roster (#822)">output-overflow</span>`;
+        title="estimated output exceeds the issued max_tokens cap (application clamp or weakest member's usable window) — the call cannot return a complete roster (#822)">output-overflow</span>`;
     }
     if (rep.overflow === null || rep.overflow === undefined) {
       return `<span class="badge badge-warn" data-feat="overflow-badge" data-overflow="unassessable"
@@ -367,7 +367,7 @@
     if (btn) { btn.disabled = true; btn.textContent = "Freezing…"; }
     try {
       const res = await api(`/api/dispatch/${draftId}/freeze`, postJSON({
-        actor: "ian", expected_identity: DRAFT_VIEW ? DRAFT_VIEW.preview_identity : null }));
+        actor: currentActor(), expected_identity: DRAFT_VIEW ? DRAFT_VIEW.preview_identity : null }));
       await loadList();
       openDispatch(res.handoff_id, "handoff");
     } catch (e) {
@@ -384,7 +384,7 @@
   async function doAbandon(draftId) {
     const reason = prompt("Abandon this draft?\n\nIt becomes terminal — can't be edited or frozen.\n\nReason (optional):");
     if (reason === null) return;
-    try { DRAFT_VIEW = await api(`/api/dispatch/${draftId}/abandon`, postJSON({ actor: "ian", reason })); }
+    try { DRAFT_VIEW = await api(`/api/dispatch/${draftId}/abandon`, postJSON({ actor: currentActor(), reason })); }
     catch (e) { alert("Abandon failed: " + e.message); return; }
     renderDraftDetail(DRAFT_VIEW);
     loadList();
@@ -539,7 +539,7 @@
   // #152: fire the extraction background job, then poll status into the detail pane until done.
   async function runExtraction(hash) {
     if (!confirm("Run the paid Stage-7 council extraction for this dispatched handoff? It re-enters the pipeline at Stage 7 (budget-gated, resumable — already-extracted districts are skipped).")) return;
-    try { await api(`/api/extract/${hash}/run`, postJSON({ actor: "ian" })); }
+    try { await api(`/api/extract/${hash}/run`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Couldn't start extraction: " + e.message); return; }
     if (CURRENT && CURRENT.kind === "handoff") openHandoff(CURRENT.id);   // reflect "running…" immediately
     loadList();

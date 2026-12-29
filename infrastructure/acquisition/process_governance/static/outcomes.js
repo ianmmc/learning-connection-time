@@ -124,7 +124,7 @@
   // where labeling happens). Recovery affordance: flag the district for manual follow-up
   // (the existing gate@5 top attention tier); retryable errs stay #116's batch-level retry.
   window.fidelityTriagePanel = function (container) {
-    const { esc, api, postJSON, safeUrl } = window.LCT;
+    const { esc, api, postJSON, safeUrl, currentActor } = window.LCT;
     const det = document.createElement("details");
     det.className = "q-domain-excluded s-attr";
     det.setAttribute("data-feat", "fidelity-triage-panel");
@@ -160,7 +160,7 @@
         if (directive === null) return;
         try {
           await api("/api/followup", postJSON({ scope: "district", target_id: btn.dataset.did,
-            directive: directive || "capture-fidelity triage (#518)", actor: "ian" }));
+            directive: directive || "capture-fidelity triage (#518)", actor: currentActor() }));
           btn.outerHTML = window.outcomeBadge("flagged");
         } catch (e) { alert("Flag failed: " + e.message); }
       });

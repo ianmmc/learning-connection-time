@@ -5,7 +5,7 @@
 // log) project here. Vanilla JS on the MMM tokens; mirrors gate1.js conventions and reuses its styles.
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api } = window.LCT;
+  const { esc, postJSON, api, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   let CURRENT = null;   // batch_id
   let POLL = null;      // poll timer while a run is in flight
@@ -149,7 +149,7 @@
           await api("/api/discovered-domain", postJSON({
             district_id: b.dataset.did, domain: b.dataset.domain,
             decision: reject ? "reject" : "confirm", reason,
-            derived_in_batch: s.batch_id, tally, actor: "ian" }));
+            derived_in_batch: s.batch_id, tally, actor: currentActor() }));
         } catch (e) { alert("Decision failed: " + e.message); return; }
         loadStatus(CURRENT);
       };
@@ -189,7 +189,7 @@
 
   async function runDiscovery() {
     if (!confirm("Run Stage 2 discovery for this batch?\n\nWave 1 = Bright Data SERP (real Google, recurring-free tier), with Serper as failover if Bright Data is unavailable. Any school Google has no page for falls back to a Claude WebSearch pass. Runs in the background — progress streams here.")) return;
-    try { await api(`/api/discover/${CURRENT}/run`, postJSON({ actor: "ian" })); }
+    try { await api(`/api/discover/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Couldn't start discovery: " + e.message); return; }
     startPoll();
     loadStatus(CURRENT);

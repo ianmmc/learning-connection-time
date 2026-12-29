@@ -18,7 +18,7 @@
 // Vanilla JS on the shared window.LCT helpers; reuses q-*/badge/btn classes for visual consistency.
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api, safeUrl } = window.LCT;
+  const { esc, postJSON, api, safeUrl, currentActor } = window.LCT;
   const pct = (x) => (x == null ? "—" : Math.round(x * 100) + "%");
   // REVIEWED_FP: the fingerprint of the closing argument the reviewer is LOOKING at (from the GET).
   // Echoed to the decision POST, which 409s if the live facts moved after page-load — the verdict can
@@ -490,7 +490,7 @@
     let prev;
     try {
       prev = await api(`/api/aggregate/send-back/${did}/route`,
-                       postJSON({ route, actor: "ian", dry_run: true }));
+                       postJSON({ route, actor: currentActor(), dry_run: true }));
     } catch (e) { alert("Preview failed: " + e.message); return; }
     const what = route === "8->1"
       ? `Stage-1 follow-up batch ${prev.artifact} (${prev.scope}-scoped) targeting: ${(prev.targets || []).join(", ")}`
@@ -506,7 +506,7 @@
                         `It lands as a DRAFT for you to review — nothing runs or spends yet.`)) return;
     try {
       const out = await api(`/api/aggregate/send-back/${did}/route`,
-                            postJSON({ route, actor: "ian" }));
+                            postJSON({ route, actor: currentActor() }));
       alert(`Routed ${out.route} → ${out.artifact}.\n\n` +
             (route === "8->1" ? "Review it at gate@1 (escalation batches are never auto-flowed)."
                               : "Pick the representations at gate@6."));
@@ -543,7 +543,7 @@
     if (reason == null || !reason.trim()) { if (reason != null) alert("A disposition requires a reason."); return; }
     try {
       await api("/api/aggregate/slot-assign", postJSON({ district_id: did, band, school,
-        roster_school_id: c.school_id, disposition: "assign", reason: reason.trim(), actor: "ian" }));
+        roster_school_id: c.school_id, disposition: "assign", reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Assign failed: " + e.message); return; }
     await openDistrict(did);
   }
@@ -555,7 +555,7 @@
     if (reason == null || !reason.trim()) { if (reason != null) alert("A disposition requires a reason."); return; }
     try {
       await api("/api/aggregate/slot-assign", postJSON({ district_id: did, band, school,
-        roster_school_id: c.school_id, disposition: "reject", reason: reason.trim(), actor: "ian" }));
+        roster_school_id: c.school_id, disposition: "reject", reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Reject failed: " + e.message); return; }
     await openDistrict(did);
   }
@@ -565,7 +565,7 @@
     if (reason == null || !reason.trim()) { if (reason != null) alert("A disposition requires a reason."); return; }
     try {
       await api("/api/aggregate/slot-assign", postJSON({ district_id: did, band, school,
-        disposition: "confirm_extra", reason: reason.trim(), actor: "ian" }));
+        disposition: "confirm_extra", reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Confirm failed: " + e.message); return; }
     await openDistrict(did);
   }
@@ -595,7 +595,7 @@
     try {
       await api("/api/aggregate/human-add", postJSON({
         district_id: did, band, school: school.trim(), start_time: start.trim(), end_time: end.trim(),
-        source_url: source.trim(), reason: reason.trim(), actor: "ian" }));
+        source_url: source.trim(), reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Hand-add failed: " + e.message); return; }
     await openDistrict(did);
   }
@@ -614,7 +614,7 @@
     if (!window.confirm(`Stage a re-extraction of ${file} targeting the ${band} band? (Creates a new dispatch — trigger the run from the Stage 6 console; results land at gate@7.)`)) return;
     let out;
     try {
-      out = await api("/api/aggregate/recover-band", postJSON({ district_id: did, band, rec_key: recKey, file, actor: "ian" }));
+      out = await api("/api/aggregate/recover-band", postJSON({ district_id: did, band, rec_key: recKey, file, actor: currentActor() }));
     } catch (e) { alert("Recover-band failed: " + e.message); return; }
     alert(`Dispatch staged (handoff ${out.handoff_hash}). Next: ${out.next}`);
     await openDistrict(did);
@@ -627,7 +627,7 @@
     const reason = window.prompt(`Exclude ${school} from the ${band} band — why? (required; e.g. “reconfigured to high school per district site 2025-26”)`);
     if (reason == null || !reason.trim()) { if (reason != null) alert("An exclusion requires a reason."); return; }
     try {
-      await api("/api/aggregate/exclude", postJSON({ district_id: did, band, school, reason: reason.trim(), actor: "ian" }));
+      await api("/api/aggregate/exclude", postJSON({ district_id: did, band, school, reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Exclude failed: " + e.message); return; }
     await openDistrict(did);
   }
@@ -673,7 +673,7 @@
     // 409s if the live facts moved after page-load — reload, re-review, decide again.
     try {
       const out = await api(`/api/aggregate/decision/${did}`,
-                            postJSON({ disposition, reason, actor: "ian", expected_fingerprint: REVIEWED_FP }));
+                            postJSON({ disposition, reason, actor: currentActor(), expected_fingerprint: REVIEWED_FP }));
       // #682: the approval now FIRES the Stage-9 write, so the click has a second outcome to report.
       // A blocked/failed write never invalidates the (committed, precious) approval — it is stated
       // plainly and the district is left showing "approved, not written" rather than looking done.
@@ -707,7 +707,7 @@
     try {
       await api("/api/aggregate/override", postJSON({
         fact_id: fid, start_time: start.trim() || null, end_time: end.trim() || null,
-        reason: reason.trim(), actor: "ian" }));
+        reason: reason.trim(), actor: currentActor() }));
     } catch (e) { alert("Override failed: " + e.message); return; }
     openDistrict(did);   // re-render: the override mark + the new fingerprint both come from the fresh GET
   }

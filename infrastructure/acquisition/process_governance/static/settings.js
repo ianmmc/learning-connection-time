@@ -6,7 +6,7 @@
 // runtime behavior (each gate stays manual until its own auto path is built, e.g. #211 for gate@5).
 (function () {
   const $g = (s, r = document) => r.querySelector(s);
-  const { esc, postJSON, api } = window.LCT;
+  const { esc, postJSON, api, currentActor } = window.LCT;
   let inited = false;
 
   // Display order + labels. 'default' is the global default; the rest are the stage-numbered gates.
@@ -167,7 +167,7 @@
       box.innerHTML = rows + hist;
       box.querySelectorAll('[data-feat="discovery-policy-set"]').forEach((b) => b.onclick = async () => {
         if (!confirm(`Set discovery_scope_policy → ${b.dataset.policy}?\n\nThis is an audited governance event (append-only, git-twinned). It governs first-run composition only.`)) return;
-        try { await api("/api/discovery-policy", postJSON({ policy: b.dataset.policy, actor: "ian" })); }
+        try { await api("/api/discovery-policy", postJSON({ policy: b.dataset.policy, actor: currentActor() })); }
         catch (e) { alert("Set failed: " + e.message); return; }
         loadDiscoveryPolicy();
       });
@@ -193,7 +193,7 @@
             <span class="audit-v">window=${p.window} · min_n=${p.min_n} · min_share=${p.min_share} <span class="muted">(config-as-data — change by PR)</span></span></div>
         </div>`;
       box.querySelector('[data-feat="mode-stability-toggle"]').onclick = async () => {
-        try { await api("/api/stage7/mode-stability", postJSON({ enabled: !p.enabled, actor: "ian" })); }
+        try { await api("/api/stage7/mode-stability", postJSON({ enabled: !p.enabled, actor: currentActor() })); }
         catch (e) { alert("Toggle failed: " + e.message); return; }
         loadModeStability();
       };
@@ -243,7 +243,7 @@
 
   async function setMode(gate, mode) {
     try {
-      await api("/api/gate-mode", postJSON({ gate, mode, actor: "ian" }));
+      await api("/api/gate-mode", postJSON({ gate, mode, actor: currentActor() }));
       loadModes();   // re-render: an inherited gate must reflect a changed global default immediately
       loadExplorationAudit();   // gate@5's license readout tracks its configured toggle
     } catch (_) { /* leave the UI unchanged on failure */ }

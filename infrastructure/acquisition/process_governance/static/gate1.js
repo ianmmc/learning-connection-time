@@ -7,7 +7,7 @@
   let CURRENT = null;   // batch_id
   let VIEW = null;      // last loaded to_view payload
 
-  const { esc, postJSON, api, statusBadge } = window.LCT;   // statusBadge shared (#198 review)
+  const { esc, postJSON, api, statusBadge, currentActor } = window.LCT;   // statusBadge shared (#198 review)
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   const fmtnum = (n) => (n == null ? "?" : Number(n).toLocaleString());
 
@@ -248,12 +248,12 @@
   }
   async function approve() {
     if (!confirm("Approve this batch (gate@1)? It advances to discovery; editing locks until you re-open.")) return;
-    try { VIEW = await api(`/api/queue/${CURRENT}/approve`, postJSON({ actor: "ian" })); }
+    try { VIEW = await api(`/api/queue/${CURRENT}/approve`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Approve failed: " + e.message); return; }
     renderDetail(VIEW); loadBatches();
   }
   async function reopen() {
-    try { VIEW = await api(`/api/queue/${CURRENT}/reopen`, postJSON({ actor: "ian" })); }
+    try { VIEW = await api(`/api/queue/${CURRENT}/reopen`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Re-open failed: " + e.message); return; }
     renderDetail(VIEW); loadBatches();
   }
@@ -261,7 +261,7 @@
     // prompt doubles as confirm (null = cancel) + reason capture. Abandon is terminal & draft-only.
     const reason = prompt("Abandon this batch (gate@1)?\n\nIt becomes terminal — can't be edited, approved, or re-opened. Its schools stay un-attempted (a never-ran draft).\n\nReason (optional):");
     if (reason === null) return;
-    try { VIEW = await api(`/api/queue/${CURRENT}/abandon`, postJSON({ actor: "ian", reason })); }
+    try { VIEW = await api(`/api/queue/${CURRENT}/abandon`, postJSON({ actor: currentActor(), reason })); }
     catch (e) { alert("Abandon failed: " + e.message); return; }
     renderDetail(VIEW); loadBatches();
   }
@@ -273,7 +273,7 @@
   async function zeroYieldCheck() {
     showOverlay("Surveying this batch's districts for zero yield (live Stage-5 read)…");
     let prev;
-    try { prev = await api(`/api/filter/${CURRENT}/compose-zero-yield`, postJSON({ actor: "ian", dry_run: true })); }
+    try { prev = await api(`/api/filter/${CURRENT}/compose-zero-yield`, postJSON({ actor: currentActor(), dry_run: true })); }
     catch (e) { hideOverlay(); alert("Zero-yield survey failed: " + e.message); return; }
     hideOverlay();
     const rung = (did) => esc((prev.ladder || {})[did] || "");
@@ -293,7 +293,7 @@
     showModal("5→1 zero-yield check", parts.join(""), async () => {
       showOverlay("Composing the escalation draft(s)…");
       let out;
-      try { out = await api(`/api/filter/${CURRENT}/compose-zero-yield`, postJSON({ actor: "ian" })); }
+      try { out = await api(`/api/filter/${CURRENT}/compose-zero-yield`, postJSON({ actor: currentActor() })); }
       catch (e) { hideOverlay(); alert("Compose failed: " + e.message); return; }
       hideOverlay();
       // #735: the #719 scope split can compose TWO drafts (domain + geo) — name every one before
@@ -362,7 +362,7 @@
               + "target district IDs.");
         return;
       }
-      const payload = { n, nces_year: "2024_25", batch_type: btype, actor: "ian" };
+      const payload = { n, nces_year: "2024_25", batch_type: btype, actor: currentActor() };
       if (scope) payload.discovery_scope = scope;              // "" = drawn by policy (server draws)
       if (targets.length) payload.district_ids = targets;
       showOverlay(targeted

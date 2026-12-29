@@ -197,6 +197,9 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
 
     Returns the closing-argument dict (see the module/design note); self-contained, JSON-serialisable,
     ready to render at gate@8 and to FREEZE into the immutable approval receipt.
+    `negative_space.unsatisfied_bands` is claimed bands absent from the computed band aggregates after
+    exclusions, valid human additions and aggregation filters. Stage 9 uses these for statutory
+    fallback. For REQ-149 completeness use the per-band satisfaction flag.
     """
     evidence_by_reckey = evidence_by_reckey or {}
 
@@ -600,6 +603,8 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
         "superseded_facts": superseded_out,
         "year_conflicts": year_conflicts or [],
         "claimed_bands": sorted(claimed),
+        # #1221: see build_closing_argument's docstring — these are bands with no computed band
+        # aggregate, NOT the REQ-149 "not satisfied" signal (read per-band `satisfied` for that).
         "unsatisfied_bands": sorted(claimed - satisfied),
         "coverage_gaps": {b: out_bands[b]["sampling"] for b in out_bands
                           if (out_bands[b]["sampling"]["n_total"] or 0)

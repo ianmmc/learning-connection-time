@@ -7,7 +7,11 @@ import csv
 
 import pandas as pd
 
-from infrastructure.utilities.common import ccd_education_unit_totals
+from infrastructure.utilities.common import (
+    ccd_education_unit_totals,
+    ccd_indicator_rows,
+    ccd_strip_indicator,
+)
 
 
 def _membership(rows):
@@ -75,3 +79,21 @@ def test_indicator_selects_a_different_row_not_a_respelling():
                                     columns=("LEAID", "STUDENT_COUNT", "ST"))
     assert out.set_index("LEAID")["STUDENT_COUNT"].to_dict() == {"0100001": 100, "0100002": 50}
     assert list(out.columns) == ["LEAID", "STUDENT_COUNT", "ST"]
+
+
+def test_indicator_rows_strips_whitespace_and_projects_columns():
+    """#1086: shared strip-and-select helper for non-unique indicators (e.g. Subtotal 4 - By Grade)."""
+    df = pd.DataFrame(
+        {
+            "NCESSCH": ["010000100001", "010000100001", "010000100002"],
+            "GRADE": ["Grade 1", "Grade 2", "Grade 1"],
+            "TOTAL_INDICATOR": [" Subtotal 4 - By Grade ", "Subtotal 4 - By Grade", "Education Unit Total"],
+            "STUDENT_COUNT": [10, 12, 22],
+        },
+        index=[10, 20, 30],
+    )
+    cols = ("NCESSCH", "GRADE", "STUDENT_COUNT")
+    expected = df.iloc[:2][list(cols)]
+    pd.testing.assert_frame_equal(ccd_indicator_rows(df, "Subtotal 4 - By Grade", cols), expected)
+    ti = ccd_strip_indicator(df)
+    pd.testing.assert_frame_equal(ccd_indicator_rows(df, "Subtotal 4 - By Grade", cols, indicators=ti), expected)
