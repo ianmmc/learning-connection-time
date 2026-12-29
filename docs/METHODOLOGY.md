@@ -11,10 +11,11 @@ This document provides the detailed methodology for calculating Learning Connect
 ### Basic Formula
 
 ```
-LCT = (Daily Instructional Minutes × Staff Count) / Student Enrollment
+LCT = (Daily Instructional Minutes × Staff FTE) / Student Enrollment
 ```
 
-**Result**: Minutes of potential individual attention per student per day
+**Result**: Daily staff-minutes per enrolled student, a resource ratio, not time a student receives.
+Before any output cap, teacher-scope LCT is daily minutes divided by that scope's ratio of enrolled students to teacher FTE, not by class size.
 
 ### LCT Variants (Multiple Staffing Scopes)
 
@@ -27,7 +28,7 @@ As of December 2025, we calculate **seven LCT variants** using different staff d
 | **LCT-Teachers** | K-12 teachers (elem+sec+kinder, NO ungraded) | K-12 | Most conservative measure |
 | **LCT-Core** | K-12 teachers + ungraded | K-12 | Includes all K-12 classroom staff |
 | **LCT-Instructional** | Core + coordinators + paras | K-12 | **Recommended primary metric** |
-| **LCT-Support** | Above + counselors/psychologists | K-12 | Holistic support view |
+| **LCT-Support** | Instructional + counselors, psychologists and student support services | K-12 | Holistic support view |
 | **LCT-All** | All staff (excl. Pre-K teachers) | K-12 | Maximum resource investment |
 
 #### Teacher-Level Variants (2 additional)
@@ -51,31 +52,24 @@ As of December 2025, we calculate **seven LCT variants** using different staff d
 
 4. **QA Validation**: Level-based LCT calculations include `level_lct_notes` for transparency about data quality issues.
 
-**Key Findings** (December 2025 calculation):
+**Historical results** (December 2025; unweighted district statistics; level rows quarantined per #1017):
 
 | Scope | Mean LCT | Median LCT | Districts |
 |-------|----------|------------|-----------|
 | Teachers-Only | 27.9 min | 25.2 min | 14,286 |
-| Teachers-Elementary | 34.3 min | 30.8 min | 13,090 |
-| Teachers-Secondary | 22.9 min | 20.1 min | 12,378 |
+| Teachers-Elementary — QUARANTINED #1017 | 34.3 min | 30.8 min | 13,090 |
+| Teachers-Secondary — QUARANTINED #1017 | 22.9 min | 20.1 min | 12,378 |
 | Teachers-Core | 29.5 min | 26.2 min | 14,305 |
 | Instructional | 38.4 min | 34.2 min | 14,314 |
 | Support | 42.2 min | 37.9 min | 14,271 |
 | All | 59.8 min | 54.5 min | 14,250 |
 
-**Observed Patterns**:
-- The Elementary > Overall > Secondary order in the level rows is mostly an artifact of the CCD level split
-  and is not a finding (#1017; see the quarantine block under Scope Calculation Formulas)
-- Broadening from teachers-only to all-staff adds ~27 minutes (median)
-
 **Recommended Usage**:
 - **Policy discussions**: Use LCT-Instructional (balanced, defensible)
 - **Conservative estimates**: Use LCT-Teachers (most restrictive)
-- **Level comparisons**: none available yet. LCT-Teachers-Elementary / -Secondary are quarantined: they are
-  not comparable across states (#1017)
-- **Resource analysis**: Compare across all scopes to understand staffing mix impact
+- **Resource analysis**: Compare only the five nested K-12 base scopes to see how the staffing definition changes the ratio. Do not compare the quarantined level scopes (#1017).
 
-See `docs/STAFFING_DATA_ENHANCEMENT_PLAN.md` for detailed scope definitions and data sources.
+See the scope formulas under [Staff Count](#2-staff-count-multiple-scopes) and [Data Source Precedence](#data-source-precedence).
 
 ### Components
 
@@ -88,28 +82,26 @@ See `docs/STAFFING_DATA_ENHANCEMENT_PLAN.md` for detailed scope definitions and 
 2. **Fallback (Phase 1)**: State statutory minimum requirements
 
 **Variations**:
-- Range: 240-420 minutes across U.S. states (statutory)
-- Actual schedules often exceed statutory minimums
+- Stage 8 screens gross bell-to-bell inputs against a 240–510 minute plausibility gate; this is neither a statutory range nor a check applied when LCT reads stored minutes
 - Grade-level differences in many states
 - District-specific policies may vary
 
-**Minutes-source priority** (see `docs/ACQUISITION_PIPELINE.md` for the current pipeline):
+**Legacy band lookup** (see `docs/ACQUISITION_PIPELINE.md` for acquisition):
 
 > The earlier district-ranking tier system (manual top-districts / Firecrawl / Gemini) was retired in Jan 2026 and replaced by a single acquisition pipeline plus a statutory fallback. Minutes now come from a priority cascade, not a per-district tier assignment.
 
 **1. Actual bell schedule (preferred)**:
+- For the base scopes and secondary, start with the high band; for elementary, start with the elementary band. If the requested band has no eligible measured row, try the other bands in high, middle, elementary order. Within each band, use the newest eligible measured row.
 - Acquired by the current acquisition pipeline: search-led discovery + tiered capture (Playwright text/screenshot/OCR) + cheap-cloud council extraction — see `docs/ACQUISITION_PIPELINE.md` for the authoritative, current description (the pipeline's design has changed twice since this doc was first written: the local-first Crawlee+Ollama design was retired Jan 2026, the manual-vs-automated tiering was retired June 2026 — do not re-describe the pipeline's mechanics here, it drifts; link out instead)
 - Or human-collected where the pipeline can't reach the schedule
 - Confidence levels track source quality (high / medium / low)
 
-**2. State statutory requirement (fallback)**:
-- State statutory minimums from `config/state-requirements.yaml`
-- Applied based on district state and grade levels
-- Grade-weighted averages for districts with multiple levels
-- Used whenever an actual schedule is unavailable
+**2. Statutory fallback**:
+- If no eligible measured row is found, prefer a stored statutory fallback row, then the state requirement for the requested band, then the state's default. See `config/state-requirements.yaml`.
+- If the selected measured row fails the temporal blend window, go directly to the state requirement lookup.
 
 **3. Default (360 min)**:
-- Last-resort fallback when neither an actual schedule nor a state requirement is available
+- Last resort when the state lookup supplies no value.
 
 **How the pipeline's minutes reach this cascade (Stage 9 write, BUILT 2026-07-21 — #93/#94/#95):** the
 acquisition pipeline produces per-band **gross bell-to-bell** minutes in **three** bands
@@ -120,18 +112,18 @@ acquisition pipeline produces per-band **gross bell-to-bell** minutes in **three
 projection (BUILT, #605/#606):** the LCT calc consumes **two** bands (elementary K-5 / secondary 6-12), so
 Stage 9 projects each band's modal minutes DOWN to the individual grade (via its live `GSLO`/`GSHI` span,
 handling floating/merged bands + overlaps) into a `district_grade_minutes` table, and `calculate_lct_variants.py`
-sums per-grade minutes × per-grade enrollment (`enrollment_grade_*`) to any staffing scope — the secondary
-variant now weights mid+high instead of high-only (`source=per_grade_bell|per_grade_mixed|per_grade_statutory`).
-Guarded to incorporated districts; the one-time recompute is gated on sign-off of the `per_grade_lct_sample`
-before/after. See `ACQUISITION_PIPELINE.md` §9 and `STAGE9_INCORPORATE_DESIGN.md` §4.
-
-**Example Values (Statutory)**:
-```
-California (K-8):     200 minutes (minimum)
-Texas (all grades):   420 minutes
-New York (9-12):      330 minutes
-Florida (4-12):       300 minutes
-```
+uses a separate lookup when that projection exists. For each scope, use projected gross or statutory
+minutes where usable. Otherwise look up the statutory fallback for the projected serving band, or the
+grade's canonical band if no serving band is available. If measured years fail the temporal blend window,
+recompute without measured minutes; human-vouched years are left out of this per-grade window test (the
+SPED scopes apply a further window check to the representative year, see
+[SPED Baseline in the Window](#sped-baseline-in-the-window-exemption-retired-2026-10-31)). Weight by
+enrollment across the scope's grades and round to whole minutes. Keep the legacy result if the projection
+yields no result for the scope.
+Projection source labels are `per_grade_bell`, `per_grade_mixed` and `per_grade_statutory`; they count
+fallback grades on the statutory side even when the lookup supplies the 360-minute default.
+The one-time recompute is gated on sign-off of the `per_grade_lct_sample` before/after.
+See `ACQUISITION_PIPELINE.md` §9 and `STAGE9_INCORPORATE_DESIGN.md` §4.
 
 **Example Values (Actual - from bell schedules)**:
 ```
@@ -156,18 +148,13 @@ See **Bell Schedule Sampling Policy** (below) for the sampling methodology, and
 
 **Staff Categories by Tier**:
 
-**Tier 1 - Classroom Teachers** (used in all scopes):
-- Teachers (total)
-- Elementary Teachers
-- Secondary Teachers
-- Kindergarten Teachers
-- Pre-kindergarten Teachers
-- Ungraded Teachers
+**Tier 1 - Teachers**:
+- Elementary, Secondary and Kindergarten Teachers (used in all five base scopes)
+- Ungraded Teachers (added in LCT-Core)
+- Pre-kindergarten Teachers (excluded from all scopes)
 
 **Tier 2 - Instructional Support** (added in LCT-Instructional):
 - Instructional Coordinators and Supervisors
-- Librarians/Media Specialists
-- Library/Media Support Staff
 - Paraprofessionals/Instructional Aides
 
 **Tier 3 - Student Support** (added in LCT-Support):
@@ -175,7 +162,9 @@ See **Bell Schedule Sampling Policy** (below) for the sampling methodology, and
 - School Psychologists
 - Student Support Services Staff
 
-**Tier 4 - Administrative** (added in LCT-All):
+**Tier 4 - Other Staff** (added in LCT-All):
+- Librarians/Media Specialists
+- Library/Media Support Staff
 - LEA Administrators
 - School Administrators
 - Administrative Support Staff
@@ -215,7 +204,7 @@ scope_instructional = (scope_teachers_core +
                        instructional_coordinators +
                        paraprofessionals)
 
-# LCT-Support: Instructional + counselors + psychologists
+# LCT-Support: Instructional + counselors + psychologists + student support services
 scope_instructional_plus_support = (scope_instructional +
                                     counselors_total +
                                     psychologists +
@@ -236,7 +225,8 @@ scope_all = sum(all_staff_categories) - teachers_prek
 - FTE vs headcount reporting varies
 - Part-time teacher accounting inconsistent
 - Charter school reporting differs
-- Some staff categories may overlap (e.g., reading specialists counted as teachers)
+- CCD teacher categories can include both classroom generalists and specialists (e.g., reading, special education, ESL, arts and PE). These scopes do not identify the specialists' share or effect on the ratio.
+- CCD elementary/secondary reporting follows state and local practice, not fixed K-5 / 6-12 bands; the level scopes are quarantined and should not be used to compare levels (#1017)
 - District-level data may mask school-level variation
 
 #### 3. Student Enrollment
@@ -254,7 +244,7 @@ Individual grade counts aggregated by level:
 - **High (9-12)**: Grades 9-12
 - **Other**: Ungraded, Adult Ed, Grade 13
 
-**Enrollment by LCT Scope** (December 2025 - All scopes use K-12):
+**Enrollment by LCT Scope** (December 2025 - All base scopes use K-12):
 
 | LCT Variant | Enrollment Used | Rationale |
 |-------------|-----------------|-----------|
@@ -297,17 +287,18 @@ enrollment_secondary = sum(grades 6 through 12)
 ### Sample District
 
 **District Name**: Example Unified School District  
-**State**: California  
 **Grade Span**: K-12
 
 #### Data Inputs
 
+Both minutes inputs are invented for a hypothetical per-grade projection. The 200-minute input is on the statutory side; it is not a measured gross day or a claim about a state's requirement.
+
 ```
 Student Enrollment (MEMBER):           8,500 students
-Instructional Staff (TEACHERS):        425 FTE
+Teachers (LCT-Teachers scope):         425 FTE
 Daily Instructional Minutes:
-  - K-8:    200 minutes (6,000 students, 71%)
-  - 9-12:   360 minutes (2,500 students, 29%)
+  - K-8:    200 statutory minutes (6,000 students, 71%)
+  - 9-12:   360 gross bell-to-bell minutes (2,500 students, 29%)
 ```
 
 #### Step 1: Calculate Weighted Daily Minutes
@@ -316,13 +307,13 @@ Daily Instructional Minutes:
 Weighted Minutes = (6,000 × 200 + 2,500 × 360) / 8,500
                  = (1,200,000 + 900,000) / 8,500
                  = 2,100,000 / 8,500
-                 = 247 minutes (weighted average)
+                 ≈ 247 minutes (weighted average rounded to whole minutes)
 ```
 
-#### Step 2: Calculate Total Available Instructional Minutes
+#### Step 2: Calculate Pooled Teacher-Minutes
 
 ```
-Total Minutes = 247 minutes × 425 teachers
+Total Minutes = 247 minutes × 425 teacher FTE
               = 104,975 minutes
 ```
 
@@ -335,13 +326,7 @@ LCT = 104,975 minutes / 8,500 students
 
 #### Interpretation
 
-**Daily**: Each student receives approximately 12.4 minutes of potential individual teacher attention per day
-
-**Weekly**: 12.4 × 5 = 62 minutes per week
-
-**Yearly**: 12.4 × 180 = 2,232 minutes = 37.2 hours per year
-
-**Comparison**: A district with 15 minutes LCT provides 21% more potential individual attention
+The district has about 12.4 daily teacher-minutes per enrolled student. That is a resource ratio, not an estimate of time spent with a teacher.
 
 ---
 
@@ -349,17 +334,17 @@ LCT = 104,975 minutes / 8,500 students
 
 ### The "Individualization Fallacy"
 
-**Issue**: The basic LCT formula assumes all instructional time could theoretically be one-on-one.
+**Issue**: The basic LCT formula credits each FTE in the scope with the full day, with no deduction for prep time and no accounting for which students that staff member serves.
 
 **Reality**: 
 - Most instruction is whole-class or small-group
 - Individual attention is a fraction of total time
 - Actual 1-on-1 time varies by grade, subject, and teaching approach
+- At the same daily minutes, the uncapped teacher-scope LCT exceeds minutes divided by class size if the pupil/teacher ratio is lower than class size. The inclusion of specialists is one possible explanation for the gap, not a measured cause here.
 
 **Mitigation**: 
-- LCT is a *relative* measure for comparison, not an *absolute* measure
-- Always present as "potential" or "available" time
-- Use for district-to-district comparisons, not as standalone metric
+- Present LCT as a staffing resource ratio, not as potential one-on-one time
+- For a teacher-scope benchmark, divide minutes on the same basis by a published pupil/teacher ratio only if the grade span, enrollment and teacher FTE inclusions are compatible. Do not use class size or use the benchmark to validate the quarantined level scopes.
 
 ### The "Time-as-Quality Assumption"
 
@@ -377,7 +362,7 @@ LCT = 104,975 minutes / 8,500 students
 
 ### The "Averaging Deception"
 
-**Issue**: District-level LCT masks within-district variations.
+**Issue**: District-level LCT masks within-district variations. An unweighted district summary gives small and large districts equal weight; a student-weighted summary gives more weight to districts with more students.
 
 **Reality**:
 - Some schools in a district may have much higher/lower ratios
@@ -388,12 +373,13 @@ LCT = 104,975 minutes / 8,500 students
 - Calculate school-level LCT where data available
 - Report variance alongside mean
 - Highlight within-district equity concerns
+- Label unweighted district summaries as such; weight by enrollment when the question is about students rather than districts
 
 ### Other Limitations
 
 **Statutory vs Actual Time**
-- Using minimum required time, not actual schedules
-- Some districts exceed minimums
+- An LCT summary can combine statutory minimums, the 360-minute default, gross bell-to-bell schedules, and per-grade blends of gross and fallback minutes.
+- At the same staffing ratio, switching to a longer gross day raises uncapped LCT even if staffing is unchanged; check the minutes basis before comparing districts.
 - Actual bell schedules not in federal data
 
 **Staff Count Issues**
@@ -440,7 +426,7 @@ LCT = 104,975 minutes / 8,500 students
 
 **Universal Validation Criteria** (applied to all scopes):
 
-1. **0 < LCT ≤ 360**: LCT must be positive and cannot exceed maximum daily instructional time
+1. **0 < LCT ≤ 360**: Valid-export cutoff for the LCT output, not a maximum school-day length
 2. **enrollment > 0**: Districts must have at least one student
 3. **staff_count > 0**: Staff count for the scope must be positive
 4. **staff_count ≤ enrollment**: Cannot have more staff than students (for the scope)
@@ -552,23 +538,22 @@ the OPPOSITE order of the table. Do not lift the level rows as a finding.):
 
 **Post-Filtering Checks** (per scope):
 - [x] LCT values are positive
-- [x] LCT values are ≤ 360 minutes (maximum daily time)
-- [x] Broader scopes produce higher LCT (expected pattern)
+- [x] LCT values are ≤ 360 minutes (valid-export cutoff)
+- [x] Mean LCT rises across the five nested K-12 base scopes (containment checks)
 - [x] Distribution shape analysis by scope
 - [x] State-level consistency across scopes
 
-**Expected Relationships** (validate these hold):
+**Expected relationships for scope means** (containment checks only):
 ```
-LCT-Teachers-Secondary < LCT-Teachers < LCT-Teachers-Elementary
 LCT-Teachers < LCT-Core < LCT-Instructional < LCT-Support < LCT-All
 ```
 
-Note: Elementary > Overall > Secondary because elementary schools typically have lower student-teacher ratios.
+The quarantined elementary and secondary scopes are not part of this hierarchy (#1017).
 
 **Ongoing Monitoring**:
 - State-level mean/median comparison by scope
 - Year-over-year consistency (when available)
-- Cross-validation with state-reported ratios
+- Benchmarking with compatible state-reported pupil/teacher ratios for the non-quarantined teacher scope
 - Scope ratio consistency (e.g., LCT-All / LCT-Teachers should be stable)
 
 ### Outlier Investigation
@@ -587,7 +572,7 @@ When valid districts show unusual LCT patterns:
 
 **Scope Ratio Anomalies**:
 - If LCT-All < LCT-Teachers: Data quality issue (scope_all calculation error)
-- If LCT-Core > LCT-Teachers: Pre-K data inconsistency
+- LCT-Core can exceed LCT-Teachers because it includes ungraded teachers; neither counts Pre-K teachers
 - Investigate and flag for review
 
 ### QA Dashboard: generating & interpreting reports
@@ -730,7 +715,7 @@ primarily by GenEd teachers and belong in the GenEd population for LCT purposes.
 
 | Scope | Formula | Purpose | Mean LCT (run 2026-10-31) |
 |---|---|---|---|
-| `core_sped` | SPED teachers / self-contained SPED enrollment | Primary SPED attention metric | 161.4 min |
+| `core_sped` | SPED teachers / self-contained SPED enrollment | Primary SPED staffing ratio | 161.4 min |
 | `teachers_gened` | GenEd teachers / GenEd enrollment (incl. mainstreamed SPED) | Primary GenEd comparison | 24.3 min |
 | `instructional_sped` | (SPED teachers + SPED paras) / self-contained SPED enrollment | Fuller SPED support picture | 292.4 min |
 
@@ -886,7 +871,7 @@ LCT = (Daily Minutes × Staff) / Weighted Enrollment
 
 ### Appropriate Framing
 
-✅ **Good**: "District A provides students with an average of 15 minutes of potential individual teacher attention per day, compared to 18 minutes in District B."
+✅ **Good**: "Using the K-12 LCT-Teachers scope and gross bell-to-bell minutes for both districts, District A has 15 daily teacher-minutes per enrolled student, compared with 18 in District B."
 
 ❌ **Bad**: "District A is worse than District B."
 
@@ -1058,7 +1043,7 @@ When using staffing data from a different year than enrollment:
 - Acceptable to use 2022-23 or 2024-25 staffing with 2023-24 enrollment
 - Document the mixed years in output metadata
 
-See `docs/STAFFING_DATA_ENHANCEMENT_PLAN.md` for complete data source strategy
+See the [precedence rules](#data-source-precedence) above and the scope formulas under [Staff Count](#2-staff-count-multiple-scopes).
 
 ### Source Exception: Michigan Pre-K in the CCD School Files
 
@@ -1368,16 +1353,17 @@ Each enrichment record includes:
 - Summary file: `enrichment_summary.txt`
 - Manual follow-up tracking: `manual_followup_needed.json`
 
-### Example: Wyoming (State #1, Pop: 0.58M)
+### Historical Example: Wyoming (not gross bell-to-bell minutes)
 
 **District 1: Natrona County SD #1** (12,446 students - K-12)
+
+The minute figures below do not equal the displayed clock spans. Their deduction basis is not documented here, so do not compare them with statutory minimums or use them as gross inputs.
+
 - Elementary: 345 min (8:45 AM - 3:30 PM, district standardized)
 - Middle: 360 min (8:00 AM - 2:45 PM, averaged across 3 schools)
 - High: 365 min (8:20 AM - 3:24 PM, verified at 3 high schools)
 - Confidence: high (elementary), high (middle), medium (high - estimated instructional time)
 - Sources: District website, school-specific pages, Casper Star-Tribune article
-- Wyoming requirement: 900/1050/1100 hrs/year = 309/360/377 min/day (175 days)
-- **Finding**: District exceeds state minimums, especially elementary
 
 ---
 
@@ -1517,33 +1503,9 @@ bounded assumption check of the tie rule (#694), never band-filling.
 
 ### Validation Rules
 
-To ensure LCT calculations are meaningful and defensible for policy discussions, we apply strict quality filters:
-
-**Invalid District Criteria** (excluded from analysis):
-1. **Zero enrollment**: Administrative units, closed schools
-2. **Zero instructional staff**: Reporting errors, specialized facilities
-3. **Impossible LCT**: Exceeds available daily time (>600 minutes)
-4. **Extreme ratios**: Student-teacher ratios >100:1 or <1:1 (likely data errors)
-
-**Implementation**:
-```python
-def is_valid_district(enrollment, staff, lct_minutes, instructional_minutes):
-    return (
-        enrollment > 0 and
-        staff > 0 and
-        0 < lct_minutes <= (instructional_minutes * 1.5) and  # Allow some buffer
-        1 <= (enrollment / staff) <= 100  # Reasonable ratio bounds
-    )
-```
-
-**Typical Results**:
-- Input districts: ~19,600
-- Valid after filtering: ~17,300 (88%)
-- Filtered out: ~2,300 (12%)
-  - Zero enrollment: ~800 (administrative units)
-  - Zero staff: ~600 (reporting errors)
-  - Invalid LCT: ~500 (calculation errors)
-  - Extreme ratios: ~400 (data quality issues)
+The valid export keeps calculation rows with **0 < LCT ≤ 360**. Ratio and outlier flags are separate
+from this cutoff; see [Data Quality Filtering](#data-quality-filtering-scope-aware). Stage 8's 240–510
+minute screen applies to gross schedule inputs, not LCT outputs.
 
 **Transparency**:
 - Validation reports document all filtering decisions
@@ -1592,13 +1554,7 @@ def calculate_lct(enrollment: int,
 
 ## Appendix B: State Instructional Time Requirements
 
-See `config/state-requirements.yaml` for complete list.
-
-Quick reference:
-- **Highest**: Texas (420 min/day)
-- **Lowest**: Utah K-6 (240 min/day)
-- **Most common**: 300-330 min/day
-- **Grade variations**: 28 states have different requirements by grade level
+See [the state requirements configuration](../config/state-requirements.yaml) for state and grade-band values.
 
 ---
 
