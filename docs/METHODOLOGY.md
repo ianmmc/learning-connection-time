@@ -642,7 +642,8 @@ LCT from specialized staffing — e.g. Berks County IU 14, 284.6 min — note as
 district); charter/alternative schools (highly variable ratios, verify data accuracy).
 
 **Thresholds** are inline literals in `generate_qa_report()` in `calculate_lct_variants.py` — not named
-constants — `< 5` (very-low outlier) and `> 200` (very-high outlier), scoped per staff scope. This QA-dashboard
+constants — `< 5` (very-low outlier) and `> 200` (very-high outlier). The report lists the five most extreme
+in each direction per non-quarantined staff scope, with no global cap. This QA-dashboard
 outlier check is separate from the `WARN_LCT_LOW`/`WARN_LCT_HIGH` safeguard flags above, which use different
 thresholds (`< 5` and `> 120`, `teachers_only` scope only) and a different purpose (per-record
 `level_lct_notes`, not the aggregate dashboard). Adjust in the script, not in this doc.
