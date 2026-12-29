@@ -797,7 +797,8 @@ def compose_followup_batch(*, year: str = "2024_25", actor: str = "ian", handoff
         # human-confirmed discovered domain was invisible to every automatic back-edge sweep and
         # the district hit the #229 skip forever. (#719: now also the scope diagnosis input.)
         dd = DDOM.all_confirmed(s)
-        domains = Q1.usable_scoping_domains(year, target_dids, dd)
+        inputs = Q1.FollowupInputs(year)
+        domains = Q1.usable_scoping_domains(year, target_dids, dd, inputs=inputs)
         has_domain = {d: bool(domains[d][0]) for d in target_dids}
         # #575 review: exhaustion is the ONE shared predicate (BSTORE.ladder_exhausted) — this
         # composer must never disagree with the 5->1 zero-yield composer about the same district.
@@ -851,7 +852,7 @@ def compose_followup_batch(*, year: str = "2024_25", actor: str = "ian", handoff
             doc, skipped_g = Q1.build_followup_batch(
                 year, bid, {d: plan["targets"][d] for d in dids},
                 attempted_by_did=attempted, seed_urls_by_did=seed_urls,
-                preferred_by_did=slot_targets, scope=scope, discovered_domains=dd,
+                preferred_by_did=slot_targets, scope=scope, discovered_domains=dd, inputs=inputs,
                 # #719: widening is the ESCALATION (>=1 prior round), orthogonal to scope — a
                 # domain district's round 2+ re-searches its own domain with widened vocabulary;
                 # a geo district's first round runs standard (the 5->1 composer's own rung 1).
