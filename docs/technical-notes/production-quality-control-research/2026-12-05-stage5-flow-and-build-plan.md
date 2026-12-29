@@ -70,13 +70,13 @@ All Ian's, 2026-12-04 or 2026-12-05, reached while working through the drawing.
 | D1 | **Rank with scripts; screen only the top-ranked representation; the verdict belongs to the resource.** No floor beyond tier A/B, usable text and at least one time. | The screen's scorecard was measured on exactly the text that would be sent. Asking the council to choose among representations is an unmeasured job and breaks "models read, code decides". Screening one after another until a yes multiplies the false-keep rate. A script floor costs real schedules: the best fitted classifier reached 69% specificity at 95% recall. |
 | D2 | **Alternates stay in reserve, unscreened.** If extraction gets nothing from the top one, the next gets its own verdict before it is sent. | `screen_verdict` is keyed on `send_hash`, so a different text needs its own row. The 7→6 route already exists. |
 | D3 | **Document slices are separate content.** Each slice that would be sent gets its own verdict. | A handbook's pages differ; representations of a web page do not. |
-| D4 | **School names are recorded, not gated on, and not a ranking key.** | G1: requiring a name loses 98 of 425 productive sends (23.1%). G2: a name does not separate targets (60.1%) from non-targets (57.9%). |
+| D4 | **School names are recorded, not gated on, and not a ranking key.** | G1: requiring a name loses 98 of 425 productive sends on the sent text (23.1%), 159 of 425 on the stored signal a gate would actually read (37.4%), and leaves 43 of 158 text-supported written bands with no surviving unit (27.2%). G2: a name does not separate targets (60.1%) from non-targets (57.9%); the same holds on canonical records and per district, and naming three or more schools runs the wrong way (9.3% vs 19.2%). |
 | D5 | **Keywords need no new step.** The 18 `stage5_positive_kw` phrases already feed the tier. | G2: keyword present on 81.1% of targets, 34.1% of non-targets. |
 | D6 | **No paid school-lister.** Schools are listed by script. Reopen only on a measurement showing need. | A script list from sent text covers about 9 pages in 10 (#1245's script). |
 | D7 | **Suppress, then count.** Confounding regions are removed before times are counted. The text sent to the council is never trimmed. | Replaces "negative detectors lower the tier". Sending only a chosen region lost 26% of facts (2026-12-01). |
 | D8 | **Sequencing of suppression.** Districts already at Stage 5 proceed without it. It must be built before any NEW batch enters the pipeline. | Suppression needs the capture sidecar (#864). **Corrected 2026-12-05:** the sidecar capture and its Python reader are already merged (PR #1166, `page.dom.json.gz`, `common/dom_sidecar.py`), but no capture has run since, so ZERO sidecar files exist on disk and none can be produced for the 5,193 existing web captures without recapturing. |
 | D9 | **Everything goes through Stage 5.** No stop rule; choosing what to send is Stage 6's job and "enough" is Stage 8's. | Script steps are free; screening costs about a tenth of a cent a record. |
-| D10 | **Images are a hole-driven fallback**, with human approval. Text first; an image is used to fill a band that text left incomplete at Stage 8. | Image council test recall .696, precision .950. G3: 5 of 479 sent units are image; 1 of 160 written bands rests only on image facts. Issue #1275. |
+| D10 | **Images are a hole-driven fallback**, with human approval. Text first; an image is used to fill a band that text left incomplete at Stage 8. | Image council test recall .696, precision .950. G3 (corrected after review, #1280): 11 of 505 sends are image, 3 of them productive; 1 of 160 written bands rests only on image facts. The share is itself a product of today's `best_send` policy. Cost of the change per affected record: one text send that by construction missed the content, then a Stage 8 hole, then a human approval. Issue #1275. |
 | D11 | **No district is incorporated unless every served band is complete, or a logged human override.** | Ian's rule. NOT a coded requirement today: see §3 and #1276. |
 | D12 | **Hub first when a hub exists (REQ-116), and a hub is identified from record-grain coverage** (schools named plus times), not from a label. | Replaces the "hub tie-break: dropped or interim?" open item of the frozen note. Issues #1274, #1242. |
 
@@ -113,15 +113,15 @@ note ("Execution boundaries on model use").
 
 | Step | Issue | What | Blocked on |
 |---|---|---|---|
-| B1 | #1134 | Ian runs the shadow screen on `batch_00058` (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`); then `2026-12-04-screen-shadow-acceptance-replay-measure.py` reports. | Ian (spend) |
-| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. | none |
+| B1 | #1134 | Ian runs the shadow screen on `batch_00058` (`python3 -m infrastructure.acquisition.process_governance.stage5_screen --batch batch_00058 --spend`); then `2026-12-04-screen-shadow-acceptance-replay-measure.py` reports. **Ran twice 2026-12-05; both halted, 0 verdicts: the pinned DeepSeek provider failed 6 of 6 calls (#1285).** | Ian's composition decision on #1285 |
+| C1 | #1274 | Record-grain coverage: store the set of schools and bands per record; fixes #1246. **Built and reviewed: PR #1288** (whole-token matching; its blind-rate bar was restated, 27 to 32 of 306, with a unit-by-unit reconciliation). Then a Stage 5 re-ingest populates existing records. | Ian merges #1288, then re-ingests |
 | C2 | #1135 | gate@5 auto over the flow in §1: `release_core` reads the verdict (D1–D3), spot-check queue, gate@8 screen provenance, the two human flags of step 4 and step 10. | B1 reported; Ian sets the pass mark |
 | C3 | #1275 | Images as hole-driven fallback (D10). | the owed hole count; #1276 wording |
 | C4 | #1276 | The incorporation rule (D11) as a requirement, then the gate@8 auto precondition. | Ian approves wording |
-| C5 | #1242 | Hub selection from coverage (D12). | C1 |
+| C5 | #1242 | Hub selection from coverage (D12). **Measure first:** a dispatched unit's set holds a median of 1 school (90th percentile 22), of which a median of 0 (90th percentile 1) has an accepted fact, so "names many schools" is mostly mention. Names shared by two schools stay unresolved (#1287). | C1; its own measurement; #1287 |
 | D0 | #1277 | Draw and agree the Stage 6→7 flow, including the 2-of-3 rule (#1217). | Ian draws |
 | E1 | #1136 | Capture sidecar (#864): capture + reader MERGED (PR #1166). Left: the hidden-panel view (#685), flat-file parity then deletion, a first production reader (#1181). | none |
-| E2 | #1137 | Suppress-then-count on the sidecar (D7). | **Sidecar-bearing captures, which do not exist.** Needs a Stage 3 recapture of a chosen set of existing districts (Ian's run) before it can be measured; building it on fixtures alone would be unmeasured. |
+| E2 | #1137 | Suppress-then-count on the sidecar (D7). | **Build:** unblocked. 181 sidecars from a side recapture of `batch_00058` (2026-12-05) sit in `data/cache/dom-sidecar-recapture/batch_00058-20261205/` (not pipeline state). **Measure:** needs sidecars on LABELLED districts, which do not exist; a side capture of those is Ian's call. |
 | F | #1138 | Requirement and doc reconciliation; retire the frozen label-tuning machinery. | all above |
 
 **Sequencing rule (D8):** `batch_00058` and the #620 remainder run on C1–C5 without suppression. No
@@ -191,13 +191,16 @@ Nothing here is settled until Ian approves the wording; no `REQUIREMENTS.yaml` e
 
 | Script (same directory) | What it supports | Reviewed |
 |---|---|---|
-| `2026-12-05-stage5-gate-signals-measure.py` | D4, D5, D10 (G1–G3) | **No independent review yet** |
+| `2026-12-05-stage5-gate-signals-measure.py` | D4, D5, D10 (G0–G3) | Yes, 2026-12-05 (#1280–#1284): all three decisions survive; figures corrected |
 | `2026-12-04-record-coverage-vs-extracted-measure.py` | D6, #1274 | Yes (#1254–#1259) |
 | `2026-12-04-dispatch-page-scope-measure.py` | #1277, D12 | Yes (#1247–#1253) |
 | `2026-12-04-screen-shadow-acceptance-replay-measure.py` | B1, property 1 | Yes (PR #1265) |
 
-G1 sees only representations that were dispatched; G2's stored name signal undercounts names and
-uses a different basis from G1. Read each script's docstring before quoting it.
+G1 sees only representations that were dispatched, and reads today's files: 76 of the 425 productive
+units' files changed after their send (the loss on unchanged files is 72 of 349). 37 of the 98 lost
+units are in 15 districts whose school shares the district's name, where no name can match. G2's
+labelled population may be selected on the keyword signal. Read each script's docstring before
+quoting it.
 
 ## 9. Working agreements for this workstream
 
@@ -207,6 +210,9 @@ Beyond CLAUDE.md:
 - Subagents implement; the main session verifies by re-running in the main checkout. Agent
   worktrees have no `.venv`; nothing is symlinked into them from the main checkout; pushes go from
   the main checkout. Force-push is not used.
+- In an agent worktree the governance DB connects through built-in defaults, but the LCT DB
+  needs the main checkout's `.env`, which a worktree does not have and must not be given. Any
+  script that reads the LCT DB is therefore run by the main session, in the main checkout.
 - Council composition changes are human edits, except where Ian authorises one explicitly.
 - Every PR gets an independent review; every verified finding becomes an issue; one closing keyword
   per issue in the PR body.
