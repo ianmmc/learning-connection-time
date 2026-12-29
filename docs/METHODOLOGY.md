@@ -115,7 +115,9 @@ handling floating/merged bands + overlaps) into a `district_grade_minutes` table
 uses a separate lookup when that projection exists. For each scope, use projected gross or statutory
 minutes where usable. Otherwise look up the statutory fallback for the projected serving band, or the
 grade's canonical band if no serving band is available. If measured years fail the temporal blend window,
-recompute without measured minutes; human-vouched years are exempt from the window check. Weight by
+recompute without measured minutes; human-vouched years are left out of this per-grade window test (the
+SPED scopes apply a further window check to the representative year, see
+[SPED Baseline in the Window](#sped-baseline-in-the-window-exemption-retired-2026-10-31)). Weight by
 enrollment across the scope's grades and round to whole minutes. Keep the legacy result if the projection
 yields no result for the scope.
 Projection source labels are `per_grade_bell`, `per_grade_mixed` and `per_grade_statutory`; they count
