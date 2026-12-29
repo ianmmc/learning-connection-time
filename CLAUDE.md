@@ -173,20 +173,20 @@ watchdogs; each script's docstring carries its own check-map, so run the script 
 any summary of it.
 
 **Current status (2026-12-28): the Stage 5 refactor (epic #1139) is the active track; its first build
-step is in review.** Main `b12957a`. Plan of record:
+step (C1) is merged; its stored values wait on a re-ingest.** Main `d8cb05a`. Plan of record:
 `docs/technical-notes/production-quality-control-research/2026-12-05-stage5-flow-and-build-plan.md`
 (§4 is the live build table; the 2026-12-03 note is FROZEN); agreed flow:
 `docs/diagrams/LCT_Stage_5.drawio.xml`. Merged since 12-03: the flow drawing + plan (#1278), the
-plan corrections (#1279), the reviewed gate-signals measure (#1286). **Open: PR #1288** (step C1,
-record-grain coverage, #1274): CI green, independently reviewed, 6 of its 8 findings fixed in it,
-#1291 and #1297 left open by design, #1294 a decision. The screening council exists in SHADOW mode but
+plan corrections (#1279), the reviewed gate-signals measure (#1286), the 12-28 checkpoint (#1298), and **step C1, record-grain
+coverage (#1288)**: 6 of its 8 review findings fixed in it, #1291 and #1297 left open by design, #1294
+a decision; #1274 stays open until a re-ingest lets C1 be checked. The screening council exists in SHADOW mode but
 **has never produced a verdict**: both 2026-12-05 runs halted on the pinned DeepSeek provider (#1285;
 `screen_verdict` 0 rows, `screen_call` 6 failed rows, about $0.05 booked). **Hand-tagging at gate@5 is
 paused** (Ian, 2026-12-03). The **pipeline has not moved since 2026-08-26** (`batch_00058` at Stage 5;
 57 districts / 160 bands in `bell_schedules`; 35 of the 57 have every served band complete — the
 acceptance baseline). The LCT-core track (A, #1022 T6) is parked exactly where 12-01 left it. The repo
 lives on the external drive (path has a space). Baseline on main 2026-12-28: `lint-imports` **5 kept /
-0 broken**, `pytest -q -m "not integration"` **3346 passed, 1 skipped** (3372 / 1 on #1288), Node
+0 broken**, `pytest -q -m "not integration"` **3372 passed, 1 skipped** (main `d8cb05a`), Node
 **131**, govdb **425**; migrations 34/34; doctor 18 pass / 1 warn (merged local branches). #938
 (catalog drift) is the one red network test.
 
@@ -213,8 +213,7 @@ lives on the external drive (path has a space). Baseline on main 2026-12-28: `li
 start. A (#1022 T6) and B are parked.
 
 **S. Stage 5 refactor (epic #1139) — Ian spot-checks instead of tagging (REQ-168).**
-1. **Ian: merge #1288**, reading its "A bar that moved" section (blind rate restated 27 to 32 of 306,
-   reconciled unit by unit). Then **Ian: Stage 5 re-ingest** (`GETTING_STARTED` §3a) so existing records
+1. **Ian: Stage 5 re-ingest** (`GETTING_STARTED` §3a) so existing records
    carry `roster_coverage`; then `…/2026-12-05-record-coverage-stored-set-measure.py` checks stored vs
    derived (C1 prints NOTHING MEASURED until then). The re-ingest changes the `data` fingerprint of
    practically every record (#1294).
@@ -311,7 +310,7 @@ A1–A7). METHODOLOGY stays present-state and gains the scopes only at T10.
 **Resume essentials:** `source .venv/bin/activate` (the project `.venv` is the ONE env — the git hooks
 prefer it and the pre-push refuses a stale one, #955) · `pip install -r requirements.txt && pip install
 -e .` · `docker-compose up -d` (Docker Postgres 16.15 — never `brew services`) · verify with
-`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3346 passed, 1 skipped on main);
+`lint-imports` (expect 5 kept / 0 broken) + `pytest -q -m "not integration"` (3372 passed, 1 skipped on main);
 add `pytest -q -m govdb` (425) and `npm test` in `infrastructure/scraper` (131) when touching those
 layers. Console: `python3 -m infrastructure.acquisition.process_governance.server` → :8005 (scratch
 servers on **:8015**). Expected counts live in `GETTING_STARTED.md` §3 — their ONE home; §3a carries the
