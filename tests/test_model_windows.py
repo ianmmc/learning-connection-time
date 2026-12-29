@@ -1,8 +1,8 @@
 """REQ-174 (#714/#709) — per-model window accounting: the catalog, the clamp, the pre-flight
 refusal, the structural-400 classification, and the council-degraded marker.
 
-Values pinned here are the 2026-08-16 OpenRouter fetch recorded in MODEL_WINDOWS; the findings
-report (2026-08-16-714-709-context-accounting.md) carries the refresh command. The live cases:
+MODEL_WINDOWS_FETCHED dates the checked-in snapshot; the findings report
+(2026-08-16-714-709-context-accounting.md) carries the refresh command. The live cases:
 Orange 1201440 (both voters zeroed) and Memphis 4700148 (mistral 400) — the numbers in the
 mistral tests are those receipts' verbatim shapes.
 """
@@ -13,7 +13,8 @@ import pytest
 
 from infrastructure.acquisition.common.model_families import (
     DEGRADED_LOOPED, DEGRADED_REFUSED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
-    WINDOW_MARGIN_TOKENS, usable_output)
+    WINDOW_MARGIN_TOKENS, council_members, usable_output)
+from infrastructure.acquisition.stage6_handoff.councils import load_configs
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 from infrastructure.acquisition.process_governance.stage7_run import council_degraded
 from openai_fakes import sdk_error as _sdk_error  # noqa: E402  (#933: the REAL SDK's errors)
@@ -68,10 +69,10 @@ def test_1145_deepinfra_context_marker_uses_http_status():
 
 
 def test_windows_catalog_parity_with_family():
-    """A model cannot join the FAMILY catalog without its windows: councils.validate() forces
-    catalog membership, and this pin forces the windows to ride along — the drift that made
-    MAX_TOKENS_CEILING's premise silently false for three models cannot recur."""
-    assert set(MODEL_WINDOWS) == set(FAMILY)
+    """Require windows for family members except the delisted model kept for historical reads."""
+    assert set(MODEL_WINDOWS) == set(FAMILY) - {"google/gemini-2.5-flash"}
+    for cfg in load_configs().values():
+        assert set(council_members(cfg)) <= MODEL_WINDOWS.keys()
     for m, w in MODEL_WINDOWS.items():
         assert w["context"] > 0
         assert w["max_out"] is None or 0 < w["max_out"] <= w["context"]
@@ -669,7 +670,7 @@ class TestOverflowDegrades822:
         from infrastructure.acquisition.common.model_families import (
             council_ceiling, usable_output)
         wide_voters_narrow_judge = {
-            "id": "t", "voters": ["google/gemini-2.5-flash", "mistralai/mistral-large-2512"],
+            "id": "t", "voters": [GEMINI, "mistralai/mistral-large-2512"],
             "judge": "qwen/qwen3-235b-a22b-2507"}          # max_out 16,384 — the narrowest
         assert council_ceiling(wide_voters_narrow_judge, 1000) == \
             usable_output("qwen/qwen3-235b-a22b-2507", 1000)
@@ -677,8 +678,9 @@ class TestOverflowDegrades822:
 
     def test_p2_an_uncatalogued_member_makes_the_ceiling_unknown_not_infinite(self):
         from infrastructure.acquisition.common.model_families import council_ceiling
-        cfg = {"id": "t", "voters": ["google/gemini-2.5-flash", "who/unknown-model"],
+        cfg = {"id": "t", "voters": [GEMINI, "who/unknown-model"],
                "judge": "deepseek/deepseek-v3.2"}
+        assert set(council_members(cfg)) - MODEL_WINDOWS.keys() == {"who/unknown-model"}
         assert council_ceiling(cfg, 1000) is None
 
     def test_p4_the_output_estimate_has_exactly_one_implementation(self):

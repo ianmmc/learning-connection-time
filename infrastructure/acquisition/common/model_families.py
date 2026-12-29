@@ -55,34 +55,27 @@ def is_vision_capable(model_id: str) -> bool:
 
 # Per-model WINDOWS (#714/#709, REQ-174) — total context and max completion tokens, the inputs to
 # per-call output sizing (`openrouter.call`'s clamp). Fetched from the public OpenRouter catalog
-# (GET /api/v1/models: `context_length`, `top_provider.max_completion_tokens`) 2026-08-16; refresh
+# (GET /api/v1/models: `context_length`, `top_provider.max_completion_tokens`); refresh
 # with:  curl -s https://openrouter.ai/api/v1/models | jq '.data[]|{id,context_length,
 # top_provider}'.  Checked in rather than fetched at runtime: sizing must be deterministic and
 # test-visible (commandment #1), and the roster only changes via council-lab PRs anyway.
 # max_out None = the provider declares no separate completion cap (bounded by context alone).
 # The 2026-08-16 fetch falsified MAX_TOKENS_CEILING's premise for THREE of these (mistral-small
 # 16,384 completion AND 32,768 TOTAL context; the low-cost-text judge qwen3-235b 16,384) — the
-# Orange/Memphis 400s (#714/#709). `tests/test_model_windows.py` pins this dict's key-set to
-# FAMILY's, so a model can't join the catalog without its windows. #809: the hand-refreshed
-# snapshot needs a DETECTOR for the staleness it accepts (the premise above went stale silently
-# once already) — `tests/test_model_windows_integration.py` re-fetches nightly/locally and fails
-# with "refresh the catalog" on any value drift. Bump MODEL_WINDOWS_FETCHED with every refresh.
-MODEL_WINDOWS_FETCHED = "2026-08-22"
+# Orange/Memphis 400s (#714/#709). `tests/test_model_windows.py` pins the key-set to FAMILY's
+# except Gemini 2.5 Flash, which is delisted but still needed for historical reads. #809: the
+# hand-refreshed snapshot needs a DETECTOR for the staleness it accepts (the premise above went
+# stale silently once already) — `tests/test_model_windows_integration.py` re-fetches
+# nightly/locally and fails with "refresh the catalog" on any value drift. Bump
+# MODEL_WINDOWS_FETCHED with every refresh.
+MODEL_WINDOWS_FETCHED = "2026-12-29"
 MODEL_WINDOWS = {
-    "google/gemini-2.5-flash": {"context": 1_048_576, "max_out": 65_535},
     "google/gemini-2.5-flash-lite": {"context": 1_048_576, "max_out": 65_535},
     "mistralai/mistral-small-24b-instruct-2501": {"context": 32_768, "max_out": 16_384},
-    "mistralai/mistral-large-2512": {"context": 262_144, "max_out": None},
-    # 2026-08-22 refresh: max_out 65_536 -> 163_840, now EQUAL to its context — DeepSeek
-    # dropped the separate completion cap. Recorded as the provider states it (163_840),
-    # not as None: `None` means "declares no cap", and this declares one that happens to
-    # be non-binding. Effect on sizing is one-directional and safe — the clamp
-    # min(context - prompt - margin, max_out) now always binds on the context term, so a
-    # long extraction truncates less. No spend increase: output is billed per token
-    # EMITTED, not per max_tokens requested; a truncated extraction is the wasteful case.
-    "deepseek/deepseek-v3.2": {"context": 163_840, "max_out": 163_840},
+    "mistralai/mistral-large-2512": {"context": 262_144, "max_out": 209_715},
+    "deepseek/deepseek-v3.2": {"context": 163_840, "max_out": 147_456},
     "qwen/qwen3-235b-a22b-2507": {"context": 262_144, "max_out": 16_384},
-    "qwen/qwen3-vl-235b-a22b-instruct": {"context": 262_144, "max_out": 32_768},
+    "qwen/qwen3-vl-235b-a22b-instruct": {"context": 262_144, "max_out": 235_929},
     "qwen/qwen3.8-flash": {"context": 1_000_000, "max_out": 131_072},
     "openai/gpt-6-luna": {"context": 1_050_000, "max_out": 128_000},
 }
