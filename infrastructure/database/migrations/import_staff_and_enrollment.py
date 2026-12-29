@@ -27,7 +27,7 @@ project_root = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(project_root))
 
 from infrastructure.database.connection import session_scope, get_engine
-from infrastructure.utilities.common import ccd_education_unit_totals
+from infrastructure.utilities.common import CCD_GRADE_LABELS, ccd_education_unit_totals
 from infrastructure.utilities.data_guards import reconcile_total, require_match_coverage
 from infrastructure.utilities.school_year import NCES_PRIMARY_YEAR
 from infrastructure.utilities.source_manifest import ccd_year_folder
@@ -76,24 +76,10 @@ STAFF_CATEGORY_MAPPING = {
     "All Other Support Staff": "all_other_support_staff",
 }
 
-# Grade level mappings (from membership file GRADE column to our schema)
+# Grade level mappings (from membership file GRADE column to our schema; shared labels in common.CCD_GRADE_LABELS, #1086)
+_ENROLLMENT_SUFFIXES = ("prek", "kindergarten", *(f"grade_{n}" for n in range(1, 14)), "ungraded")
 GRADE_MAPPING = {
-    "Pre-Kindergarten": "enrollment_prek",
-    "Kindergarten": "enrollment_kindergarten",
-    "Grade 1": "enrollment_grade_1",
-    "Grade 2": "enrollment_grade_2",
-    "Grade 3": "enrollment_grade_3",
-    "Grade 4": "enrollment_grade_4",
-    "Grade 5": "enrollment_grade_5",
-    "Grade 6": "enrollment_grade_6",
-    "Grade 7": "enrollment_grade_7",
-    "Grade 8": "enrollment_grade_8",
-    "Grade 9": "enrollment_grade_9",
-    "Grade 10": "enrollment_grade_10",
-    "Grade 11": "enrollment_grade_11",
-    "Grade 12": "enrollment_grade_12",
-    "Grade 13": "enrollment_grade_13",
-    "Ungraded": "enrollment_ungraded",
+    **{label: f"enrollment_{suffix}" for label, suffix in zip(CCD_GRADE_LABELS, _ENROLLMENT_SUFFIXES, strict=True)},
     "Adult Education": "enrollment_adult_ed",
 }
 

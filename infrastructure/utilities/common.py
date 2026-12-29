@@ -220,6 +220,32 @@ EDUCATION_UNIT_TOTAL = 'Education Unit Total'
 # divided by (the SPED baseline denominator since 2017-18). A DIFFERENT row, not a respelling.
 EDUCATION_UNIT_TOTAL_MINUS_ADULT = 'Derived - Education Unit Total minus Adult Education Count'
 
+# The 16 CCD membership GRADE labels shared by the school and LEA importers (Pre-K through Grade 13
+# plus Ungraded; the LEA importer adds 'Adult Education' for its own schema; #1086).
+CCD_GRADE_LABELS = (
+    'Pre-Kindergarten',
+    'Kindergarten',
+    *(f'Grade {n}' for n in range(1, 14)),
+    'Ungraded',
+)
+
+
+def ccd_strip_indicator(df: pd.DataFrame) -> pd.Series:
+    """Normalize a CCD file's TOTAL_INDICATOR column (#308: stray whitespace in vintage files)."""
+    return df['TOTAL_INDICATOR'].str.strip()
+
+
+def ccd_indicator_rows(df: pd.DataFrame, indicator: str,
+                       columns: tuple[str, ...], *,
+                       indicators: Optional[pd.Series] = None) -> pd.DataFrame:
+    """Select the rows of a CCD file whose normalized TOTAL_INDICATOR equals `indicator`, as `columns`.
+
+    The ONE strip-and-match rule for TOTAL_INDICATOR (#308: stray whitespace in vintage files
+    silently dropped every district; #1086). Pass `indicators` from `ccd_strip_indicator(df)` to
+    reuse one strip across vocabulary validation and multiple selections on the same chunk."""
+    ti = ccd_strip_indicator(df) if indicators is None else indicators
+    return df.loc[ti == indicator, list(columns)].copy()     # only the needed columns, not a 15-column copy (#1091)
+
 
 def ccd_education_unit_totals(membership: pd.DataFrame, indicator: str = EDUCATION_UNIT_TOTAL,
                               columns: tuple = ('LEAID', 'STUDENT_COUNT')) -> pd.DataFrame:
@@ -228,8 +254,7 @@ def ccd_education_unit_totals(membership: pd.DataFrame, indicator: str = EDUCATI
     The ONE reader of those rows, carrying both hard-won guards: the TOTAL_INDICATOR is stripped before the
     match (stray whitespace in vintage files silently dropped every district, issue #308) and a duplicate
     LEAID keeps the first row (it would Cartesian-multiply any join on LEAID, issue #427)."""
-    mask = membership['TOTAL_INDICATOR'].str.strip() == indicator
-    totals = membership.loc[mask, list(columns)].copy()     # the 2 columns, not a 15-column copy (#1091)
+    totals = ccd_indicator_rows(membership, indicator, columns)
     dupes = int(totals['LEAID'].duplicated().sum())
     if dupes:
         logger.warning(f"  Dropping {dupes} duplicate LEAID {indicator!r} rows (keeping first)")

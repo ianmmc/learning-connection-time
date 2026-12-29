@@ -65,7 +65,13 @@ sys.path.insert(0, str(project_root))
 from infrastructure.database.connection import session_scope  # noqa: E402
 from infrastructure.database.models import CCDSchoolStaffing, DataLineage, District  # noqa: E402
 from infrastructure.utilities import source_manifest  # noqa: E402
-from infrastructure.utilities.common import EDUCATION_UNIT_TOTAL, EDUCATION_UNIT_TOTAL_MINUS_ADULT  # noqa: E402
+from infrastructure.utilities.common import (  # noqa: E402
+    CCD_GRADE_LABELS,
+    EDUCATION_UNIT_TOTAL,
+    EDUCATION_UNIT_TOTAL_MINUS_ADULT,
+    ccd_indicator_rows,
+    ccd_strip_indicator,
+)
 from infrastructure.utilities.data_guards import (  # noqa: E402
     DataGuardError,
     TotalReconciliation,
@@ -102,15 +108,9 @@ MEMBERSHIP_INDICATORS = {
     EDUCATION_UNIT_TOTAL,
 }
 STAFF_INDICATORS = {EDUCATION_UNIT_TOTAL}
-# The 16 stored grades, keyed by the CCD GRADE label. The LEA importer's GRADE_MAPPING spells the same
-# labels for its enrollment_* columns; tests/test_import_ccd_school_staffing.py pins the two key sets to
-# each other (#1086).
-GRADE_COLUMN = {
-    "Pre-Kindergarten": "memb_pk",
-    "Kindergarten": "memb_kg",
-    **{f"Grade {n}": f"memb_{n:02d}" for n in range(1, 14)},
-    "Ungraded": "memb_ug",
-}
+# The 16 stored grades, keyed by the shared CCD GRADE labels (one home: common.CCD_GRADE_LABELS; #1086).
+_GRADE_SUFFIXES = ("pk", "kg", *(f"{n:02d}" for n in range(1, 14)), "ug")
+GRADE_COLUMN = {label: f"memb_{suffix}" for label, suffix in zip(CCD_GRADE_LABELS, _GRADE_SUFFIXES, strict=True)}
 # Subtotal-4 grades the table has no column for. 'Not Specified' is the grade-unknown residual NCES
 # derives per school (Education Unit Total − Σ graded rows; DMS_FLAG 'Derived', 0 at all but a handful
 # of Wisconsin schools carrying 1 student each), so it is part of the reconciled sum. 'Adult Education'
@@ -308,12 +308,12 @@ def read_staff(stream, year: str) -> dict[str, dict]:
     cols = ["SCHOOL_YEAR", "NCESSCH", "LEAID", "TEACHERS", "TOTAL_INDICATOR", "DMS_FLAG"]
     df = _read(stream, cols)
     _check_year(df["SCHOOL_YEAR"], year, label="059")
-    df["TOTAL_INDICATOR"] = df["TOTAL_INDICATOR"].str.strip()
-    _unknown(df["TOTAL_INDICATOR"], STAFF_INDICATORS, label="059 TOTAL_INDICATOR")
+    ti = ccd_strip_indicator(df)
+    _unknown(ti, STAFF_INDICATORS, label="059 TOTAL_INDICATOR")
     _unknown(df["DMS_FLAG"], DMS_FLAGS, label="059 DMS_FLAG")
-    require_labels_seen(STAFF_INDICATORS, _seen(df["TOTAL_INDICATOR"]), label="059 TOTAL_INDICATOR")
+    require_labels_seen(STAFF_INDICATORS, _seen(ti), label="059 TOTAL_INDICATOR")
     require_labels_seen({REPORTED}, _seen(df["DMS_FLAG"]), label="059 DMS_FLAG")
-    df = df[df["TOTAL_INDICATOR"] == EDUCATION_UNIT_TOTAL]
+    df = ccd_indicator_rows(df, EDUCATION_UNIT_TOTAL, ("NCESSCH", "LEAID", "TEACHERS", "DMS_FLAG"), indicators=ti)
     _unique(df["NCESSCH"], label="059 staff")
     _require_shape(df["NCESSCH"], NCESSCH_RE, label="059 NCESSCH")
     fte = _numbers(df["TEACHERS"], label="059 TEACHERS", ids=df["NCESSCH"])
@@ -334,16 +334,18 @@ def read_membership(stream, year: str, *, chunksize: int = 2_000_000) -> tuple[d
     seen_ti, seen_grade, seen_flag = set(), set(), set()
     for chunk in _read(stream, cols, chunksize=chunksize):
         _check_year(chunk["SCHOOL_YEAR"], year, label="052")
-        chunk["TOTAL_INDICATOR"] = chunk["TOTAL_INDICATOR"].str.strip()
-        _unknown(chunk["TOTAL_INDICATOR"], MEMBERSHIP_INDICATORS, label="052 TOTAL_INDICATOR")
+        ti = ccd_strip_indicator(chunk)
+        _unknown(ti, MEMBERSHIP_INDICATORS, label="052 TOTAL_INDICATOR")
         _unknown(chunk["DMS_FLAG"], DMS_FLAGS, label="052 DMS_FLAG")
-        seen_ti |= _seen(chunk["TOTAL_INDICATOR"])
+        seen_ti |= _seen(ti)
         seen_flag |= _seen(chunk["DMS_FLAG"])
-        s = chunk[chunk["TOTAL_INDICATOR"] == SUBTOTAL_BY_GRADE]
+        s = ccd_indicator_rows(
+            chunk, SUBTOTAL_BY_GRADE, ("NCESSCH", "LEAID", "GRADE", "STUDENT_COUNT", "DMS_FLAG"), indicators=ti)
         _unknown(s["GRADE"], GRADE_VOCAB, label="052 GRADE (Subtotal 4)")
         seen_grade |= _seen(s["GRADE"])
-        sub.append(s[["NCESSCH", "LEAID", "GRADE", "STUDENT_COUNT", "DMS_FLAG"]])
-        ref.append(chunk[chunk["TOTAL_INDICATOR"] == EDUCATION_UNIT_TOTAL_MINUS_ADULT][["NCESSCH", "STUDENT_COUNT"]])
+        sub.append(s)
+        ref.append(ccd_indicator_rows(
+            chunk, EDUCATION_UNIT_TOTAL_MINUS_ADULT, ("NCESSCH", "STUDENT_COUNT"), indicators=ti))
     require_labels_seen({SUBTOTAL_BY_GRADE, EDUCATION_UNIT_TOTAL_MINUS_ADULT}, seen_ti, label="052 TOTAL_INDICATOR")
     require_labels_seen(set(GRADE_COLUMN), seen_grade, label="052 GRADE (Subtotal 4)")
     require_labels_seen({REPORTED}, seen_flag, label="052 DMS_FLAG")
