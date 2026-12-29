@@ -85,6 +85,26 @@ class TestExclusionsView:
                        "/api/exclusions", 'data-group-panel="exclusions"'):
             assert marker in js, f"settings.js lost the Exclusions marker {marker!r}"
 
+    def test_no_domain_districts_sort_by_state_then_case_folded_name(self, monkeypatch):
+        from infrastructure.acquisition.process_governance import server as SRV
+
+        pool = {did: {"name": name, "state": state, "website": ""}
+                for did, name, state in [
+                    ("6", "Blue Water Middle College", "AL"),
+                    ("5", "Bentonville School District", "AL"),
+                    ("4", "BENTONVILLE SCHOOL DISTRICT", "AL"),
+                    ("3", "Baldwin County", "AL"),
+                    ("2", "BENTONVILLE SCHOOL DISTRICT", "AL"),
+                    ("1", "A District", "ID"),
+                ]}
+        monkeypatch.setattr(SRV.SS_SAMPLING, "latest_nces_year", lambda: "2024_25")
+        monkeypatch.setattr(SRV.Q1, "eligible_pool", lambda year, registry: (pool, {}, []))
+
+        r = _client().get("/api/exclusions")
+        assert r.status_code == 200
+        assert [d["district_id"] for d in r.json()["no_domain"]["districts"]] == [
+            "3", "2", "4", "5", "6", "1"]
+
     def test_gate1_receipt_is_collapsed_not_removed(self):
         js = (STATIC / "gate1.js").read_text()
         assert 'data-feat="domain-excluded-collapsed"' in js

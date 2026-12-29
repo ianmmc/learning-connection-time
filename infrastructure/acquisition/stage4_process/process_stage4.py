@@ -39,6 +39,7 @@ import json
 import re
 import subprocess
 from pathlib import Path
+from time import monotonic_ns
 from urllib.parse import unquote
 
 from infrastructure.acquisition.common import batch_guard as BG
@@ -329,6 +330,17 @@ def run_tesseract_multi(image_paths: list[Path]) -> str:
 
 # ---------------- per-record processing ----------------
 
+def _timed(fn, *args):
+    """Keep failed attempts in the cost sample; exclude metrics and text-file writes."""
+    start = monotonic_ns()
+    try:
+        result = fn(*args)
+    except Exception as e:
+        elapsed = monotonic_ns() - start
+        return None, f"{type(e).__name__}: {e}", elapsed / 1_000_000
+    return result, None, (monotonic_ns() - start) / 1_000_000
+
+
 def process_record(rec: dict, record_dir: Path) -> dict:
     """Build the texts[] list for one captures.json record -- every kept tool run against
     every applicable input it has, unconditionally; every attempt (success, below-bar, or
@@ -339,7 +351,8 @@ def process_record(rec: dict, record_dir: Path) -> dict:
     files = {k: v for k, v in (rec.get("files") or {}).items() if isinstance(v, str) and v}
     texts: list[dict] = []
 
-    def add(source: str, text: str | None, error: str | None, text_file: str | None, write: bool):
+    def add(source: str, text: str | None, error: str | None, text_file: str | None, write: bool,
+            elapsed_ms=None, rasterize_elapsed_ms=None):
         n_chars, n_times = metrics(text)
         usable = is_usable(text) if error is None else False
         if write and error is None and text_file:
@@ -348,7 +361,20 @@ def process_record(rec: dict, record_dir: Path) -> dict:
                   "n_chars": n_chars, "n_times": n_times, "usable": usable}
         if error:
             entry["error"] = error
+        if elapsed_ms is not None:
+            entry["elapsed_ms"] = elapsed_ms
+        if rasterize_elapsed_ms is not None:
+            entry["rasterize_elapsed_ms"] = rasterize_elapsed_ms
         texts.append(entry)
+
+    def attempt(source, fn, arg, rasterize_elapsed_ms=None):
+        text, error, elapsed = _timed(fn, arg)
+        try:
+            add(source, text, error, f"{source}.txt", write=True,
+                elapsed_ms=elapsed, rasterize_elapsed_ms=rasterize_elapsed_ms)
+        except Exception as e:
+            add(source, None, f"{type(e).__name__}: {e}", None, write=False,
+                elapsed_ms=elapsed, rasterize_elapsed_ms=rasterize_elapsed_ms)
 
     # 1. Pre-existing Stage-3 / Drive-export files -- referenced directly, never rewritten.
     for key, source in (("txt", "txt"), ("md", "md"), ("csv", "csv")):
@@ -370,45 +396,31 @@ def process_record(rec: dict, record_dir: Path) -> dict:
     has_pdf = pdf_path is not None and pdf_path.exists()
     if has_pdf:
         for tool_name, fn in PDF_TOOLS:
-            try:
-                add(tool_name, fn(pdf_path), None, f"{tool_name}.txt", write=True)
-            except Exception as e:
-                add(tool_name, None, f"{type(e).__name__}: {e}", None, write=False)
+            attempt(tool_name, fn, pdf_path)
 
     # 3a. Existing browser screenshot (html-kind) -- OCR unconditionally.
     if "png" in files:
         png_path = record_dir / files["png"]
-        try:
-            add("tesseract_screenshot", run_tesseract(png_path), None,
-                "tesseract_screenshot.txt", write=True)
-        except Exception as e:
-            add("tesseract_screenshot", None, f"{type(e).__name__}: {e}", None, write=False)
+        attempt("tesseract_screenshot", run_tesseract, png_path)
 
     # 3b. A direct image download ('bin' that isn't a PDF) -- OCR unconditionally.
     bin_file = files.get("bin")
     if bin_file and not bin_file.lower().endswith(".pdf"):
         if bin_file.lower().endswith(IMAGE_EXTS):
             img_path = record_dir / bin_file
-            try:
-                add("tesseract_image", run_tesseract(img_path), None,
-                    "tesseract_image.txt", write=True)
-            except Exception as e:
-                add("tesseract_image", None, f"{type(e).__name__}: {e}", None, write=False)
+            attempt("tesseract_image", run_tesseract, img_path)
         else:
             add("tesseract_image", None, f"unhandled bin format: {bin_file}", None, write=False)
 
     # 3c. A fresh rasterization of any PDF present -- OCR unconditionally, even when 3a
     # already ran (print-CSS reflow can make these genuinely different inputs).
     if has_pdf:
-        try:
-            pages = rasterize(pdf_path, record_dir)
-            if pages:
-                add("tesseract_raster", run_tesseract_multi(pages), None,
-                    "tesseract_raster.txt", write=True)
-            else:
-                add("tesseract_raster", None, "pdftoppm produced no pages", None, write=False)
-        except Exception as e:
-            add("tesseract_raster", None, f"{type(e).__name__}: {e}", None, write=False)
+        pages, error, elapsed = _timed(rasterize, pdf_path, record_dir)
+        if pages:
+            attempt("tesseract_raster", run_tesseract_multi, pages, rasterize_elapsed_ms=elapsed)
+        else:
+            add("tesseract_raster", None, error or "pdftoppm produced no pages", None,
+                write=False, rasterize_elapsed_ms=elapsed)
 
     out = {"url": rec["url"], "hash": rec["hash"],
            "usable": any(t["usable"] for t in texts), "texts": texts}

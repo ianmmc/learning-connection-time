@@ -176,13 +176,20 @@ async def _lifespan(app):
 app = FastAPI(title="Stage 5 Review", lifespan=_lifespan)
 
 
+def _display_name_order(column: str, direction: str = "ASC") -> str:
+    # Don't rely on libc to ignore case or break ties between case variants.
+    return f'lower({column}) COLLATE "C" {direction} NULLS LAST, {column} COLLATE "C" ASC'
+
+
 @app.get("/api/tree")
 def tree():
     """Districts -> records for the left column. Records carry tier + label status +
     cluster grouping (NOT the category hypothesis — that stays hidden until labeled)."""
     out = []
     with gdb.session_scope() as con:
-        districts = con.execute(text("SELECT * FROM district ORDER BY name, district_id")).mappings().all()
+        districts = con.execute(text(
+            f"SELECT * FROM district ORDER BY {_display_name_order('name')}, district_id"
+        )).mappings().all()
         # #662 decision 4 (Ian, 2026-07-26): carry the capture's SOURCE so gate@5 can BADGE an
         # injected `gt://` representation instead of silently filtering it. Selected as a plain
         # column and compared in Python against the constant — re-spelling arm 2's
@@ -482,7 +489,7 @@ _GROUP_COLS = {"none": None, "pipeline_state": "d.pipeline_state", "state": "d.s
 # "recent" = the latest activity of ANY kind: stage progression OR a label edit (the completion log is
 # coarse, so label.updated_at carries the per-URL judgments the user wants reflected). GREATEST ignores NULLs.
 _RECENT = "GREATEST(ev.last_event, lbl.last_label)"
-_SORT_COLS = {"attention": "d.attention_score", "name": "d.name", "enrollment": "dt.enrollment_k12",
+_SORT_COLS = {"attention": "d.attention_score", "name": None, "enrollment": "dt.enrollment_k12",
               "schools": "d.nces_school_count", "recent": _RECENT, "first_seen": "ev.first_seen"}
 
 
@@ -515,6 +522,8 @@ def stage5_districts(
     scol = _SORT_COLS.get(sort, "d.attention_score")
     order = "ASC" if dir == "asc" else "DESC"
     nulls = "NULLS LAST" if order == "DESC" else "NULLS FIRST"
+    ordering = (_display_name_order("d.name", order) if scol is None
+                else f"{scol} {order} {nulls}, {_display_name_order('d.name')}")
     where, params = ["1=1"], {"lim": limit, "off": offset}
     if hide_resolved:
         where.append("(d.pipeline_state IS DISTINCT FROM 'complete')")
@@ -571,7 +580,7 @@ def stage5_districts(
                               JOIN label l ON l.rec_key=r.rec_key WHERE l.status!='unlabeled'
                               GROUP BY r.district_id) lbl ON lbl.district_id = d.district_id
             WHERE {' AND '.join(where)}
-            ORDER BY {scol} {order} {nulls}, d.name ASC
+            ORDER BY {ordering}, d.district_id
             LIMIT :lim OFFSET :off"""), params).mappings().all()
         dids = [r["district_id"] for r in drows]
         total = drows[0]["total_count"] if drows else 0
@@ -898,7 +907,7 @@ def _exclusions_snapshot(year):
           "website": info["website"]}
          for did, info in pool.items()
          if not is_scoping_domain(domain_of(info["website"]))),
-        key=lambda e: (e["state"], e["name"]))
+        key=lambda e: (e["state"], (e["name"] or "").lower(), e["name"] or "", e["district_id"]))
     by_state = {}
     for e in no_domain:
         by_state[e["state"]] = by_state.get(e["state"], 0) + 1
@@ -1071,7 +1080,8 @@ async def followup_resolve(flag_id: int, payload: dict):
 def views_list(actor: str = "ian"):
     with gdb.session_scope() as con:
         rows = con.execute(text("SELECT id, name, config_json, created_at FROM saved_view "
-                                "WHERE actor=:a ORDER BY name"), {"a": actor}).mappings().all()
+                                f"WHERE actor=:a ORDER BY {_display_name_order('name')}, id"),
+                           {"a": actor}).mappings().all()
     return [{"id": r["id"], "name": r["name"], "config": json.loads(r["config_json"] or "{}"),
              "created_at": r["created_at"]} for r in rows]
 
