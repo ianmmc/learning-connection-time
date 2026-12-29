@@ -3,6 +3,10 @@ capture tree + monkeypatched council/district-dir lookups. Covers the PNG-only p
 preferred, else any *.png, never .webp/.jpg/.jpeg) and the distinct handoff_hash (the resume-collision
 fix: sharing a hash with the source text handoff made run_council_streaming skip every image-pass
 district, since resume keys off handoff_hash and the text run had already persisted all of them)."""
+from copy import deepcopy
+
+import pytest
+
 from infrastructure.acquisition.process_governance import stage7_run as R7
 
 
@@ -69,6 +73,22 @@ def test_variant_gets_a_distinct_handoff_hash(tmp_path, monkeypatch):
     assert v["handoff_hash"] != DOC["handoff_hash"]
     assert v["run_kind"] == "probe"          # #148: flagged a probe, keeping it out of the console
     assert "run_kind" not in DOC             # the source (production) doc is untouched
+
+
+@pytest.mark.parametrize("rec_key", ["malformed_key", "D1:"])
+def test_malformed_key_does_not_abort_image_variant(tmp_path, monkeypatch, capsys, rec_key):
+    monkeypatch.setattr(R7.paths, "RAW_CAPTURES", tmp_path)
+    tree = _make_tree(tmp_path)
+    (tmp_path / "D1" / "captures" / "stray.png").write_bytes(b"x")
+    monkeypatch.setattr(R7, "district_dirs", lambda ids: tree)
+    monkeypatch.setattr(R7.C6, "load_configs", _fake_councils)
+    doc = deepcopy(DOC)
+    doc["districts"][0]["records"].insert(0, {"rec_key": rec_key})
+    variant = R7.image_handoff_variant(doc)
+
+    assert variant == R7.image_handoff_variant(DOC)
+    assert doc["districts"][0]["records"][0] == {"rec_key": rec_key}
+    assert rec_key in capsys.readouterr().err
 
 
 def test_custom_council_id_reflected_in_hash_and_routing(tmp_path, monkeypatch):

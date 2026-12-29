@@ -8,6 +8,7 @@ filtering (district stays visible), the flag→attention jump, and saved-view CR
 import pytest
 from sqlalchemy import text
 
+from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.stage5_filter import models  # noqa: F401  (registers precious tables)
 from infrastructure.acquisition.stage5_filter import build_signals as BS  # ensure_signal_schema
@@ -58,6 +59,7 @@ def client():
     gdb.init_precious_schema()                 # precious model tables (label/followup_flag/saved_view/…)
     with gdb.session_scope() as con:
         BS.ensure_signal_schema(con)           # district/record/… signal tables (not models) — fresh-DB safe
+        CI.ensure_cache_schema(con)            # capture provenance join in both district lists
         _seed(con)
     try:
         yield TestClient(server.app)
@@ -85,6 +87,39 @@ def test_attention_first_and_grouping(client):
     # the high district outranks the low one in the flat order
     flat = [d["district_id"] for g in body["groups"] for d in g["districts"]]
     assert flat.index(DH) < flat.index(DL)
+
+
+@pytest.mark.parametrize(("path", "params", "order"), [
+    ("/api/tree", {}, (0, 1, 2, 3, 4)),
+    ("/api/stage5/districts", {"sort": "name", "dir": "asc"}, (0, 1, 2, 3, 4)),
+    ("/api/stage5/districts", {"sort": "name", "dir": "desc"}, (3, 1, 2, 0, 4)),
+    ("/api/stage5/districts", {"sort": "attention"}, (0, 1, 2, 3, 4)),
+    ("/api/views", {"actor": "zz-name-order"}, (0, 1, 2, 3)),
+])
+def test_console_name_order(client, path, params, order):
+    names = ("Baldwin County", "BENTONVILLE SCHOOL DISTRICT", "Bentonville School District",
+             "Blue Water Middle College", None)
+    ids = tuple(f"ZZNAME{i}" for i in range(len(names)))
+    with gdb.session_scope() as con:
+        for i in reversed(range(len(names))):
+            con.execute(text("INSERT INTO district (district_id, name, attention_score) "
+                             "VALUES (:id, :name, 50)"), {"id": ids[i], "name": names[i]})
+            if names[i] is not None:
+                con.execute(text("INSERT INTO saved_view (actor, name) VALUES ('zz-name-order', :name)"),
+                            {"name": names[i]})
+    try:
+        response = client.get(path, params=params)
+        assert response.status_code == 200
+        rows = response.json()
+        if path == "/api/stage5/districts":
+            rows = [d for g in rows["groups"] for d in g["districts"]]
+        if path != "/api/views":
+            rows = [r for r in rows if r["district_id"] in ids]
+        assert [r["name"] for r in rows] == [names[i] for i in order]
+    finally:
+        with gdb.session_scope() as con:
+            con.execute(text("DELETE FROM saved_view WHERE actor='zz-name-order'"))
+            con.execute(text("DELETE FROM district WHERE district_id = ANY(:ids)"), {"ids": list(ids)})
 
 
 def test_hide_resolved_drops_complete_districts(client):

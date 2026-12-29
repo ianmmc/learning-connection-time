@@ -509,6 +509,29 @@ def test_execute_alternate_dispatch_depth_guard_blocks(gov_session, monkeypatch)
 
 
 @govdb
+def test_execute_endpoint_refuses_all_skipped_bundle(gov_session, monkeypatch):
+    """#449: the console must receive a refusal, never a successful zero-count bundle."""
+    from fastapi.testclient import TestClient
+
+    from infrastructure.acquisition.process_governance import server
+
+    gdb.init_precious_schema()
+    request = _M7.ExtractionRequest(district_id="ZZ449", handoff_hash="h449", altitude="representation",
+                                    route="7->6", target="ZZ449:retired", reason="test", status="approved")
+    gov_session.add(request)
+    gov_session.flush()
+    monkeypatch.setattr(EX.REL, "load_district", lambda s, did: {"district_id": did})
+    monkeypatch.setattr(EX.REL, "load_records_by_key", lambda s, keys: [])
+    execute = EX.execute_alternate_dispatch
+    monkeypatch.setattr(server.EX, "execute_alternate_dispatch",
+                        lambda rid, **kw: execute(rid, session=gov_session, **kw))
+
+    r = TestClient(server.app).post(f"/api/extract/execute/{request.request_id}", json={})
+    assert r.status_code == 409
+    assert r.json()["detail"] == "no dispatchable alternate across the 1 approved 7->6(s)"
+
+
+@govdb
 def test_bundle_multiple_7to6_into_one_round(gov_session, monkeypatch):
     """#153 — two approved 7->6s for one district ride ONE handoff and share ONE executed_ref (one
     round), and each record picks its yield-ranked alternate."""
