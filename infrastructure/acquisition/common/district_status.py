@@ -24,6 +24,7 @@ stays eligible for redraw (e.g. after a queue-time bug fix).
 Schema reference: data/acquisition/status/district_status.example.json
 Doc: docs/ACQUISITION_PIPELINE.md (Stage 1), docs/technical-notes/PIPELINE_GOVERNANCE_AND_STATE.md §3
 """
+import hashlib
 import json
 import re
 from datetime import datetime, timezone
@@ -130,12 +131,84 @@ INSERT_STATE_EVENT = text(
 
 
 
+# #1303: CREATE OR REPLACE VIEW takes ACCESS EXCLUSIVE even when the view is unchanged, so it waits
+# behind any open reader (and queues later readers behind it). The view comment stamps both the
+# source's sha256 and the installed pg_get_viewdef's sha256; re-issue the DDL only when both still
+# match and the view still reads the state_event table that currently resolves. An older checkout
+# replacing the view is therefore detected even though it leaves our comment in place.
+_VIEW_COMMENT_PREFIX = "definition-sha256:"
+_CURRENT_STATE_VIEW_LOCK = 1303   # advisory-lock key (the issue number; unused elsewhere)
+
+
+def _sha256(value: str) -> str:
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def _deparse_viewdef(s, view_oid):
+    """pg_get_viewdef for the resolved OID under fixed settings, so the hash does not depend on the
+    caller's search_path or quote_all_identifiers (mixed sessions would otherwise churn the view).
+    Restores the caller's transaction-local settings for the following DDL."""
+    search_path, quote_all = s.execute(text(
+        "SELECT current_setting('search_path'), current_setting('quote_all_identifiers')")).one()
+    s.execute(text(
+        "SELECT set_config('search_path', 'pg_catalog', true), "
+        "       set_config('quote_all_identifiers', 'off', true)"))
+    try:
+        return s.execute(
+            text("SELECT pg_get_viewdef(CAST(:oid AS oid))"), {"oid": view_oid}).scalar()
+    finally:
+        s.execute(text(
+            "SELECT set_config('search_path', :search_path, true), "
+            "       set_config('quote_all_identifiers', :quote_all, true)"),
+            {"search_path": search_path, "quote_all": quote_all})
+
+
+def _read_current_view(s):
+    """(comment, installed-definition sha256, depends on resolved state_event) for current_state in
+    current_schema(); (None, None, False) when absent. Resolves the view and state_event in the
+    caller's context, then deparses the resolved view OID under fixed settings; no view lock."""
+    row = s.execute(text(
+        "SELECT obj_description(c.oid, 'pg_class'), c.oid, c.relkind = 'v', "
+        "       EXISTS (SELECT 1 FROM pg_depend d JOIN pg_rewrite r ON r.oid = d.objid "
+        "               WHERE d.classid = 'pg_rewrite'::regclass AND r.ev_class = c.oid "
+        "                 AND d.refclassid = 'pg_class'::regclass "
+        "                 AND d.refobjid = to_regclass('state_event')) "
+        "FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace "
+        "WHERE n.nspname = current_schema() AND c.relname = 'current_state'")).first()
+    if row is None:
+        return None, None, False
+    comment, view_oid, is_view, depends = row
+    viewdef = _deparse_viewdef(s, view_oid) if is_view else None
+    installed = _sha256(viewdef) if viewdef is not None else None
+    return comment, installed, bool(depends)
+
+
+def _view_is_current(s) -> bool:
+    comment, installed, depends = _read_current_view(s)
+    if not depends or installed is None:
+        return False
+    return comment == f"{_VIEW_COMMENT_PREFIX}{_sha256(CURRENT_STATE_VIEW)}:{installed}"
+
+
 def ensure_schema() -> None:
-    """Create the precious state_event table (never dropped) + the current_state view, if absent.
-    Idempotent. Called at the top of load()/save() so the stage scripts need no separate setup."""
+    """Create the precious state_event table (never dropped) + the current_state view, if absent or if
+    its definition changed. Idempotent. Called at the top of load()/save() so the stage scripts need
+    no separate setup; the steady state takes no view lock. Overlapping code versions share this
+    view: a process running older code can replace it without updating the stamp, so the installed
+    definition must still match too."""
     StateEvent.__table__.create(gdb.get_engine(), checkfirst=True)
     with gdb.session_scope() as s:
+        if _view_is_current(s):
+            return
+        # Concurrent refreshers take turns and re-check: the first stamps the new definition, the
+        # rest see it and skip the DDL. Only this refresh path locks; steady state takes no lock.
+        s.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _CURRENT_STATE_VIEW_LOCK})
+        if _view_is_current(s):
+            return
         s.execute(text(CURRENT_STATE_VIEW))
+        installed = _read_current_view(s)[1]
+        want = f"{_VIEW_COMMENT_PREFIX}{_sha256(CURRENT_STATE_VIEW)}:{installed}"
+        s.execute(text(f"COMMENT ON VIEW current_state IS '{want}'"))
 
 
 # ----------------------------- in-memory registry ops (NO DB — pure dict) -----------------------------
