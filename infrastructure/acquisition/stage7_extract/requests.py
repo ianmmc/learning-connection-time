@@ -23,7 +23,8 @@ detection is still valid and is exactly how we test this logic against a known c
 from __future__ import annotations
 
 from infrastructure.acquisition.common.model_families import (
-    DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_LOOPED, DEGRADED_TRUNCATED, DEGRADED_UNAVAILABLE,
+    DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_LOOPED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED,
+    DEGRADED_UNAVAILABLE,
     rep_degraded_kinds, strongest_kind)
 
 BANDS = ("elementary", "middle", "high")
@@ -300,9 +301,15 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
     # telemetry rollup reads — an overflow-only rep counted as degraded in telemetry but explained
     # here as ordinary barren was two counters disagreeing about the same population.
     degraded_kinds: dict = {}
+    transient_records = set()
     nameless_now = set()
     for rep in result.get("reps", []):
         kinds = rep_degraded_kinds(rep)
+        # #1145: transient failure is diagnostic only. Do not feed it into remedy selection
+        # or suppression counts (including when a sibling carries judge_unavailable).
+        if DEGRADED_TRANSIENT in kinds:
+            transient_records.add(rep["rec_key"])
+            kinds.remove(DEGRADED_TRANSIENT)
         if kinds:
             degraded_kinds.setdefault(rep["rec_key"], []).extend(kinds)
         if rep.get("nameless_yield"):
@@ -409,6 +416,9 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
                      if kind == DEGRADED_TRUNCATED else
                      "council-degraded (a voter's context window refused the rep — the zero is "
                      "NOT evidence the document is empty): ") if degraded else "")
+        if not degraded and rec_key in transient_records:
+            deg_note = ("a voter's call failed with a transient error — the zero is not evidence "
+                        "about the document: ")
         if alts:
             ranked = rank_alternates(alts)   # #155: best-first (higher-yield text before vision)
             reqs.append({

@@ -158,7 +158,7 @@ Last verified 2026-10-29 (post-merge of the #931→#942 stack): CI run `40931091
 differ for environmental reasons, so the figure that must agree is the TOTAL (passed + skipped).
 
 ```bash
-pytest -q -m "not integration"    # local 2026-12-28 (main d8cb05a): 3372 passed, 1 skipped (total 3373). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
+pytest -q -m "not integration"    # local 2026-12-28 (#1145 branch): 3404 passed, 1 skipped (total 3405). CI last verified at 9cfa49f: 2555 + 6 skipped (total 2561) — re-verify CI
 pytest -q -m govdb                # CI job `governance-db`: 381 passed, 29 skipped · local 2026-12-28 (#1241 branch; Docker, both DBs): 432 passed, 0 skipped (total 432)
 pytest tests/test_*_integration.py  # expect 256 pass, 149 skipped, 1 FAIL until #938 refreshes MODEL_WINDOWS (network test, catalog drift)
 cd infrastructure/scraper && npm test   # Node capture layer — expect 131 (local 2026-12-28, main b12957a)

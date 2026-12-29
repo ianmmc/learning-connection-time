@@ -12,6 +12,7 @@ Keyed by the FULL OpenRouter model id (`google/gemini-2.5-flash-lite`). Unified 
 so cross-family counting only worked by the accident that distinct ids are distinct strings.
 """
 import math
+import re
 
 # Family buckets, keyed by FULL OpenRouter model id. The provider prefix is usually the family
 # (two Google Geminis are one family); an uncatalogued id falls back to its (alias-normalized) prefix.
@@ -258,6 +259,7 @@ DEGRADED_OVERFLOW = "output_overflow"
 # nothing". A dead JUDGE leaves its unresolved rows unjudged (voters still carried consensus), so it
 # is weaker and has its own marker.
 DEGRADED_UNAVAILABLE = "model_unavailable"
+DEGRADED_TRANSIENT = "transient_failure"
 DEGRADED_JUDGE_UNAVAILABLE = "judge_unavailable"
 
 # #810: the precedence ("a refusal outranks a truncation — no answer at all is the stronger
@@ -281,8 +283,9 @@ DEGRADED_JUDGE_UNAVAILABLE = "judge_unavailable"
 # overflow's "the others are its symptoms" reasoning does not hold for an absent model, so the
 # marker must not be hidden behind it. A dead JUDGE (#1122) only leaves unresolved rows unadjudicated
 # (the voters still carried consensus), so it is the weakest.
+# #1145: a transiently failed voter is visible but never masks a document/window diagnosis.
 DEGRADED_PRECEDENCE = (DEGRADED_UNAVAILABLE, DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_LOOPED,
-                       DEGRADED_TRUNCATED, DEGRADED_JUDGE_UNAVAILABLE)
+                       DEGRADED_TRUNCATED, DEGRADED_TRANSIENT, DEGRADED_JUDGE_UNAVAILABLE)
 
 # #1121/#1154/#1155: ONE predicate for "the provider says this model does not exist" — the live
 # classifier (`openrouter.classify_error`) and the #716 replay of stored receipts (`council_degraded`)
@@ -300,6 +303,34 @@ def is_model_unavailable(status, message) -> bool:
         return True
     return status in (None, 400) and any(m in (message or "").lower() for m in MODEL_UNAVAILABLE_MARKERS)
 
+
+# The SDK's message starts "Error code: NNN"; only that LEADING status counts, never a code quoted
+# further into the body (a context 400 that mentions an upstream 429 is still a context refusal).
+_LEADING_HTTP = re.compile(r"^\s*error code:\s*(\d{3})\b")
+_TRANSIENT_MARKERS = (
+    "rate limit", "rate-limit", "too many requests", "engine_overloaded",
+    "timed out", "timeout", "connection error", "sse stream", "mid-stream:",
+    "stream error", "stream reset", "upstream disconnected", "temporarily unavailable",
+)
+
+
+def is_transient_failure(error_kind, message, context_markers) -> bool:
+    """Recognize transient failed calls, with a positive text fallback for legacy receipts only."""
+    if error_kind:      # same truthiness as council_degraded's own `if ek` fallback
+        return error_kind == "transient"
+    low = (message or "").lower()
+    m = _LEADING_HTTP.match(low)
+    if m:
+        code = int(m.group(1))
+        if code == 429 or 500 <= code < 600:
+            return True
+        if code in (401, 402, 403):     # auth / credit refusals are not weather
+            return False
+    if any(marker in low for marker in context_markers):
+        return False
+    return any(marker in low for marker in _TRANSIENT_MARKERS)
+
+
 # The fallback for an absent/empty/unknown `kinds`, pinned to a NAMED kind rather than to
 # DEGRADED_PRECEDENCE[0]. It used to be the head of the tuple, which silently coupled a
 # CLASSIFICATION default to an ORDERING decision: #822's reorder would have retroactively relabelled
@@ -311,7 +342,7 @@ DEGRADED_DEFAULT = DEGRADED_REFUSED
 
 def rep_degraded_kinds(rep: dict) -> set:
     """EVERY degradation kind a rep carries, from BOTH sources: the per-call `council_degraded`
-    marker (REFUSED/LOOPED/TRUNCATED — facts about calls that were made) and the pre-flight
+    marker (facts about calls that were made) and the pre-flight
     `overflow` verdict (a fact about the dispatch decision). The ONE projection every consumer
     reads — the live success path, the live failure path, the #716 replay, telemetry, and
     `detect_requests` (#843/#845/#847/#848: four sites each folding the two sources by hand was

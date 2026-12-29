@@ -162,6 +162,7 @@
   const DEGRADED_LABEL = {
     output_overflow: "estimated output exceeded the council's ceiling",
     model_unavailable: "a voter's model is unavailable (no endpoints)",
+    transient_failure: "a voter's call failed with a transient error",
     judge_unavailable: "the judge's model is unavailable (no endpoints)",
     context_refused: "a voter's window refused the request",
     degenerate_repetition: "a voter looped on one row",
