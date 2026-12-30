@@ -234,6 +234,7 @@ def test_null_status(ingest_db, tmp_path, capsys, full):
 def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
     _seed(tmp_path, "111")
     BS.ingest(tmp_path)
+    assert "[warn]" not in capsys.readouterr().out
     barrier = Barrier(2, timeout=5)
     snapshot = BS._attached_labels
 
@@ -246,9 +247,18 @@ def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(BS.ingest, [tmp_path, tmp_path]))
     assert not barrier.broken
-    assert "[warn]" not in capsys.readouterr().out
+    lines = capsys.readouterr().out.splitlines()
+    assert sum(line.startswith("ingest done:") for line in lines) == 2
+    warnings = [line for line in lines if "[warn]" in line]
+    # The first ingest's post-commit report may hit its 100ms lock_timeout while the second rebuilds record.
+    assert len(warnings) <= 1
+    for line in warnings:
+        assert line.startswith("[warn] orphan report failed after commit (OperationalError: ")
+        assert "LockNotAvailable" in line
     with ingest_db.connect() as con:
         assert _record_count(con, "111") == 1
+    BS._print_orphan_report({})
+    assert capsys.readouterr().out.splitlines()[-1] == "orphaned labels: 0 (0 with human work; 0 districts)"
 
 
 @pytest.mark.parametrize("ids", [set, tuple, iter])
