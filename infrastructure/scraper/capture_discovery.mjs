@@ -960,11 +960,15 @@ export function isRetryableErr(err) {
 export function seedFromPriorCaptures(district, priorRecords, candidateUrls, retryableOnly = false) {
   for (const rec of priorRecords || []) {
     const u = rec.url ? stripFragment(rec.url) : null;
-    // A failed prior record whose URL is planned again this round is dropped (the fresh record
-    // replaces it). In retryable-only mode (#116 partial retry, same candidates as the prior
-    // round) that drop is narrowed to the retryable err classes -- a security_block or oauth
-    // failure carries verbatim instead of being re-attempted.
-    if (rec.ok === false && u && candidateUrls.has(u)
+    // REQ-172: even a full redo must carry one-attempt failures. Probes and Drive
+    // exports synthesize targets outside the candidate/emergent seen check.
+    const oneAttempt = /^(security_block|needs_oauth_reauth)/.test(rec.err);
+    if (oneAttempt) {
+      district.oneAttempt ??= new Set();
+      if (u) district.oneAttempt.add(u);
+      if (rec.final_url) district.oneAttempt.add(stripFragment(rec.final_url));
+    }
+    if (rec.ok === false && !oneAttempt && u && candidateUrls.has(u)
         && (!retryableOnly || isRetryableErr(rec.err))) continue; // retried this round -> replaced
     district.records.push(rec);
     if (u) district.seen.add(u);
@@ -1170,8 +1174,10 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
     for (const t of planned) { const h = hostOf(t.url); if (h) hostCounts[h] = (hostCounts[h] || 0) + 1; }
     const domHost = Object.entries(hostCounts).sort((a, b) => b[1] - a[1])[0];
     if (!domHost) continue;
+    const probe = `https://${domHost[0]}/`;
+    if (byDistrict[did].oneAttempt?.has(stripFragment(probe))) continue;
     try {
-      const r = await fetch(`https://${domHost[0]}/`, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
+      const r = await fetch(probe, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
       const body = (await r.text().catch(() => '')).slice(0, 8000).replace(/<[^>]+>/g, ' ');
       const challenge = detectChallenge({ 'cf-mitigated': r.headers.get('cf-mitigated') || '' }, body);
       if (challenge) {
@@ -1200,6 +1206,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
         if (drive) {
           let any = false;
           for (const { format, fetchUrl } of drive) {
+            if (byDistrict[did].oneAttempt?.has(stripFragment(fetchUrl))) continue;
             try {
               const r = await fetch(fetchUrl, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
               const ct = (r.headers.get('content-type') || '').toLowerCase();

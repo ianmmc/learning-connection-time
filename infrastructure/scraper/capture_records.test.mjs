@@ -2,11 +2,12 @@
 //   noteFileResult (#18: no phantom files{} entries when a write/screenshot fails)
 //   noteFinalUrl   (#44: emergent dedup includes the post-redirect final_url)
 //   stripFragment  (exported for parity with capture_stage3.py's _strip_fragment, #43)
-// The browser-driving capture loop itself stays uncovered (REQ-079), same as the
-// fingerprint helpers' tests -- these cover the deterministic manifest logic.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'fs';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { noteFileResult, noteFinalUrl, stripFragment, seedFromPriorCaptures, isRetryableErr, planSha256 } from './capture_discovery.mjs';
 
 test('noteFileResult records a files{} entry only on success (#18)', () => {
@@ -112,12 +113,57 @@ test('seedFromPriorCaptures retryable-only mode: retryable failures retry, one-a
   assert.equal(district.seen.has('https://x.org/waf'), true);   // never re-hit (one-attempt)
 });
 
-test('seedFromPriorCaptures default mode is unchanged by the #116 param (any failed candidate retries)', () => {
+test('default redo carries one-attempt failures but still replaces ordinary failures (#1400)', () => {
   const district = { records: [], seen: new Set(), emergent: 0 };
-  const prior = [{ url: 'https://x.org/waf', ok: false, source: 'discovered', files: {}, err: 'security_block' }];
-  seedFromPriorCaptures(district, prior, new Set(['https://x.org/waf']));
-  assert.equal(district.records.length, 0);                    // #174 follow-up semantics preserved
+  const prior = ['security_block', 'security_block (district capture halted)', 'needs_oauth_reauth',
+    'binary_fetch_403'].map((err, i) => ({ url: 'https://x.org/' + i, ok: false, err }));
+  seedFromPriorCaptures(district, prior, new Set(prior.map(r => r.url)));
+  assert.deepEqual(district.records, prior.slice(0, 3));
 });
+
+for (const [mode, args] of [
+  ['default', root => [root, '1']],
+  ['follow-up', root => ['district', root, 'd', '1', '0']],
+  ['retryable-only', root => ['district', root, 'd', '1', '0', 'retryable-only']],
+]) {
+  test(mode + ': second capture requests only the deadline remnant (#1400)', t => {
+    const root = mkdtempSync(join(tmpdir(), 'redo-'));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    const dir = join(root, 'd');
+    mkdirSync(dir);
+    const trace = join(root, 'trace');
+    const manifest = join(dir, 'captures.json');
+    const home = 'https://test.invalid/';
+    const slide = 'https://docs.google.com/presentation/d/x/';
+    const urls = [home + '1', home + 'ok.pdf', slide + 'export/pdf', home, home + 'slow.pdf', slide + 'edit'];
+    writeFileSync(join(dir, 'candidates.json'), JSON.stringify({ candidates: urls.map(url => ({ url })) }));
+    const run = () => execFileSync(process.execPath,
+      ['--import', './capture_offline.mjs', 'capture_discovery.mjs', ...args(root)],
+      { cwd: import.meta.dirname, encoding: 'utf8', env: { ...process.env, TRACE: trace } });
+    run();
+    const prior = JSON.parse(readFileSync(manifest));
+    assert.match(prior[0].err, /^security_block/);
+    assert.equal(prior[1].ok, true);
+    assert.equal(prior[2].err, 'needs_oauth_reauth');
+    // Seed a blocked probe root and a deadline remnant without timing a worker race.
+    prior[3] = { url: home, ok: false, err: 'security_block' };
+    prior[4] = { url: urls[4], ok: false, err: 'not_attempted (capture deadline reached)' };
+    // This distinct candidate would generate the protected export URL.
+    prior[5] = { url: urls[5], ok: false, err: 'not_recovered' };
+    writeFileSync(manifest, JSON.stringify(prior));
+    writeFileSync(trace, '');
+    const stdout = run();
+    assert.equal(readFileSync(trace, 'utf8'), urls[4] + '\n');
+    const records = JSON.parse(readFileSync(manifest));
+    assert.deepEqual(records.slice(0, 4), prior.slice(0, 4));
+    assert.equal(records[4].ok, true);
+    assert.equal(records[5].err, 'needs_oauth_reauth');
+    assert.deepEqual(JSON.parse(stdout.match(/^CAPTURE_SUMMARY (.+)$/m)[1]), {
+      dir: 'd', intended: 6, planned_this_run: 2, n_records: 6, n_ok: 2, n_failed: 4,
+      n_not_attempted: 0, deadline_hit: false,
+    });
+  });
+}
 
 test('#117 pins: the per-task journal is appended per record, renamed aside at start, deleted after the manifest', () => {
   // The journal write sites live in the browser-driving loop (uncovered by convention, REQ-079);

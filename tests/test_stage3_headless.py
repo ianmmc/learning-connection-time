@@ -1,12 +1,15 @@
 """Stage 3 (Capture) batch runner — the console's orchestration half (REQ-110).
 
-The Node Playwright capture is replaced by a fake `_run` that writes a captures.json (so no browser,
+Except for the offline redo regression, Node is replaced by a fake `_run` that writes a captures.json (so no browser,
 no subprocess), and the DB cache hook is monkeypatched to a no-op, so these are pure-Python unit tests
 of the orchestration: reconcile (filesystem-authoritative), per-district sequential capture + finish,
 event feed, and error isolation. The pure rollup helper is tested directly.
 """
 import json
+import shutil
+import subprocess
 import types
+from pathlib import Path
 
 import pytest
 
@@ -68,6 +71,34 @@ def _batch(*dids):
 
 
 class TestRunBatch:
+    def test_followup_carries_block_without_fetch(self, tmp_path, monkeypatch, inmem_registry):
+        scraper = Path(H3.CAPTURE_MJS).parent
+        if not shutil.which("node") or subprocess.run(
+                ["node", "-p", "require.resolve('playwright')"], cwd=scraper, capture_output=True).returncode:
+            pytest.skip("requires the scraper's Node dependencies")
+        monkeypatch.setattr(H3, "RAW_DIR", tmp_path)
+        monkeypatch.setenv("NODE_OPTIONS", "--import=" + (scraper / "capture_offline.mjs").as_uri())
+        trace = tmp_path / "trace"
+        monkeypatch.setenv("TRACE", str(trace))
+        d = _seed_district(tmp_path, "111", "D111")
+        urls = ["https://test.invalid/1", "https://test.invalid/ok.pdf"]
+        (d / "candidates.json").write_text(json.dumps({"candidates": [{"url": u} for u in urls]}))
+        batch = _batch("111")
+        assert H3.run_batch(batch)["results"][0]["outcome"] == "captured_partial"
+        prior = json.loads((d / "captures.json").read_text())
+        assert urls[0] in trace.read_text().splitlines()
+        trace.write_text("")
+        batch.update(batch_id="batch_00078", batch_type="follow-up", redo_attempted=True)
+        assert H3.run_batch(batch)["results"][0]["outcome"] == "captured_partial"
+        assert trace.read_text() == ""
+        assert json.loads((d / "captures.json").read_text()) == prior
+        event = inmem_registry["_events"][-1]
+        assert event["event_type"] == "captured_partial"
+        assert json.loads(event["fingerprints_json"])["capture_summary"] == {
+            "dir": d.name, "intended": 2, "planned_this_run": 0, "n_records": 2,
+            "n_ok": 1, "n_failed": 1, "n_not_attempted": 0, "deadline_hit": False,
+        }
+
     def test_captures_each_todo_district_and_finishes(self, tmp_path, monkeypatch, inmem_registry):
         monkeypatch.setattr(C3, "RAW_DIR", tmp_path)
         monkeypatch.setattr(H3, "RAW_DIR", tmp_path)

@@ -100,7 +100,8 @@ capture itself happens on the Node side: `runCapture()` calls `seedFromPriorCapt
 .mjs) to seed each district's in-memory record set + `seen` set from its prior round's `captures.json`
 before dispatching any new fetches, so a follow-up only re-hits the URL delta (new/changed candidates), not
 every URL again. One rule governs replacement: **a prior record with `ok === false` whose URL is a
-candidate again this round is dropped, not carried** — the retry's fresh record replaces it rather than
+candidate again this round is dropped, except for `security_block` and `needs_oauth_reauth`, which
+always carry verbatim** (REQ-172) — the retry's fresh record replaces an eligible failure rather than
 sitting behind it forever; every other prior record (successes, and failures not being retried) is kept
 verbatim. The manifest `writeVersioned()` writes at the end of a follow-up run is therefore the **union** of
 the prior round's records plus this round's new/replaced ones, never a slice — Stage 5 does a per-district
