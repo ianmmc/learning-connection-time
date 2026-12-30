@@ -24,6 +24,7 @@ from pathlib import Path
 from sqlalchemy import text
 
 from infrastructure.acquisition.stage5_filter import build_signals as BS   # noqa: E402  (TARGET_LABELS + the path constants)
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.acquisition.stage5_filter import exploration_audit as EA  # noqa: E402  (#214 exploration-cohort TNR)
 from infrastructure.acquisition.common import paths                  # noqa: E402
 from infrastructure.acquisition.common import db as gdb              # noqa: E402  (governance Postgres — REQ-103)
@@ -364,9 +365,9 @@ def detector_diagnostics(rows):
 # ----------------------------- DB reading + fingerprints -----------------------------
 def _labeled_records(con):
     return con.execute(text(
-        """SELECT r.tier, r.category_hypothesis, l.primary_label, r.signals_json, l.facets_json, r.rec_key
+        f"""SELECT r.tier, r.category_hypothesis, l.primary_label, r.signals_json, l.facets_json, r.rec_key
            FROM record r JOIN label l ON l.rec_key = r.rec_key
-           WHERE l.status != 'unlabeled' AND l.primary_label IS NOT NULL""")).fetchall()
+           WHERE {HAS_HUMAN_WORK} AND l.primary_label IS NOT NULL""")).fetchall()
 
 
 def _fired(sj):
@@ -391,12 +392,12 @@ def _extract_outcome_rows(con):
     if not _stage7_tables_present(con):
         return []
     return con.execute(text(
-        """SELECT sf.rec_key, sf.status, r.tier, r.signals_json, l.primary_label
+        f"""SELECT sf.rec_key, sf.status, r.tier, r.signals_json, l.primary_label
            FROM school_fact sf
            JOIN extraction e ON e.extraction_id = sf.extraction_id
            LEFT JOIN record r ON r.rec_key = sf.rec_key
            LEFT JOIN label l ON l.rec_key = sf.rec_key
-                AND l.status != 'unlabeled' AND l.primary_label IS NOT NULL
+                AND {HAS_HUMAN_WORK} AND l.primary_label IS NOT NULL
            WHERE e.run_kind = 'production' AND sf.rec_key IS NOT NULL""")).fetchall()
 
 
@@ -447,8 +448,8 @@ def fingerprints(con):
     cfg = "".join(sorted(f.read_text() for f in paths.CONFIG_DIR.glob("*.json"))) \
         if paths.CONFIG_DIR.exists() else ""
     labels = con.execute(text(
-        """SELECT rec_key, primary_label, status, facets_json FROM label
-           WHERE status != 'unlabeled' ORDER BY rec_key""")).fetchall()
+        f"""SELECT rec_key, primary_label, status, facets_json FROM label l
+           WHERE {HAS_HUMAN_WORK} ORDER BY rec_key""")).fetchall()
     data = con.execute(text("SELECT rec_key, tier, category_hypothesis FROM record ORDER BY rec_key")).fetchall()
     topo = con.execute(text(
         "SELECT district_id, guessed_topology, labeled_topology, nces_school_count FROM district ORDER BY district_id")).fetchall()
