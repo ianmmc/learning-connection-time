@@ -21,6 +21,7 @@ Usage:
 Options:
     --phase N       Start from phase N (1-8)
     --skip-reset    Skip database reset (for incremental runs)
+    --discard-schedules  Allow Phase 1 to erase schedules and per-grade minutes without backup
     --skip-lct      Skip LCT calculation
     --dry-run       Preview without making changes
     --sample N      Parse-only SPED baseline check: phase 4 writes nothing (#1008), phase 5 is
@@ -136,13 +137,18 @@ def print_counts(counts: dict, phase: str = ""):
             print(f"  {table}: {count}")
 
 
-def phase_1_reset(dry_run: bool = False) -> bool:
+def phase_1_reset(dry_run: bool = False, *, discard_schedules: bool = False) -> bool:
     """Phase 1: Reset database (preserve schema)."""
     print("\n" + "=" * 60)
     print("PHASE 1: RESET DATABASE")
     print("=" * 60)
 
-    return run_script(SCRIPTS["reset"], ["--force", "--no-backup"], dry_run=dry_run)
+    args = ["--force", "--no-backup"]
+    if discard_schedules:
+        args.append("--discard-schedules")
+    if dry_run:
+        args.append("--dry-run")  # Reset must still check whether it would refuse.
+    return run_script(SCRIPTS["reset"], args)
 
 
 def phase_2_foundation(dry_run: bool = False) -> bool:
@@ -313,6 +319,11 @@ def main():
         help="Skip database reset (for incremental runs)"
     )
     parser.add_argument(
+        "--discard-schedules",
+        action="store_true",
+        help="Allow Phase 1 to erase bell schedules and per-grade minutes without backup"
+    )
+    parser.add_argument(
         "--skip-lct",
         action="store_true",
         help="Skip LCT calculation"
@@ -358,7 +369,7 @@ def main():
 
     # Phase 1: Reset
     if start_phase <= 1 and not args.skip_reset:
-        if not phase_1_reset(args.dry_run):
+        if not phase_1_reset(args.dry_run, discard_schedules=args.discard_schedules):
             print("\nERROR: Phase 1 (Reset) failed")
             success = False
         else:
