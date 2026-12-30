@@ -13,7 +13,9 @@ import json
 from unittest.mock import Mock
 
 import pytest
+from psycopg.errors import UndefinedTable
 from sqlalchemy import text
+from sqlalchemy.exc import ProgrammingError
 
 # On an empty governance DB, init_precious_schema needs every stage model registered before
 # create_all so its migrations have tables to alter, even when this file runs alone (#1351).
@@ -87,6 +89,17 @@ def _require_dbs():
 _LINEAGE_WATERMARK = None
 
 
+def _delete_if_table_exists(gs, sql, params=None):
+    """A missing table (an empty governance DB) skips that one delete inside a savepoint, so the
+    deletes before it survive; any other error is real and is raised (#1351)."""
+    try:
+        with gs.begin_nested():
+            gs.execute(text(sql), params or {})
+    except ProgrammingError as exc:
+        if not isinstance(exc.orig, UndefinedTable):
+            raise
+
+
 def _cleanup():
     from infrastructure.database.connection import session_scope as lct_scope
     global _LINEAGE_WATERMARK
@@ -106,11 +119,7 @@ def _cleanup():
                    {"d": list(dids)})
         # benchmark-guard test seeds a batch/batch_district row (tolerate missing tables on a fresh DB)
         for tbl, col in (("batch_district", "batch_id"), ("batch", "batch_id")):
-            try:
-                with gs.begin_nested():   # a missing table must not undo the deletes above (#1351)
-                    gs.execute(text(f"DELETE FROM {tbl} WHERE {col} = 'zz_bench_test'"))
-            except Exception:
-                pass
+            _delete_if_table_exists(gs, f"DELETE FROM {tbl} WHERE {col} = 'zz_bench_test'")
         # #619 provenance-guard tests seed the record/capture + dispatch/extraction/fact chain
         for sql, params in (
                 ("DELETE FROM school_fact WHERE district_id = ANY(:d)", {"d": list(dids)}),
@@ -118,11 +127,7 @@ def _cleanup():
                 ("DELETE FROM handoff WHERE handoff_hash = 'zzbench619'", {}),
                 ("DELETE FROM record WHERE district_id = ANY(:d)", {"d": list(dids)}),
                 ("DELETE FROM capture WHERE district_id = ANY(:d)", {"d": list(dids)})):
-            try:
-                with gs.begin_nested():
-                    gs.execute(text(sql), params)
-            except Exception:
-                pass
+            _delete_if_table_exists(gs, sql, params)
 
 
 def _bell_rows(did):
