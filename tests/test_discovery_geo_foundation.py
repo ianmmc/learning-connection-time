@@ -92,6 +92,44 @@ class TestGeoGovdb:
         assert DP.advance_one_step(gov_session, actor="auto:stage1", trigger="again") is None
         assert DP.get_policy(gov_session) == "geo_for_blank"
 
+    def test_advance_one_step_locks_before_reading(self, gov_session):
+        """#1362: a concurrent set_policy winning the advisory lock must not be overwritten by
+        an advance_one_step that read domain_only before taking the lock."""
+        from infrastructure.acquisition.common import db as gdb
+        gdb.init_precious_schema()
+        if DP.get_policy(gov_session) != "domain_only":
+            DP.set_policy(gov_session, "domain_only", actor="test")
+        n0 = gov_session.query(DP.DiscoveryPolicyEvent).count()
+
+        class _RaceSession:
+            """Injects an operator geo_all right before the first advisory lock acquisition,
+            modeling a human writer that held the lock and committed first."""
+            def __init__(self, inner):
+                self._inner = inner
+                self._injected = False
+
+            def execute(self, stmt, *args, **kwargs):
+                if not self._injected and "pg_advisory_xact_lock" in str(stmt):
+                    self._injected = True
+                    self._inner.add(DP.DiscoveryPolicyEvent(
+                        policy="geo_all", previous="domain_only",
+                        actor="operator", trigger="human",
+                    ))
+                    self._inner.flush()
+                return self._inner.execute(stmt, *args, **kwargs)
+
+            def __getattr__(self, name):
+                return getattr(self._inner, name)
+
+        out = DP.advance_one_step(
+            _RaceSession(gov_session), actor="auto:stage1", trigger="pool drained (0 left)")
+        events = (gov_session.query(DP.DiscoveryPolicyEvent)
+                  .order_by(DP.DiscoveryPolicyEvent.event_id).all())
+        assert out is None
+        assert DP.get_policy(gov_session) == "geo_all"
+        assert len(events) == n0 + 1
+        assert events[-1].actor == "operator" and events[-1].policy == "geo_all"
+
     def test_policy_set_is_validated_audited_and_idempotent(self, gov_session):
         # DELTA assertions, not absolute counts (#572 lesson): the event table is the LIVE
         # append-only audit log — real console flips legitimately pre-populate it, and this

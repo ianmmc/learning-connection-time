@@ -411,6 +411,85 @@ async function selectRecord(recKey, li) {
 // "densest" badge names a rep dispatch could actually send (#869). segment:main is NOT chrome.
 const CHROME_SOURCES = new Set(["segment:header", "segment:footer", "segment:nav"]);
 
+// #676: decide the default (expanded) visual from the RECORD's kind (the primary form of the
+// captured resource), never from a representation's file_kind — an HTML capture carries its own
+// Playwright print-to-PDF (page.pdf, file_kind="pdf"), which is a derived rendering, not a source PDF.
+function planVisuals(kind, reps, visualTextGap) {
+  const visual = (reps || []).filter((r) => r.file_kind === "image" || r.file_kind === "pdf");
+  const pdfs = visual.filter((r) => r.file_kind === "pdf");
+  const rasters = visual.filter((r) => r.file_kind !== "pdf" && r.source === "raster");
+  const shots = visual.filter((r) => r.file_kind !== "pdf" && r.source !== "raster");
+  const gap = !!visualTextGap;
+  const gapSuffix = gap ? " — inspect: possible image-only content" : "";
+
+  const pdfMeta = (role) => {
+    if (role === "source") return "source PDF — the default visual (paginated; use the viewer's find)";
+    if (role === "drive") return "Drive PDF — the default visual (paginated; use the viewer's find)";
+    if (role === "fallback") return "derived print-to-PDF — fallback visual (no screenshot captured)";
+    return `derived print-to-PDF (not the source document)${gapSuffix}`;
+  };
+
+  let primary = [];
+  let demoted = [];
+
+  if (kind === "html") {
+    if (shots.length) {
+      const prefIdx = shots.findIndex((r) => r.source === "capture:png");
+      const idx = prefIdx >= 0 ? prefIdx : 0;
+      primary = [{
+        rep: shots[idx], render: "image", caption: `full-page screenshot — the default visual${gapSuffix}`,
+      }];
+      demoted = [
+        ...shots.filter((_, i) => i !== idx).map((rep) => ({
+          rep, render: "image", caption: `alternative screenshot${gapSuffix}`, open: gap,
+        })),
+        ...pdfs.map((rep) => ({
+          rep, render: "pdf", caption: pdfMeta("derived"), open: gap,
+        })),
+      ];
+    } else {
+      // No screenshot captured: fall back to the print-to-PDF so the reviewer still sees a visual,
+      // while keeping the caption truthful (derived print rendering, never "source PDF").
+      primary = pdfs.map((rep) => ({
+        rep, render: "pdf", caption: pdfMeta("fallback"),
+      }));
+    }
+  } else if (kind === "image") {
+    // Companion PDFs on an image record stay expanded with a neutral caption (no print-to-PDF claim);
+    // when no source image exists, the first available visual (PDF or raster gallery) opens instead.
+    primary = [
+      ...shots.map((rep) => ({
+        rep, render: "image", caption: `source image — the default visual${gapSuffix}`,
+      })),
+      ...pdfs.map((rep) => ({
+        rep, render: "pdf", caption: "PDF representation",
+      })),
+    ];
+  } else if (kind === "drive_export") {
+    // Drive exports (Docs/Slides/Sheets -> PDF; generic Drive file -> direct download PDF or image)
+    // have no Playwright screenshot; PDF is primary when present, otherwise the downloaded image.
+    if (pdfs.length) {
+      primary = pdfs.map((rep) => ({ rep, render: "pdf", caption: pdfMeta("drive") }));
+      demoted = shots.map((rep) => ({
+        rep, render: "image", caption: gap ? "inspect: possible image-only content" : "", open: gap,
+      }));
+    } else {
+      primary = shots.map((rep) => ({
+        rep, render: "image", caption: `Drive image — the default visual${gapSuffix}`,
+      }));
+    }
+  } else {
+    // "pdf" (and any unknown/legacy kind): PDF viewer is primary (#522), shots demoted unless gap.
+    primary = pdfs.map((rep) => ({ rep, render: "pdf", caption: pdfMeta("source") }));
+    demoted = shots.map((rep) => ({
+      rep, render: "image", caption: gap ? "inspect: possible image-only content" : "", open: gap,
+    }));
+  }
+
+  const rastersOpen = gap || (kind === "image" && !primary.length && rasters.length > 0);
+  return { primary, demoted, rasters, rastersOpen };
+}
+
 async function renderCenter(d) {
   const myRecKey = CURRENT;   // snapshot: guards against a stale continuation overwriting a newer selection
   const c = $("#center");
@@ -425,7 +504,6 @@ async function renderCenter(d) {
     <div class="rec-url">${d.final_url || d.url}</div><div class="chips">${chips.join("")}</div></div>`;
 
   const reps = d.representations;
-  const visual = reps.filter((r) => r.file_kind === "image" || r.file_kind === "pdf");
   const texts = reps.filter((r) => r.file_kind === "text" && r.usable);
   const emptyTexts = reps.filter((r) => r.file_kind === "text" && !r.usable);
 
@@ -482,28 +560,29 @@ async function renderCenter(d) {
   }
 
   // VISUAL LAST — for confirming structure / catching an image-only target (→ needs vision).
-  // #522: for a person the embedded PDF viewer is strictly better than its rasters (paginated, zoomable,
-  // in-viewer find) — so the source PDF is the default visual; per-page rasters are a MACHINE artifact
-  // (OCR/vision input) demoted to one collapsed gallery; screenshots collapse unless the record is
-  // visual-only (visual_text_gap, or an image capture where the image IS the content).
-  const pdfs = visual.filter((r) => r.file_kind === "pdf");
-  const rasters = visual.filter((r) => r.file_kind !== "pdf" && r.source === "raster");
-  const shots = visual.filter((r) => r.file_kind !== "pdf" && r.source !== "raster");
-  pdfs.forEach((r) => {
-    const url = fileUrl(d, r.filename);
-    html += card(`${r.source} · ${r.filename}`, "source PDF — the default visual (paginated; use the viewer's find)",
-      `<iframe src="${url}" title="${r.filename}" data-pdf-view="${r.filename}"></iframe>`);
+  // #522/#676: default visual follows the RECORD's kind (planVisuals): source PDF for pdf/drive_export,
+  // full-page screenshot for html (with page.pdf demoted as a derived print rendering), source image
+  // for image; per-page rasters stay a collapsed machine-artifact gallery unless visual_text_gap fires
+  // (or an image record has no primary visual other than its rasters).
+  const vp = planVisuals(d.kind, reps, s.visual_text_gap);
+  const visualBody = (item) => {
+    const url = fileUrl(d, item.rep.filename);
+    return item.render === "pdf"
+      ? `<iframe src="${url}" title="${item.rep.filename}" data-pdf-view="${item.rep.filename}"></iframe>`
+      : `<img src="${url}" alt="${item.rep.filename}" loading="lazy" />`;
+  };
+  vp.primary.forEach((item) => {
+    html += card(`${item.rep.source} · ${item.rep.filename}`, item.caption, visualBody(item));
   });
-  const shotsOpen = s.visual_text_gap || d.kind === "image";
-  shots.forEach((r) => {
-    const url = fileUrl(d, r.filename);
-    html += `<details ${shotsOpen ? "open" : ""} class="visual-rep"><summary>${r.source} · ${r.filename}${shotsOpen ? " — inspect: possible image-only content" : ""}</summary>
-      <img src="${url}" alt="${r.filename}" loading="lazy" /></details>`;
+  vp.demoted.forEach((item) => {
+    const note = item.caption ? ` — ${item.caption}` : "";
+    html += `<details ${item.open ? "open" : ""} class="visual-rep"><summary>${item.rep.source} · ${item.rep.filename}${note}</summary>
+      ${visualBody(item)}</details>`;
   });
-  if (rasters.length) {
-    // Auto-open when visual_text_gap fires — the one case where the visuals may be the ONLY evidence.
+  if (vp.rasters.length) {
+    // Auto-open when visual_text_gap fires or when a raster-only image record has no other primary visual.
     // Body fills lazily on first open (up to 258 rasters measured — no eager DOM/network cost).
-    html += `<details ${s.visual_text_gap ? "open" : ""} class="raster-gallery"><summary>what the OCR/vision model saw — ${rasters.length} page raster(s) (machine input, not for human review)</summary><div class="raster-body"></div></details>`;
+    html += `<details ${vp.rastersOpen ? "open" : ""} class="raster-gallery"><summary>what the OCR/vision model saw — ${vp.rasters.length} page raster(s) (machine input, not for human review)</summary><div class="raster-body"></div></details>`;
   }
 
   c.innerHTML = html;
@@ -514,7 +593,7 @@ async function renderCenter(d) {
     const fill = () => {
       const body = gal.querySelector(".raster-body");
       if (body && !body.childElementCount)
-        body.innerHTML = rasters.map((r) => `<img src="${fileUrl(d, r.filename)}" alt="${dnEsc(r.filename)}" loading="lazy" />`).join("");
+        body.innerHTML = vp.rasters.map((r) => `<img src="${fileUrl(d, r.filename)}" alt="${dnEsc(r.filename)}" loading="lazy" />`).join("");
     };
     gal.addEventListener("toggle", () => { if (gal.open) fill(); });
     if (gal.open) fill();
@@ -522,16 +601,22 @@ async function renderCenter(d) {
   // Every details carries data-default-open (stamped at render; refined by applyEvidenceDefaults once
   // bodies load) so "collapse to defaults" restores the computed default, not just closes everything.
   // c.dataset.showAll records a live "show all reps" so the async classification never fights the user.
-  c.querySelectorAll("details").forEach((el) => { el.dataset.defaultOpen = el.open ? "1" : "0"; });
+  c.querySelectorAll("details").forEach((el) => {
+    el.dataset.defaultOpen = el.open ? "1" : "0";
+    el.addEventListener("toggle", () => syncShowAll(c));
+  });
   delete c.dataset.showAll;
   const showAllBtn = c.querySelector(".show-all-reps");
   if (showAllBtn) showAllBtn.onclick = () => {
-    const all = [...c.querySelectorAll("details")];
-    const anyClosed = all.some((el) => !el.open);
-    all.forEach((el) => { el.open = anyClosed ? true : el.dataset.defaultOpen === "1"; });
-    if (anyClosed) c.dataset.showAll = "1"; else delete c.dataset.showAll;
-    showAllBtn.textContent = anyClosed ? "collapse to defaults" : "show all reps";
+    const shown = showAllBtn.textContent;
+    const action = syncShowAll(c);
+    if (!action || showAllBtn.textContent !== shown) return;   // the label was stale: refresh it, never act on it
+    const expand = action === "expand";
+    c.querySelectorAll("details").forEach((el) => { el.open = expand ? true : el.dataset.defaultOpen === "1"; });
+    if (expand) c.dataset.showAll = "1"; else delete c.dataset.showAll;
+    syncShowAll(c);
   };
+  syncShowAll(c);
   // Lazy-load text bodies, then compute the per-rep SIGNAL-LEVEL "unique contribution" (times in this rep
   // that the densest rep lacks) — so you never re-read a rep that adds nothing, but never miss one that does.
   const bodies = {};
@@ -548,6 +633,18 @@ async function renderCenter(d) {
   }));
   if (CURRENT !== myRecKey) return;   // re-check: the Promise.all body-fetches could also have been outrun
   applyEvidenceDefaults(c, annotateUniqueTimes(c, bodies, ordered));
+}
+
+function syncShowAll(c) {
+  const btn = c && c.querySelector(".show-all-reps");
+  if (!btn) return null;
+  const all = [...c.querySelectorAll("details")];
+  const anyClosed = all.some((el) => !el.open);
+  const anyDiffers = all.some((el) => el.open !== (el.dataset.defaultOpen === "1"));
+  const action = anyClosed ? "expand" : (anyDiffers ? "collapse" : null);
+  btn.hidden = !action;
+  if (action) btn.textContent = action === "expand" ? "show all reps" : "collapse to defaults";
+  return action;
 }
 
 // In-window (07:00–16:00) clock times in a text, as a set of canonical "h:mm(a/p)" strings.
@@ -606,7 +703,8 @@ function annotateUniqueTimes(c, bodies, ordered) {
 // it. SCOPE (honest): "evidence" here = in-window clock times + instructional-minutes/period phrasing (the
 // client-checkable detector surface). Keyword/footer-dict evidence isn't rep-attributed in the payload
 // (build_signals collapses those to record-level scalars), and rasters carry no client-readable text — the
-// visual_text_gap auto-open is their only net. Widening past that needs server-side rep attribution.
+// visual_text_gap auto-open is their only signal-based net (planVisuals also opens them for a raster-only
+// image record). Widening past that needs server-side rep attribution.
 // This guards #522's OWN collapse rules (a NEW risk this feature introduces); the earlier Huntington
 // truncation bug was a different mechanism, fixed unconditionally by #521's full-text rendering.
 // The check re-derives "hidden evidence" independently of the open rules — including the case where the
@@ -630,6 +728,7 @@ function applyEvidenceDefaults(c, classes) {
     return evidence && det && !det.open;
   });
   c.querySelector(".evidence-pointer")?.remove();
+  syncShowAll(c);
   if (!hidden.length) return;
   const strip = document.createElement("div");
   strip.className = "evidence-pointer";
@@ -641,7 +740,7 @@ function applyEvidenceDefaults(c, classes) {
   c.querySelector(".rec-header").after(strip);
   strip.querySelectorAll("[data-ev]").forEach((b) => b.onclick = () => {
     const det = dets.get(b.dataset.ev);
-    if (det) { det.open = true; det.dataset.defaultOpen = "1"; det.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    if (det) { det.open = true; det.dataset.defaultOpen = "1"; syncShowAll(c); det.scrollIntoView({ behavior: "smooth", block: "start" }); }
   });
 }
 
@@ -888,7 +987,11 @@ function renderDensityNav(pre, text, sig, W) {
       // A record carries at most one pdf rep today (capture builds one files{pdf|bin} slot) — but that's
       // an unenforced pipeline invariant, so steer ONLY when unambiguous; never steer the wrong document.
       const views = document.querySelectorAll("#center iframe[data-pdf-view]");
-      if (views.length === 1) views[0].src = views[0].src.split("#")[0] + "#page=" + c.dataset.page;
+      if (views.length === 1) {
+        const det = views[0].closest("details.visual-rep");
+        if (det) { det.open = true; syncShowAll(det.closest("#center")); }   // reveal a demoted PDF viewer before steering (preserves data-default-open)
+        views[0].src = views[0].src.split("#")[0] + "#page=" + c.dataset.page;
+      }
     }
   });
   const strip = nav.querySelector(".dn-strip");

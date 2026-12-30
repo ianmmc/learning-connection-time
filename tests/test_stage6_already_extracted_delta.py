@@ -512,3 +512,143 @@ def test_a_missing_handoff_is_not_replaced_by_the_stage7_receipt(gov_session, tm
     for f in tmp_path.glob("handoff_h_*.json"):
         f.unlink()
     assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {b}
+
+
+# --------------------------------------------------------------------------------------
+# #1372 (production-scoped fact evidence) — real SQL on SQLite
+# --------------------------------------------------------------------------------------
+def _sqlite_session():
+    """In-memory SQLite Session with the real ORM tables `_RUNS_SQL` and `_FACTS_SQL` query."""
+    from sqlalchemy import create_engine
+    from sqlalchemy.orm import Session
+    from infrastructure.acquisition.common import db as gdb
+    from infrastructure.acquisition.stage6_handoff.models import Handoff
+    from infrastructure.acquisition.stage7_extract.models import Extraction, SchoolFact
+    eng = create_engine("sqlite:///:memory:")
+    gdb.Base.metadata.create_all(
+        eng, tables=[Handoff.__table__, Extraction.__table__, SchoolFact.__table__])
+    return Session(eng)
+
+
+def _insert_handoff(sess, handoff_id, handoff_hash, path):
+    from infrastructure.acquisition.stage6_handoff.models import Handoff
+    sess.add(Handoff(handoff_id=handoff_id, handoff_hash=handoff_hash, path=str(path)))
+    sess.flush()
+
+
+def _insert_run(sess, handoff_hash, district_id, *, run_kind="production", n_errors=0):
+    from infrastructure.acquisition.stage7_extract.models import Extraction
+    row = Extraction(handoff_hash=handoff_hash, district_id=district_id,
+                     run_kind=run_kind, n_errors=n_errors)
+    sess.add(row)
+    sess.flush()
+    return row.extraction_id
+
+
+def _insert_fact(sess, extraction_id, district_id, rec_key, source_file):
+    from infrastructure.acquisition.stage7_extract.models import SchoolFact
+    sess.add(SchoolFact(extraction_id=extraction_id, district_id=district_id,
+                        band="elementary", school="oak", status="accepted",
+                        rec_key=rec_key, source_file=source_file))
+    sess.flush()
+
+
+def test_facts_sql_ignores_benchmark_and_probe_facts(tmp_path):
+    """#1372: `_FACTS_SQL` must scope fact evidence to `run_kind='production'` (REQ-186). Without
+    the join + filter, an errored production run plus a benchmark fact or a missing receipt plus a
+    probe fact treats a non-production read as already extracted and silently skips sending it."""
+    con = _sqlite_session()
+    try:
+        # Case 1: errored production run + benchmark fact for the same rep
+        _write_receipt(tmp_path, "ha", "A", [("A:a", "page.txt")])
+        _insert_run(con, "ha", "A", run_kind="production", n_errors=1)
+        bench_id = _insert_run(con, "ha_bench", "A", run_kind="benchmark", n_errors=0)
+        _insert_fact(con, bench_id, "A", "A:a", "page.txt")
+        assert XD.already_extracted_reps(con, "A", root=tmp_path) == set()
+
+        # Case 2: missing receipt + probe fact
+        _insert_run(con, "hb_missing", "B", run_kind="production", n_errors=0)
+        probe_id = _insert_run(con, "hb_probe", "B", run_kind="probe", n_errors=0)
+        _insert_fact(con, probe_id, "B", "B:b", "page.txt")
+        assert XD.already_extracted_reps(con, "B", root=tmp_path) == set()
+
+        # Control: a production fact on an errored run still counts as fact evidence
+        _write_receipt(tmp_path, "hc", "C", [("C:c", "page.txt")])
+        prod_id = _insert_run(con, "hc", "C", run_kind="production", n_errors=1)
+        _insert_fact(con, prod_id, "C", "C:c", "page.txt")
+        assert XD.already_extracted_reps(con, "C", root=tmp_path) == {("C:c", "page.txt")}
+    finally:
+        con.close()
+
+
+def test_synthetic_differential_identical_for_production_single_run_inputs(tmp_path, monkeypatch):
+    """#1372 is latent on production data today (0 reps differ). A synthetic differential: when
+    every fact is a production fact, `already_extracted_reps` gives IDENTICAL output before and
+    after the facts query was scoped to production runs."""
+    from sqlalchemy import text as _text
+
+    old_facts_sql = _text("""
+        SELECT DISTINCT rec_key, source_file FROM school_fact WHERE district_id = :d
+    """)
+
+    con = _sqlite_session()
+    try:
+        # D1: clean single run, 1 fact-proven rep + 1 zero-yield rep
+        p1 = _write_receipt(tmp_path, "h1", "D1", [("D1:a", "a.txt"), ("D1:b", "b.txt")])
+        _insert_handoff(con, "handoff_h1_t1", "h1", p1)
+        e1 = _insert_run(con, "h1", "D1", n_errors=0)
+        _insert_fact(con, e1, "D1", "D1:a", "a.txt")
+
+        # D2: errored single run, 1 fact-proven rep + 1 unproven rep
+        _write_receipt(tmp_path, "h2", "D2", [("D2:a", "a.txt"), ("D2:b", "b.txt")])
+        e2 = _insert_run(con, "h2", "D2", n_errors=2)
+        _insert_fact(con, e2, "D2", "D2:a", "a.txt")
+
+        # D3: missing receipt, falls back to production facts
+        e3 = _insert_run(con, "h3_missing", "D3", n_errors=0)
+        _insert_fact(con, e3, "D3", "D3:a", "a.txt")
+
+        # D4: corrupt receipt, falls back to production facts
+        (tmp_path / "handoff_h4_20260101T000000Z.json").write_text("{bad json")
+        e4 = _insert_run(con, "h4", "D4", n_errors=0)
+        _insert_fact(con, e4, "D4", "D4:a", "a.txt")
+
+        # D5: two same-hash handoff rows (#908) + single errored run
+        p5 = _write_receipt(tmp_path, "h5", "D5", [("D5:a", "a.txt"), ("D5:b", "b.txt")])
+        _insert_handoff(con, "handoff_h5_t1", "h5", p5)
+        _insert_handoff(con, "handoff_h5_t2", "h5", p5)
+        e5 = _insert_run(con, "h5", "D5", n_errors=1)
+        _insert_fact(con, e5, "D5", "D5:a", "a.txt")
+
+        # D6: two distinct handoffs (one clean, one errored) for the same district
+        _write_receipt(tmp_path, "h6a", "D6", [("D6:a", "a.txt")])
+        _write_receipt(tmp_path, "h6b", "D6", [("D6:b", "b.txt"), ("D6:c", "c.txt")])
+        _insert_run(con, "h6a", "D6", n_errors=0)
+        e6b = _insert_run(con, "h6b", "D6", n_errors=1)
+        _insert_fact(con, e6b, "D6", "D6:b", "b.txt")
+
+        # D7: composed-but-never-run handoff (no extraction row)
+        _write_receipt(tmp_path, "h7", "D7", [("D7:a", "a.txt")])
+
+        # D8: single clean run where the receipt only held reps (nothing sent)
+        _write_receipt(tmp_path, "h8", "D8", [("D8:a", "a.txt")], decision="hold")
+        _insert_run(con, "h8", "D8", n_errors=0)
+
+        districts = ["D1", "D2", "D3", "D4", "D5", "D6", "D7", "D8"]
+        after = {d: XD.already_extracted_reps(con, d, root=tmp_path) for d in districts}
+
+        monkeypatch.setattr(XD, "_FACTS_SQL", old_facts_sql)
+        before = {d: XD.already_extracted_reps(con, d, root=tmp_path) for d in districts}
+
+        assert after == before
+        # Non-triviality check so the differential cannot pass on all-empty sets
+        assert after["D1"] == {("D1:a", "a.txt"), ("D1:b", "b.txt")}
+        assert after["D2"] == {("D2:a", "a.txt")}
+        assert after["D3"] == {("D3:a", "a.txt")}
+        assert after["D4"] == {("D4:a", "a.txt")}
+        assert after["D5"] == {("D5:a", "a.txt")}
+        assert after["D6"] == {("D6:a", "a.txt"), ("D6:b", "b.txt")}
+        assert after["D7"] == set()
+        assert after["D8"] == set()
+    finally:
+        con.close()

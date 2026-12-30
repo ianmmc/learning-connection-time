@@ -9,6 +9,7 @@ import subprocess
 import pytest
 
 from infrastructure.acquisition.stage4_process import process_stage4 as C4
+from infrastructure.acquisition.stage5_filter import build_signals as BS
 
 
 def _cp(rc, stdout="", stderr=""):
@@ -94,6 +95,64 @@ class TestTesseractMulti:
         out = C4.run_tesseract_multi(pages)
         assert calls == ["raster_p1.png", "raster_p2.png"]
         assert "3 page(s) beyond 2 not OCR'd" in out
+
+    @pytest.mark.parametrize("n_pages", [1, 2, 3])
+    def test_all_pages_failing_raises_tool_error(self, monkeypatch, tmp_path, n_pages):
+        """#1371 — when every page raises, failure notes must not be returned as text."""
+        pages = [tmp_path / f"raster_p{i}.png" for i in range(1, n_pages + 1)]
+
+        def fail(p):
+            raise subprocess.TimeoutExpired(["tesseract", str(p), "stdout"], 60)
+
+        monkeypatch.setattr(C4, "run_tesseract", fail)
+        with pytest.raises(C4.ToolError, match=rf"all {n_pages} page\(s\) failed OCR.*raster_p1\.png"):
+            C4.run_tesseract_multi(pages)
+
+    def test_all_capped_pages_failing_raises_tool_error(self, monkeypatch, tmp_path):
+        """#1371 — when every attempted page up to OCR_RASTER_PAGE_CAP fails, raise ToolError."""
+        monkeypatch.setattr(C4, "OCR_RASTER_PAGE_CAP", 2)
+        pages = [tmp_path / f"raster_p{i}.png" for i in range(1, 5)]
+        monkeypatch.setattr(C4, "run_tesseract",
+                            lambda p: (_ for _ in ()).throw(C4.ToolError("exit 1: boom")))
+        with pytest.raises(C4.ToolError, match=r"all 2 page\(s\) failed OCR"):
+            C4.run_tesseract_multi(pages)
+
+    def test_all_pages_failing_in_process_record_preserves_visual_text_gap(self, monkeypatch, tmp_path):
+        """#1371 caller test — all-page OCR failure must surface as usable=False with error,
+        0 recovered chars, no_usable_text_any outcome, and visual_text_gap=True in Stage 5."""
+        (tmp_path / "page.pdf").write_bytes(b"%PDF")
+        pages = [tmp_path / f"raster_p{i}.png" for i in (1, 2, 3)]
+        for p in pages:
+            p.write_bytes(b"\x89PNG")
+
+        # Scanned PDF: text tools recover nothing, and every rasterized page fails OCR.
+        monkeypatch.setattr(C4, "PDF_TOOLS", [("pdftotext", lambda _: "")])
+        monkeypatch.setattr(C4, "rasterize", lambda pdf, out_dir: pages)
+
+        def fail_ocr(p):
+            raise subprocess.TimeoutExpired(["tesseract", str(p), "stdout"], 60)
+
+        monkeypatch.setattr(C4, "run_tesseract", fail_ocr)
+        monkeypatch.setattr(BS, "pdf_page_texts", lambda _: [])
+
+        files = {"pdf": "page.pdf"}
+        out = C4.process_record(
+            {"url": "https://x.org/bell-schedule", "hash": "h", "ok": True, "files": files},
+            tmp_path,
+        )
+        entry = {t["source"]: t for t in out["texts"]}["tesseract_raster"]
+        assert entry["usable"] is False
+        assert entry["error"].startswith("ToolError: all 3 page(s) failed OCR")
+        assert entry["text_file"] is None
+        assert entry["n_chars"] == 0
+        assert not (tmp_path / "tesseract_raster.txt").exists()
+        assert out["usable"] is False
+        assert "fidelity" not in out
+        assert C4.compute_outcome([out]) == "no_usable_text_any"
+
+        sig, _, _ = BS.compute_signals(tmp_path, out["texts"], [], files)
+        assert sig["max_text_chars"] == 0
+        assert sig["visual_text_gap"] is True
 
 
 @pytest.mark.skipif(

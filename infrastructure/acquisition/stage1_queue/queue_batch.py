@@ -299,6 +299,7 @@ def build_batch(year: str, n: int, batch_id: str, registry: dict, *, scope: str 
     pool, sch_idx, gap_excluded = eligible_pool(year, registry)
     discovered_domains = discovered_domains or {}
     domain_excluded = []
+    domains = {}
     if scope == "domain":
         # #229 pre-flight guard: refuse any district with NO usable scoping domain from EITHER
         # source (NCES website, or a confirmed discovered domain — #164's second admission source).
@@ -309,7 +310,8 @@ def build_batch(year: str, n: int, batch_id: str, registry: dict, *, scope: str 
         # refused population is exactly the GEO draw pool below. Benchmark (batch_00000) is exempt
         # by structure: it calls eligible_pool directly (own build path) and never routes here.
         for did in list(pool):
-            if resolve_scoping_domain(pool[did]["website"], did, discovered_domains) == ("", ""):
+            domains[did] = resolve_scoping_domain(pool[did]["website"], did, discovered_domains)
+            if domains[did] == ("", ""):
                 info = pool.pop(did)
                 domain_excluded.append({"district_id": did, "name": info["name"],
                                         "state": info["state"], "website": info["website"]})
@@ -336,20 +338,20 @@ def build_batch(year: str, n: int, batch_id: str, registry: dict, *, scope: str 
     districts_out = []
     for did in picked_ids:
         info = pool[did]
-        domain, domain_source = resolve_scoping_domain(info["website"], did, discovered_domains)
+        domain, domain_source = domains[did] if scope == "domain" else ("", "")
         order, schools_by_band = select_schools(batch_id, did, sch_idx.get(did, {}))
         d_out = {
             "district_id": did,
             "name": info["name"],
             "state": info["state"],
-            "domain": domain if scope == "domain" else "",
+            "domain": domain,
             "enrollment_k12": info["enrollment_k12"],
             "lea_claimed_bands": sorted(info["claimed_bands"]),
             "nces_school_counts": level_counts.get(did, {"total": 0, "by_level": {}}),
             "band_processing_order": order,
             "schools_by_band": schools_by_band,
         }
-        if scope == "domain" and domain_source:
+        if domain_source:
             d_out["domain_source"] = domain_source   # 'nces' | 'discovered' — the audit trail
         if scope == "geo":
             d_out["geo"] = {"city": info.get("city", ""), "zip": info.get("zip", "")}

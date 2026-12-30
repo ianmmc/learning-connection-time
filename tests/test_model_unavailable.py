@@ -7,6 +7,7 @@ import logging
 import pathlib
 import re
 import types
+from datetime import date
 
 import openai
 import pytest
@@ -183,7 +184,8 @@ def test_absent_judge_is_refused():
 
 
 @pytest.mark.parametrize("fetcher", [lambda: (_ for _ in ()).throw(OSError("down")), lambda: set()])
-def test_fetch_failure_or_empty_catalog_fails_open_with_a_warning(fetcher, caplog):
+def test_fetch_failure_or_empty_catalog_fails_open_with_a_warning(fetcher, caplog, monkeypatch):
+    monkeypatch.setattr(MC, "check_catalog_retirements", lambda *a, **k: pytest.fail("checked retirement"))
     with caplog.at_level(logging.WARNING, logger=MC.log.name):
         status = MC.check_catalog_liveness(_cfg(), fetcher=fetcher)
     assert status.startswith("skipped:")
@@ -335,6 +337,98 @@ def test_1159_stage7_summary_and_district_receipt_carry_the_status(monkeypatch, 
     monkeypatch.setattr(S7R, "_stage7_capture_receipt", lambda *a, **k: None)
     S7R.write_district_receipt({"district_id": "d1"}, "h", root="/tmp/x-unused", catalog_check="checked")
     assert saved["catalog_check"] == "checked"
+
+
+# ---------------------------------------------------------------- #1382 retirement
+@pytest.mark.parametrize("value, utc_day, blocks", [
+    ("2025-12-31", "2025-12-31", True),
+    ("2026-01-14", "2026-01-14", True),
+    ("2026-01-15T23:59:59", "2026-01-15", True),
+    ("2026-01-16", "2026-01-16", False),
+    ("2026-01-16T01:00:00+02:00", "2026-01-15", True),
+    ("2026-01-15T23:00:00-02:00", "2026-01-16", False),
+])
+def test_retirement_utc_boundary(value, utc_day, blocks, caplog):
+    rows = [{"id": QWEN, "expiration_date": value}]
+    if blocks:
+        with pytest.raises(MC.ModelRetiringError, match=f"image.*{QWEN}.*{utc_day}"):
+            MC.check_catalog_retirements(_cfg(), rows, today=date(2026, 1, 1))
+    else:
+        warning, = MC.check_catalog_retirements(_cfg(), rows, today=date(2026, 1, 1))
+        assert QWEN in warning and utc_day in warning and warning in caplog.text
+
+
+def test_retirement_only_normalizes_the_configured_id():
+    rows = [{"id": GEM + suffix, "canonical_slug": GEM, "expiration_date": "2026-01-01"}
+            for suffix in (":batch", ":free", ":online", "-alias")]
+    rows.append({"id": GEM, "expiration_date": "2026-02-01"})
+    warning, = MC.check_catalog_retirements(_cfg([GEM + ":nitro"]), rows, today=date(2026, 1, 1))
+    assert "2026-02-01" in warning
+    rows.insert(0, {"id": GEM, "expiration_date": "2026-01-03"})
+    with pytest.raises(MC.ModelRetiringError, match="2026-01-03"):
+        MC.check_catalog_retirements(_cfg([GEM + ":floor"]), rows, today=date(2026, 1, 1))
+
+
+def _serve_catalog(monkeypatch, rows):
+    monkeypatch.setattr(MC, "fetch_catalog_ids", _REAL_FETCH)
+    monkeypatch.setattr(MC.urllib.request, "urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"data": rows}).encode()))
+
+
+def test_malformed_rows_cannot_mask_a_valid_retirement(monkeypatch, caplog):
+    rows = [{"id": m, "expiration_date": bad, "context_length": 10**400}
+            for m in (GEM, "other/model")
+            for bad in (None, [], {}, False, 10**400, "", "not-a-date", "9999-12-31T23:59:59-12:00")]
+    rows.extend([{"id": GEM, "expiration_date": "2020-01-02"}, {"id": MIS}, {"id": QWEN}])
+    _serve_catalog(monkeypatch, rows)
+    cat = MC.load_catalog()
+    assert cat["rows"] == rows and cat["ids"] == {GEM, MIS, QWEN, "other/model"}
+    assert "invalid expiration_date" in caplog.text
+    monkeypatch.setattr(MC, "_retirement_index", lambda *a: pytest.fail("rescanned during freeze"))
+    with pytest.raises(MC.ModelRetiringError, match="2020-01-02"):
+        HND.check_liveness(_pkg(), _cfg(), cat)
+    with pytest.raises(MC.ModelAbsentError):
+        HND.check_liveness(_pkg(), _cfg(judge="gone/model"), cat)
+
+
+def test_retirement_rows_that_are_not_mappings_are_skipped():
+    rows = ["not-a-dict", None, 7, {"id": GEM, "expiration_date": "2020-01-02"}]
+    with pytest.raises(MC.ModelRetiringError, match="2020-01-02"):
+        MC.check_catalog_retirements(_cfg(), rows, today=date(2026, 1, 1))
+    assert MC.check_catalog_retirements(_cfg(), ["not-a-dict", None], today=date(2026, 1, 1)) == []
+
+
+def test_retirement_is_judged_on_the_day_of_the_check_not_the_day_of_the_fetch(monkeypatch):
+    """A catalog fetched before UTC midnight and checked after it: 15 days out becomes 14, which blocks."""
+    _serve_catalog(monkeypatch, [{"id": GEM, "expiration_date": "2026-01-16"}, {"id": MIS}, {"id": QWEN}])
+    cat = MC.load_catalog()
+    index = cat["retirements"]
+    assert MC.check_catalog_retirements(_cfg(), cat["rows"], today=date(2026, 1, 1), index=index)
+    with pytest.raises(MC.ModelRetiringError):
+        MC.check_catalog_retirements(_cfg(), cat["rows"], today=date(2026, 1, 2), index=index)
+
+
+def test_undated_catalog_matches_ids_only_freeze_and_stage7(monkeypatch, no_db):
+    from infrastructure.acquisition.process_governance import stage7_run as S7R
+    monkeypatch.setattr(OR, "has_key", lambda: True)
+    monkeypatch.setattr(S7R, "_run_district", _stop)
+    monkeypatch.setattr(S7R, "_early_exit_enabled", lambda *a: False)
+
+    def run():
+        return HND.check_liveness(_pkg(), _cfg()), S7R.run_council_streaming(_doc(["d1"]))
+
+    with monkeypatch.context() as old:
+        old.setattr(MC, "load_catalog", lambda fetcher: {"ids": {GEM, MIS, QWEN}, "status": "checked"})
+        old.setattr(MC, "check_catalog_retirements", lambda *a, **k: [])
+        baseline = run()
+    assert baseline[0] == baseline[1]["catalog_check"] == "checked"
+    rows = [{"id": GEM}, {"id": MIS}, {"id": "alias", "canonical_slug": QWEN}]
+    _serve_catalog(monkeypatch, rows)
+    assert run() == baseline
+    rows.append({"id": QWEN, "expiration_date": "2020-01-01"})
+    with pytest.raises(MC.ModelRetiringError, match=QWEN):
+        S7R.run_council_streaming(_doc(["d1"]), use_judge=True)
+    assert S7R.run_council_streaming(_doc(["d1"]), use_judge=False)["catalog_check"] == "checked"
 
 
 # ---------------------------------------------------------------- #1157 recover-band

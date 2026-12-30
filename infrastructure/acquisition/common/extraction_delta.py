@@ -77,8 +77,13 @@ _RUNS_SQL = text("""
         ON h.handoff_hash = e.handoff_hash
 """)
 
+# Production-only fact evidence (#1372): benchmark and probe runs write to `school_fact` too, and
+# their facts must never count as already extracted for a production dispatch (REQ-186).
 _FACTS_SQL = text("""
-    SELECT DISTINCT rec_key, source_file FROM school_fact WHERE district_id = :d
+    SELECT DISTINCT f.rec_key, f.source_file
+      FROM school_fact f
+      JOIN extraction e ON e.extraction_id = f.extraction_id
+     WHERE f.district_id = :d AND e.run_kind = 'production'
 """)
 
 

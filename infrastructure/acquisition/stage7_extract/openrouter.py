@@ -47,6 +47,7 @@ from infrastructure.acquisition.common.model_families import (  # noqa: F401  (r
     MAX_TOKENS_CEILING,
     MIN_USEFUL_OUTPUT,
     _EST_CHARS_PER_TOKEN,
+    context_refused,
     estimate_prompt_tokens,
     issued_max_tokens,
     size_max_tokens,
@@ -314,7 +315,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     # leaves no useful room. `usable_output` is None for uncatalogued models (test fakes, a model
     # mid-adoption): legacy behavior, byte-identical.
     cap = usable_output(model, _est_prompt_tokens(request_body))
-    if cap is not None and cap < MIN_USEFUL_OUTPUT:
+    if context_refused(cap):
         return CallResult(
             model=model, ok=False, error_kind="context",
             error=(f"pre-flight: window cannot take this request (usable output {cap} < "

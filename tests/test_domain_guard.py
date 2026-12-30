@@ -6,7 +6,10 @@ school names pulls same-named schools nationwide into the candidate set (the Mil
 contamination traced in #227). These tests pin the normalizer + validator (`domain_of` /
 `is_scoping_domain`), the `build_batch` first-run guard against a monkeypatched pool, Stage 2's own
 fail-closed defense (`gate_urls`), and the gate@1 visibility of the refusals (PR #242 review)."""
+from collections import Counter
 from pathlib import Path
+
+import pytest
 
 from infrastructure.acquisition.common import discover as D
 from infrastructure.acquisition.stage1_queue import queue_batch as Q
@@ -61,6 +64,40 @@ class TestBuildBatchGuard:
     def _patch_pool(self, monkeypatch, pool, sch_idx):
         monkeypatch.setattr(Q, "eligible_pool", lambda year, registry: (pool, sch_idx, []))
         monkeypatch.setattr(Q.S, "school_level_counts", lambda year: {})
+
+    @pytest.mark.parametrize("scope,expected", [
+        ("domain", [
+            ("1", [11, 3, 4, 5, 10, 8, 9, 12, 13, 7, 0, 6]),
+            ("3", [4, 11, 13, 5, 3, 6, 1, 9, 0, 7, 8, 2]),
+            ("5", [8, 4, 0, 12, 6, 5, 11, 1, 13, 2, 7, 9]),
+            ("7", [3, 13, 11, 0, 9, 6, 7, 10, 4, 1, 2, 5]),
+        ]),
+        ("geo", [
+            ("2", [12, 4, 9, 11, 10, 8, 3, 7, 2, 1, 5, 6]),
+            ("4", [10, 5, 8, 4, 6, 7, 13, 0, 12, 3, 11, 9]),
+            ("6", [5, 3, 4, 7, 6, 13, 8, 10, 0, 11, 9, 12]),
+            ("8", [5, 3, 9, 7, 13, 4, 0, 8, 6, 11, 10, 2]),
+        ]),
+    ])
+    def test_draw_resolves_once_and_preserves_selection(self, monkeypatch, scope, expected):
+        # 2c2352a: one district per surviving quartile avoids set-order ties across processes.
+        pool = {str(i): {"name": str(i), "state": "CA", "website": "a.org" if i % 2 else "",
+                         "claimed_bands": {"high"}, "enrollment_k12": 1000 * i}
+                for i in range(1, 9)}
+        schools = {d: {"high": [_sch(f"{d}-{i}") for i in range(14)]} for d in pool}
+        self._patch_pool(monkeypatch, pool, schools)
+        calls = Counter()
+        resolve = Q.resolve_scoping_domain
+
+        def count(website, did, discovered_domains):
+            calls[did] += 1
+            return resolve(website, did, discovered_domains)
+
+        monkeypatch.setattr(Q, "resolve_scoping_domain", count)
+        doc, *_ = Q.build_batch("2024_25", 4, "batch_01383", {}, scope=scope)
+        assert [(d["district_id"], [s["school_id"] for s in d["schools_by_band"]["high"]["schools"]])
+                for d in doc["districts"]] == [(did, [f"{did}-{i}" for i in ids]) for did, ids in expected]
+        assert calls == {did: 1 for did in schools}
 
     def test_blank_and_junk_domains_are_excluded_and_reported(self, monkeypatch):
         pool = {

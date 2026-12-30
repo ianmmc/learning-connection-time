@@ -119,8 +119,6 @@ def test_delete_scopes_to_one_district(gov_session, tmp_path):
 @pytest.fixture
 def ingest_db(gov_session, tmp_path, monkeypatch):
     # TEMP tables can't exercise commits across connections. Never put public on this search path.
-    from infrastructure.acquisition.process_governance import server  # noqa: F401 (register precious models)
-
     admin = BS.gdb.get_engine()
     schema = "ingest_" + uuid4().hex
     engine = create_engine(admin.url, connect_args={

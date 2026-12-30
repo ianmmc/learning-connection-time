@@ -129,6 +129,11 @@ MAX_TOKENS_CEILING = 32000
 MIN_USEFUL_OUTPUT = 1024
 
 
+def context_refused(cap: "int | None") -> bool:
+    """An unknown window keeps the legacy send path; a known one must allow useful output."""
+    return cap is not None and cap < MIN_USEFUL_OUTPUT
+
+
 def estimate_output_tokens(n_times: "int | None") -> "int | None":
     """The rep's UNCLAMPED completion-token NEED. `None` when `n_times` is None — un-assessable,
     which is emphatically not zero (see `rep_overflow`).
@@ -215,32 +220,39 @@ def council_issued_ceiling(council_cfg: dict, est_prompt_tokens: int) -> "int | 
 
 
 def rep_overflow(council_cfg: dict, n_chars: "int | None", n_times: "int | None",
-                 kind: str = "text", system_chars: int = 0) -> "bool | None":
-    """Does this rep's estimated output exceed the cap issued to its council's weakest member?
+                 kind: str = "text", system_chars: int = 0, *, explain: dict = None) -> "bool | None":
+    """Would the weakest member refuse this rep or lack room for its estimated output?
+
+    On True, record the cause on the supplied rep so a refusal isn't mistaken for a sizing miss.
 
     `n_chars` is the rep's CONTENT size; `system_chars` is the system prompt the caller will send
     with it (#846 — the caller supplies it because the prompt registry lives in Stage 6, which the
     base layer may not import). `kind` selects the request shape via `rep_prompt_size`.
 
     TRI-STATE, and the third state is the point (#822):
-      True  — overflows: the council's weakest member cannot emit what this rep needs.
+      True  — pre-flight refusal or estimated output over the issued cap.
       False — fits.
-      None  — UN-ASSESSABLE: no `n_times` (every binary/image rep — `representation.n_times` is
-              NULL for them), or a council member outside the catalog.
+      None  — UN-ASSESSABLE: no `n_times` and no known refusal, or an uncatalogued member.
 
     `None` must never be folded into `False` by a caller. Image reps carry no countable times, so
     scoring them "fits" would report the vision tier as clean when it was merely unmeasured — and
     the vision tier is exactly where the higher-ceiling remedy routing (#823) lives, so a False
     there would bias the very population epic #80 is meant to choose among."""
     est = estimate_output_tokens(n_times)
-    if est is None:
-        return None
     total_chars, n_images = rep_prompt_size(n_chars, system_chars, kind)
     ceiling = council_issued_ceiling(council_cfg, estimate_prompt_tokens(total_chars, n_images))
     if ceiling is None:
         return None
-    # Initial sizing covers the estimate whenever it fits under this ceiling.
-    return est > ceiling
+    # Preserve known sizing misses. A prompt alone can prove refusal even without a count.
+    if est is not None and est > ceiling:
+        reason = DEGRADED_OVERFLOW
+    elif context_refused(ceiling):
+        reason = DEGRADED_REFUSED
+    else:
+        return None if est is None else False
+    if explain is not None:
+        explain["overflow_reason"] = reason
+    return True
 
 
 # The two ways a model's window can make a rep's read structurally incomplete (#709/#793). They live
@@ -359,7 +371,8 @@ def rep_degraded_kinds(rep: dict) -> set:
     if marker and not kinds:
         kinds.add(DEGRADED_DEFAULT)
     if (rep or {}).get("overflow") is True:
-        kinds.add(DEGRADED_OVERFLOW)
+        # Receipts predating #1374 only recorded estimated output overflow.
+        kinds.add(rep.get("overflow_reason") or DEGRADED_OVERFLOW)
     return kinds
 
 

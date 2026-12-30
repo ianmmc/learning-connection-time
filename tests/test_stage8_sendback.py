@@ -19,6 +19,7 @@ from sqlalchemy import text
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.process_governance import server as SRV
 from infrastructure.acquisition.process_governance import stage8_sendback as SB
+from tests.test_escalation_ladders import _count_queue_reads
 from tests.test_stage7_api import _Con, _Result
 
 client = TestClient(SRV.app)
@@ -44,9 +45,7 @@ class _RecCon(_Con):
         return super().execute(stmt, params, *a, **k)
 
 
-def _stub_compose(monkeypatch, *, districts=1, bands=("elementary", "middle", "high")):
-    """Stub the SHARED composition machinery at its own seams — this test is about routing, not about
-    re-testing build_followup_batch / the draft store / the slot projection."""
+def _stub_routing(monkeypatch, bands):
     monkeypatch.setattr(SB, "_district_target_bands",
                         lambda s, dids: ({d: list(bands) for d in dids}, {}, {}))
     monkeypatch.setattr(SB, "_attempted_schools", lambda s, dids: {})
@@ -54,13 +53,17 @@ def _stub_compose(monkeypatch, *, districts=1, bands=("elementary", "middle", "h
     monkeypatch.setattr(SB.CA8, "load_closing_argument",
                         lambda s, did, record_drift_event=False: {"district_id": did, "bands": {}})
     monkeypatch.setattr(SB.DDOM, "all_confirmed", lambda s: {})
-    # #752: default the diagnosis to domain-having; scope tests override this
-    monkeypatch.setattr(SB.Q1, "usable_scoping_domains",
-                        lambda year, dids, dd: {d: ("example.org", "nces") for d in dids})
     monkeypatch.setattr(SB.EX7, "_defer_76_districts", lambda s, dids, maxr: set())   # #769
     monkeypatch.setattr(SB.BUD, "load_budget", lambda: type("B", (), {"max_request_rounds": 2})())
     monkeypatch.setattr(SB.BSTORE, "next_batch_number", lambda s: 43)
     monkeypatch.setattr(SB.BSTORE, "create_batch", lambda s, doc, **kw: None)
+
+
+def _stub_compose(monkeypatch, *, districts=1, bands=("elementary", "middle", "high")):
+    _stub_routing(monkeypatch, bands)
+    # #752: default the diagnosis to domain-having; scope tests override this
+    monkeypatch.setattr(SB.Q1, "usable_scoping_domains",
+                        lambda year, dids, dd, *, inputs=None: {d: ("example.org", "nces") for d in dids})
     monkeypatch.setattr(SB.Q1, "build_followup_batch",
                         lambda *a, **k: ({"districts": [{"district_id": "1200180", "schools": [1, 2]}]
                                           if districts else []}, []))
@@ -78,6 +81,16 @@ def _con_for(decision=_NO_DECISION, name="Broward"):
 
 
 # ------------------------------- the 8->1 edge -------------------------------
+@pytest.mark.parametrize("did,scope", [("0000741", "domain"), ("0000742", "geo")])
+def test_send_back_reuses_queue_inputs(monkeypatch, tmp_path, request, did, scope):
+    _stub_routing(monkeypatch, ["high"])
+    reads, _, _ = _count_queue_reads(monkeypatch, tmp_path, request)
+    out = SB.route_send_back(did, route=SB.ROUTE_REDISCOVER,
+                             session=_con_for({**SENT_BACK, "district_id": did}))
+    assert out["ok"] and out["scope"] == scope
+    assert reads == {"lea": 1, "index": 1, "school": 2, "virtual": 2, "enrollment": 1}
+
+
 def test_send_back_composes_a_stage1_followup_batch(monkeypatch):
     """MUST FAIL against pre-#689 code: nothing composed either edge."""
     _stub_compose(monkeypatch)
@@ -181,7 +194,7 @@ def test_a_domainless_district_routes_geo_not_into_the_229_wall(monkeypatch):
     exists for, with the human explicitly asking for rediscovery."""
     _stub_compose(monkeypatch)
     monkeypatch.setattr(SB.Q1, "usable_scoping_domains",
-                        lambda year, dids, dd: {d: ("", "") for d in dids})
+                        lambda year, dids, dd, *, inputs=None: {d: ("", "") for d in dids})
     seen = {}
     monkeypatch.setattr(SB.Q1, "build_followup_batch",
                         lambda year, bid, targets, **kw: (seen.update(kw) or
@@ -192,7 +205,7 @@ def test_a_domainless_district_routes_geo_not_into_the_229_wall(monkeypatch):
     assert out["ok"] and out["scope"] == "geo" and seen["scope"] == "geo"
 
     monkeypatch.setattr(SB.Q1, "usable_scoping_domains",
-                        lambda year, dids, dd: {d: ("westada.org", "discovered") for d in dids})
+                        lambda year, dids, dd, *, inputs=None: {d: ("westada.org", "discovered") for d in dids})
     out2 = SB.route_send_back("1602100", route=SB.ROUTE_REDISCOVER,
                               session=_con_for({**SENT_BACK, "district_id": "1602100"}))
     assert out2["ok"] and out2["scope"] == "domain" and seen["scope"] == "domain"

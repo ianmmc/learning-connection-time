@@ -46,12 +46,13 @@
     return `<span class="badge ${b.tone}">${esc(b.label)}</span>`;
   };
 
-  // Left-pane, stage-contextual progress badge for a batch. `progress` = {total, discovered, captured,
+  // Stage-contextual progress badge for the batch list and detail header. `progress` = {total, discovered, captured,
   // processed, flagged} (from /api/queue) or null; `stage` = "stage2" | "stage3" | "stage4". A batch's
   // stage is COMPLETE when every district is resolved — captured/processed OR terminally `flagged`
   // (no-link). Shows "not started" / "X/Y <verb>" / "✓ <verb> · N flagged".
-  window.progressBadge = function (progress, stage) {
+  window.progressBadge = function (progress, stage, running) {
     const chip = (label, tone) => `<span class="badge ${tone}">${label}</span>`;
+    if (running) return chip("RUNNING", "badge-lavender");
     if (!progress) return chip("—", "badge-neutral");
     const total = progress.total || 0;
     const flagged = progress.flagged || 0;   // no-link (manual_flag_all) districts — terminal at Stage 2
