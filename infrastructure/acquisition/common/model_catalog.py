@@ -16,12 +16,14 @@ from __future__ import annotations
 import json
 import logging
 import urllib.request
+from collections.abc import Mapping
 from datetime import date, datetime, timezone
 
 log = logging.getLogger(__name__)
 
 CATALOG_URL = "https://openrouter.ai/api/v1/models"
 FETCH_TIMEOUT_S = 15
+RETIREMENT_BLOCK_DAYS = 14   # Ian, 2026-12-29 (#1382): retiring within two weeks blocks the run
 # openrouter.ai/docs/guides/routing/model-variants/overview: these suffixes are accepted on any model
 # id at request time and are never catalog entries. (`:free`/`:batch` are listed separately.)
 ROUTING_VARIANTS = ("nitro", "floor", "exacto", "online")
@@ -113,8 +115,7 @@ def load_catalog(fetcher=None) -> dict:
         return {"ids": None, "status": "skipped:empty_catalog"}
     rows = getattr(fetched, "rows", ())
     # Freeze learns the used subset inside the transaction. Do the catalog scan before it opens.
-    return {"ids": ids, "status": "checked", "rows": rows,
-            "retirements": _retirement_index(rows, datetime.now(timezone.utc).date())}
+    return {"ids": ids, "status": "checked", "rows": rows, "retirements": _retirement_index(rows)}
 
 
 def base_id(model: str) -> str:
@@ -125,9 +126,13 @@ def base_id(model: str) -> str:
     return ":".join([head] + [p for p in rest if p not in ROUTING_VARIANTS])
 
 
-def _retirement_index(rows, today: date) -> dict:
+def _retirement_index(rows) -> dict:
+    """{exact model id: earliest valid UTC retirement date}. Dates only: the 14-day test is applied at
+    check time, so a catalog loaded before UTC midnight is still judged against the day it is used."""
     dates = {}
     for row in rows:
+        if not isinstance(row, Mapping):
+            continue
         model = row.get("id")
         if not isinstance(model, str) or "expiration_date" not in row:
             continue
@@ -142,7 +147,7 @@ def _retirement_index(rows, today: date) -> dict:
             log.warning("ignoring invalid expiration_date for %s", model)
             continue
         dates[model] = min(when, dates.get(model, when))
-    return {model: (when, (when - today).days <= 14) for model, when in dates.items()}
+    return dates
 
 
 def check_catalog_retirements(councils: dict, rows, *, today: date = None, index=None) -> list[str]:
@@ -152,13 +157,14 @@ def check_catalog_retirements(councils: dict, rows, *, today: date = None, index
     Freeze supplies the index built before its session (#1160); only selection remains there.
     """
     if index is None:
-        index = _retirement_index(rows, today or datetime.now(timezone.utc).date())
+        index = _retirement_index(rows)
+    today = today or datetime.now(timezone.utc).date()
     warnings, blocked = [], []
     for cid, cfg in sorted((councils or {}).items()):
         for model in list((cfg or {}).get("voters") or []) + [(cfg or {}).get("judge")]:
-            finding = index.get(base_id(model)) if model else None
-            if finding:
-                when, blocks = finding
+            when = index.get(base_id(model)) if model else None
+            if when:
+                blocks = (when - today).days <= RETIREMENT_BLOCK_DAYS
                 message = f"council '{cid}': {model} retires on {when} UTC"
                 if blocks:
                     blocked.append(message)

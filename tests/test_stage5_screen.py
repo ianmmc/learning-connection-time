@@ -593,6 +593,14 @@ def test_screen_retirement_keeps_last_entry_for_requests_but_checks_all_dates(en
     assert not env["store"] and not env["calls"]
 
 
+def test_a_plain_mapping_catalog_without_inner_ids_still_blocks_a_retiring_voter(env):
+    """An injected catalog is keyed by id; its entries need not repeat the id, and one may be None."""
+    cat = {DSK: ENTRY, GEM: dict(ENTRY, expiration_date="2020-01-01"), "other/model": None}
+    with pytest.raises(MC.ModelRetiringError, match=GEM):
+        env["run"](fetcher=lambda: cat, call=lambda *a: pytest.fail("called"))
+    assert not env["store"] and not env["calls"]
+
+
 def test_a_voter_absent_from_the_catalog_refuses_the_run_before_any_call(env, monkeypatch):
     sent = serve(monkeypatch, [])
     with pytest.raises(MC.ModelAbsentError, match=GEM):

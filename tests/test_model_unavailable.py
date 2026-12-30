@@ -391,6 +391,23 @@ def test_malformed_rows_cannot_mask_a_valid_retirement(monkeypatch, caplog):
         HND.check_liveness(_pkg(), _cfg(judge="gone/model"), cat)
 
 
+def test_retirement_rows_that_are_not_mappings_are_skipped():
+    rows = ["not-a-dict", None, 7, {"id": GEM, "expiration_date": "2020-01-02"}]
+    with pytest.raises(MC.ModelRetiringError, match="2020-01-02"):
+        MC.check_catalog_retirements(_cfg(), rows, today=date(2026, 1, 1))
+    assert MC.check_catalog_retirements(_cfg(), ["not-a-dict", None], today=date(2026, 1, 1)) == []
+
+
+def test_retirement_is_judged_on_the_day_of_the_check_not_the_day_of_the_fetch(monkeypatch):
+    """A catalog fetched before UTC midnight and checked after it: 15 days out becomes 14, which blocks."""
+    _serve_catalog(monkeypatch, [{"id": GEM, "expiration_date": "2026-01-16"}, {"id": MIS}, {"id": QWEN}])
+    cat = MC.load_catalog()
+    index = cat["retirements"]
+    assert MC.check_catalog_retirements(_cfg(), cat["rows"], today=date(2026, 1, 1), index=index)
+    with pytest.raises(MC.ModelRetiringError):
+        MC.check_catalog_retirements(_cfg(), cat["rows"], today=date(2026, 1, 2), index=index)
+
+
 def test_undated_catalog_matches_ids_only_freeze_and_stage7(monkeypatch, no_db):
     from infrastructure.acquisition.process_governance import stage7_run as S7R
     monkeypatch.setattr(OR, "has_key", lambda: True)
