@@ -202,12 +202,14 @@ def route_send_back(district_id: str, *, route: str, actor: str = "ian", year: s
         # to close, one edge over: a domain-less district's 8->1 hit the #229 refusal and the
         # back-edge was a permanent dead end for precisely the class geo exists for.
         dd = DDOM.all_confirmed(s)
-        domain, _src = Q1.usable_scoping_domains(year, [district_id], dd).get(district_id, ("", ""))
+        inputs = Q1.FollowupInputs(year)
+        domains = Q1.usable_scoping_domains(year, [district_id], dd, inputs=inputs)
+        domain, _src = domains.get(district_id, ("", ""))
         scope = "domain" if domain else "geo"
         new_bid = f"batch_{BSTORE.next_batch_number(s):05d}"
         doc, skipped = Q1.build_followup_batch(
             year, new_bid, targets, attempted_by_did=attempted, preferred_by_did=slot_targets,
-            scope=scope, discovered_domains=dd)
+            scope=scope, discovered_domains=dd, inputs=inputs)
         if not doc["districts"]:
             return {"ok": False, "reason": (f"{district_id} is not composable into a follow-up batch: "
                                             + "; ".join(x.get("reason", "") for x in skipped)),

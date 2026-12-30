@@ -439,12 +439,7 @@ def _seed_source_batch(s, bid, dids, *, batch_type="first-run", approved=True):
     s.flush()
 
 
-@govdb
-@pytest.mark.parametrize("stage", [5, 7])
-def test_split_compose_reuses_queue_inputs(stage, gov_session, monkeypatch, tmp_path, request):
-    s = gov_session
-    _ensure_compose_tables(s)
-    dids = ["0000741", "0000742"]
+def _count_queue_reads(monkeypatch, tmp_path, request):
     year_dir = tmp_path / "2024_25"
     year_dir.mkdir()
     lea = year_dir / "ccd_lea_029_test.csv"
@@ -488,6 +483,16 @@ def test_split_compose_reuses_queue_inputs(stage, gov_session, monkeypatch, tmp_
     monkeypatch.setattr(QB.S.csv, "DictReader", count_csv)
     monkeypatch.setattr(QB.S, "school_index", count_index)
     monkeypatch.setattr(QB, "load_enrollment", count_enrollment)
+    return reads, lea, lea_rows
+
+
+@govdb
+@pytest.mark.parametrize("stage", [5, 7])
+def test_split_compose_reuses_queue_inputs(stage, gov_session, monkeypatch, tmp_path, request):
+    s = gov_session
+    _ensure_compose_tables(s)
+    dids = ["0000741", "0000742"]
+    reads, lea, lea_rows = _count_queue_reads(monkeypatch, tmp_path, request)
 
     if stage == 5:
         _seed_source_batch(s, "batch_zz744", dids)
