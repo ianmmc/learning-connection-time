@@ -112,6 +112,31 @@ def resolve_handoff_file(stored_path=None, handoff_hash: str | None = None, root
     return None
 
 
+
+def resolve_stage7_receipt(stored_path, root=None) -> Path | None:
+    """THE one resolver for a Stage-7 extraction receipt named by `extraction.receipt_path` (#1377).
+
+    Rows written before #1114 hold an ABSOLUTE, machine-specific path (measured 2026-12-29: 172/172
+    production rows, none opening after the drive move, every file present by basename). Order: the
+    stored path when it is a file (DATA_ROOT-relative when it is a to_stored() value) -> the stored
+    BASENAME under `root` (default ACQUISITION/extractions, read at call time). Stored path first,
+    so a receipt that exists where the row says is never shadowed by a same-named file elsewhere.
+    None when nothing resolves; the caller decides what a missing receipt means. No newest-by-hash
+    fallback: unlike a handoff, two receipts of one hash are different RUNS, so guessing one would
+    answer for the wrong run."""
+    if not stored_path:
+        return None
+    p = Path(stored_path)
+    if not p.is_absolute():
+        p = DATA_ROOT / p
+    if p.is_file():
+        return p
+    if not p.name:
+        return None
+    local = (Path(root) if root else ACQUISITION / "extractions") / p.name
+    return local if local.is_file() else None
+
+
 # --- test-run quarantine for the tracked precious backups (issue #178) ---
 # The four git-tracked precious-state backups are swept into every commit by the pre-commit hook, so a
 # test run that regenerates one (govdb tests drive real server endpoints, whose exporters fire as a

@@ -21,6 +21,7 @@ monkeypatched); the predicate's own tests drive a fake session against real rece
 what it must get right is the receipt/DB JOIN rather than any SQL dialect.
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -36,11 +37,11 @@ REASON = BR.ALREADY_EXTRACTED_REASON
 # the predicate itself — a fake session over real receipts on disk
 # --------------------------------------------------------------------------------------
 class _FakeSession:
-    """Answers the module's two statements by identity. Rows mirror the real column order:
-    runs = (handoff_hash, n_errors, path); facts = (rec_key, source_file)."""
+    """Expand the single-run fixtures to include the retry columns."""
 
     def __init__(self, runs, facts):
-        self._runs, self._facts = runs, facts
+        self._runs = [(hh, errors, path, 1, errors, None) for hh, errors, path in runs]
+        self._facts = facts
 
     def execute(self, stmt, params=None):
         return self._runs if stmt is XD._RUNS_SQL else self._facts
@@ -54,6 +55,89 @@ def _write_receipt(root, handoff_hash, district_id, reps, decision="send"):
         "districts": [{"district_id": district_id, "records": [
             {"rec_key": rk, "decision": decision, "reps": [{"file": f}]} for rk, f in reps]}]}))
     return path
+
+
+@pytest.mark.govdb
+def test_single_run_delta_matches_92472cc(gov_session, tmp_path):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    for hh, errors in (("clean", 0), ("failed", 1), ("missing", 0)):
+        reps = [(hh, "fact.txt"), (hh, "empty.txt")]
+        if hh != "missing":
+            _write_receipt(tmp_path, hh, "D", reps)
+        pd = {"district_id": "D", "telemetry": {"errors": errors},
+              "reps": [{"rec_key": hh, "file": "fact.txt"}],
+              "skipped_reps": [{"rec_key": hh, "file": "empty.txt"}],
+              "accepted": [], "unresolved": [{"rec_key": hh, "source_file": "fact.txt"}]}
+        result = {"handoff_hash": hh, "districts": {"D": pd}}
+        R7.persist_run_session(gov_session, result, receipt_path=R7.write_receipt(result, root=tmp_path))
+
+    # Canonical bytes from 92472cc, including its credit for a clean single run's skipped page.
+    actual = XD.already_extracted_reps(gov_session, "D", root=tmp_path)
+    assert json.dumps(sorted(actual)).encode() == (
+        b'[["clean", "empty.txt"], ["clean", "fact.txt"], '
+        b'["failed", "fact.txt"], ["missing", "fact.txt"]]')
+
+
+@pytest.mark.govdb
+def test_clean_retry_credits_only_processed_reps(gov_session, tmp_path, monkeypatch):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+    from tests.test_stage7_mode_stability import MS, _fact, _group, _wire
+
+    groups = [_group(i) for i in range(8)]
+    sent = [(g["rec_key"], g["file"]) for g in groups]
+    _write_receipt(tmp_path, "retry", "D", sent)
+    monkeypatch.setattr(R7, "_stage7_capture_receipt", lambda *a: None)
+    monkeypatch.setattr(XD.paths, "DATA_ROOT", tmp_path)
+
+    def attempt(folder):
+        pd = R7._run_district("D", "Dville", groups, {}, None, use_judge=False,
+                              early_exit_bands={"elementary"}, ms_params=MS)
+        path = R7.write_district_receipt(pd, "retry", root=tmp_path / folder)
+        R7.persist_run_session(gov_session, {"handoff_hash": "retry", "districts": {"D": pd}},
+                               receipt_path=path)
+        return pd
+
+    def unreadable(*args):
+        raise OSError("before voter call")
+
+    # Page 0 is read and yields nothing: 92472cc cannot credit it (no fact, summed errors > 0) and
+    # the rejected latest-run rule would also credit the skipped pages, so both rules fail here.
+    _wire(monkeypatch, [[]] + [[_fact(i, 390)] for i in range(1, 8)])
+    with monkeypatch.context() as m:
+        m.setattr(R7, "resolve_content", unreadable)
+        first = attempt("first")
+    assert first["telemetry"]["errors"] == 8 and first["telemetry"]["calls"] == 0
+    retry = attempt("second")
+    read = {(r["rec_key"], r["file"]) for r in retry["reps"]}
+    skipped = {(r["rec_key"], r["file"]) for r in retry["skipped_reps"]}
+    assert retry["telemetry"]["errors"] == 0 and skipped and sent[0] in read
+    assert read | skipped == set(sent) and not read & skipped
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == read
+
+
+@pytest.mark.govdb
+@pytest.mark.parametrize("errors", [0, 1])
+def test_zero_yield_retry_uses_page_identity_or_falls_back_to_sum(gov_session, tmp_path, errors):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    sent = [("r", "a"), ("r", "b")]
+    _write_receipt(tmp_path, "retry", "D", sent)
+    pd = {"district_id": "D", "accepted": [], "unresolved": [], "telemetry": {"errors": errors}}
+    result = {"handoff_hash": "retry", "districts": {"D": pd}}
+    R7.persist_run_session(gov_session, result)
+    pd.update(telemetry={"errors": 0}, reps=[{"rec_key": "r", "file": "b"}],
+              skipped_reps=[{"rec_key": "r", "file": "a"}])
+    path = R7.write_receipt(result, root=tmp_path)
+    R7.persist_run_session(gov_session, result, receipt_path=path)
+    R7.persist_run_session(gov_session, dict(result, run_kind="probe"))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {("r", "b")}
+    baseline = set() if errors else set(sent)
+    for bad in ("{", "{}", json.dumps(dict(result, handoff_hash="other"))):
+        Path(path).write_text(bad)
+        assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == baseline
+    Path(path).unlink()
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == baseline
 
 
 def test_clean_run_subtracts_every_rep_it_sent(tmp_path):
@@ -380,6 +464,54 @@ def test_runs_sql_does_not_fan_out_on_a_same_hash_redispatch(gov_session):
     rows = list(gov_session.execute(XD._RUNS_SQL, {"d": "ZZ908"}))
     assert len(rows) == 1
     assert rows[0][1] == 1        # a bare join doubles this across the two same-hash handoff rows
+
+
+def _two_runs(gov_session, tmp_path, first, second, *, sent=(("r", "a"), ("r", "b"))):
+    """Two production runs of one handoff: each is (errors, reps read, files that left a fact)."""
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    _write_receipt(tmp_path, "h", "D", list(sent))
+    paths_ = []
+    for n, (errors, read, facts) in enumerate((first, second)):
+        pd = {"district_id": "D", "telemetry": {"errors": errors},
+              "reps": [{"rec_key": k, "file": f} for k, f in read],
+              "skipped_reps": [{"rec_key": k, "file": f} for k, f in sent if (k, f) not in read],
+              "accepted": [], "unresolved": [{"rec_key": k, "source_file": f} for k, f in facts]}
+        result = {"handoff_hash": "h", "districts": {"D": pd}}
+        paths_.append(R7.write_receipt(result, root=tmp_path / str(n)))
+        R7.persist_run_session(gov_session, result, receipt_path=paths_[-1])
+    return paths_
+
+
+@pytest.mark.govdb
+def test_a_replay_receipt_is_never_read_as_a_clean_retry(gov_session, tmp_path):
+    """#716 replays an errored run as a newer production row with zero errors and every rep,
+    failed ones included. It is not a run: the summed-error rule must still apply (#1377 review)."""
+    a, b = ("r", "a"), ("r", "b")
+    _, replay = _two_runs(gov_session, tmp_path, (1, [a, b], [b]), (0, [a, b], []))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {a, b}   # a genuine clean retry
+    doc = json.loads(Path(replay).read_text())
+    doc["districts"]["D"]["reaggregated_from"] = "extraction_h_D_x.json"
+    Path(replay).write_text(json.dumps(doc))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {b}      # only what left a fact
+
+
+@pytest.mark.govdb
+def test_an_errored_latest_run_keeps_credit_an_earlier_run_earned(gov_session, tmp_path):
+    """Run 1 clean with facts on both pages; run 2 errors after reading one. Narrowing to run 2's
+    reps would drop a fact-proven page and buy it again (#1377 review)."""
+    a, b = ("r", "a"), ("r", "b")
+    _two_runs(gov_session, tmp_path, (0, [a, b], [a, b]), (1, [a], []))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {a, b}
+
+
+@pytest.mark.govdb
+def test_a_missing_handoff_is_not_replaced_by_the_stage7_receipt(gov_session, tmp_path):
+    a, b = ("r", "a"), ("r", "b")
+    _two_runs(gov_session, tmp_path, (1, [a, b], [b]), (0, [a, b], []))
+    for f in tmp_path.glob("handoff_h_*.json"):
+        f.unlink()
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {b}
 
 
 # --------------------------------------------------------------------------------------

@@ -15,11 +15,18 @@ recover-band path re-sends a NAMED rep deliberately. Both are legitimate; only a
 (rec_key, file) is duplicate work. Scoring at district grain would book that deliberate design as
 waste — the #841 lesson: before calling a divergence a bug, check whether it is INTENTIONAL.
 
-THE PREDICATE (measured 2026-08-23; see
+SINGLE-RUN BASELINE (measured 2026-08-23; see
 `docs/technical-notes/production-quality-control-research/2026-08-23-already-extracted-delta-measure.py`):
 
     a rep is ALREADY EXTRACTED  <=>  it was sent in a prior production handoff that actually ran,
                                      UNLESS that run errored AND the rep left no fact behind.
+
+For repeated production runs of one district and handoff hash whose LATEST run is clean, credit
+the reps that run's own Stage 7 receipt says it processed. A clean retry can stop early (#120); its
+handoff alone cannot prove which pages it read. An errored latest run, a #716 replay, or no usable
+receipt keeps the summed-error baseline (#1377). Known and unchanged: a clean run that stopped
+early is still credited with its whole handoff when it is the only run, or when its only later row
+is a replay (the summed errors are zero); nobody has measured how often that hides unread pages.
 
 A `school_fact` row is per-rep PROOF that THAT rep was read successfully, so it outranks the
 run-level error flag. The measurement rejected the simpler "subtract reps from runs with no
@@ -54,17 +61,20 @@ from infrastructure.acquisition.common import paths
 # The handoff side is DEDUPED to one row per hash BEFORE the join (#908): `handoff_hash` is not
 # unique in the `handoff` table (the PK is handoff_id = hash+timestamp — the same content dispatched
 # twice legitimately shares a hash), and `extraction` links by hash only, so a bare join would fan
-# out and multiply SUM(n_errors) by the number of same-hash dispatches. Same-hash rows are identical
+# out and repeat the same run summary for every same-hash dispatch. Same-hash rows are identical
 # CONTENT by construction of the identity hash, so any one receipt answers the sent-set question;
 # MAX(path) picks the latest — the same latest-wins rule closing_argument's resolver uses.
 _RUNS_SQL = text("""
-    SELECT e.handoff_hash, SUM(COALESCE(e.n_errors, 0)) AS n_errors, h.path
-      FROM extraction e
+    SELECT e.handoff_hash, r.n_errors, h.path, r.n_runs, e.n_errors AS latest_errors, e.receipt_path
+      FROM (SELECT handoff_hash, SUM(COALESCE(n_errors, 0)) AS n_errors,
+                   COUNT(*) AS n_runs, MAX(extraction_id) AS latest
+              FROM extraction
+             WHERE district_id = :d AND run_kind = 'production'
+             GROUP BY handoff_hash) r
+      JOIN extraction e ON e.extraction_id = r.latest
       LEFT JOIN (SELECT handoff_hash, MAX(path) AS path
                    FROM handoff GROUP BY handoff_hash) h
         ON h.handoff_hash = e.handoff_hash
-     WHERE e.district_id = :d AND e.run_kind = 'production'
-     GROUP BY e.handoff_hash, h.path
 """)
 
 # Production-only fact evidence (#1372): benchmark and probe runs write to `school_fact` too, and
@@ -105,6 +115,30 @@ def _sent_reps(path: Path, district_id: str) -> set[tuple[str, str]] | None:
         return None
 
 
+def _processed_reps(receipt_path: str | None, handoff_hash: str,
+                    district_id: str) -> set[tuple[str, str]] | None:
+    """Stage 7 writes either a streaming district receipt or a full run. Neither puts
+    mode-stability skips in `reps`; failed attempts can be there, so the caller narrows only for a
+    run that recorded no error. A #716 replay is NOT a run: it rebuilds an earlier receipt's reps
+    (failed ones included) and persists zero errors, so it proves nothing about what was read
+    (measured 2026-12-29: the newest row of all 45 multi-row production pairs is a replay)."""
+    path = paths.resolve_stage7_receipt(receipt_path)
+    if path is None:
+        return None
+    try:
+        doc = json.loads(path.read_text())
+        if doc["handoff_hash"] != handoff_hash:
+            return None
+        pd = doc["district"] if "district" in doc else doc["districts"][district_id]
+        if pd["district_id"] != district_id or not isinstance(pd["reps"], list):
+            return None
+        if doc.get("reaggregated_from") or pd.get("reaggregated_from"):
+            return None
+        return {(rep["rec_key"], rep["file"]) for rep in pd["reps"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
 def already_extracted_reps(session, district_id: str, *, root=None) -> set[tuple[str, str]]:
     """The (rec_key, file) pairs a prior PRODUCTION run already bought for this district.
 
@@ -136,15 +170,22 @@ def already_extracted_reps(session, district_id: str, *, root=None) -> set[tuple
         return facts
 
     out: set[tuple[str, str]] = set()
-    for handoff_hash, n_errors, stored_path in runs:
+    for handoff_hash, n_errors, stored_path, n_runs, latest_errors, receipt_path in runs:
         path = paths.resolve_handoff_file(stored_path, handoff_hash, root)
         sent = _sent_reps(path, district_id) if path else None
+        if n_runs > 1 and sent is not None and latest_errors == 0:
+            # Narrow only for a clean latest run whose own receipt names what it read. An errored
+            # latest run, an unknown sent-set or an unusable receipt keeps the summed-error rule,
+            # which can only cost duplicate spend.
+            processed = _processed_reps(receipt_path, handoff_hash, district_id)
+            if processed is not None:
+                sent, n_errors = sent & processed, 0
         if sent is None:
             # Receipt missing or unreadable: the sent-set is unknown, so fall back to the DB's own
             # per-rep evidence. Costs a little duplicate spend, never strands a district.
             out |= _fact_evidence()
         elif not n_errors:
-            out |= sent                      # clean run: everything it sent was read
+            out |= sent
         else:
             out |= (sent & _fact_evidence())  # errored run: only what provably produced a fact
     return out

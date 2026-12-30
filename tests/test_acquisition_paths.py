@@ -154,3 +154,39 @@ def test_insert_handoff_row_stores_a_data_root_relative_path(tmp_path, monkeypat
     doc = {"handoff_hash": "hh", "created_at": "2026-11-30T00:00:00Z", "districts": [], "councils": {}}
     D6.insert_handoff_row(_Sess(), doc, tmp_path / "acquisition" / "handoffs" / "handoff_hh_t.json")
     assert added[0].path == "acquisition/handoffs/handoff_hh_t.json"
+
+
+def test_resolve_stage7_receipt_finds_a_moved_receipt_by_basename(tmp_path):
+    """#1377: extraction.receipt_path rows written before #1114 are absolute paths on an old drive."""
+    from infrastructure.acquisition.common import paths as P
+    f = tmp_path / "extraction_h_D_20260816T170005Z.json"
+    f.write_text("{}")
+    assert P.resolve_stage7_receipt("/old/drive/data/acquisition/extractions/" + f.name, tmp_path) == f
+
+
+def test_resolve_stage7_receipt_never_guesses_another_run(tmp_path, monkeypatch):
+    """Two receipts of one hash are different RUNS: no newest-by-hash fallback, unlike a handoff."""
+    from infrastructure.acquisition.common import paths as P
+    monkeypatch.setattr(P, "DATA_ROOT", tmp_path)
+    (tmp_path / "extraction_h_D_20260816T170005Z.json").write_text("{}")
+    assert P.resolve_stage7_receipt("/gone/extraction_h_D_20260101T000000Z.json", tmp_path) is None
+    assert P.resolve_stage7_receipt(None, tmp_path) is None
+    rel = tmp_path / "elsewhere" / "extraction_h_D_x.json"
+    rel.parent.mkdir()
+    rel.write_text("{}")
+    assert P.resolve_stage7_receipt("elsewhere/extraction_h_D_x.json", tmp_path / "empty") == rel   # to_stored() value
+    assert P.resolve_stage7_receipt(str(rel), tmp_path / "empty") == rel                           # verbatim
+
+
+def test_resolve_stage7_receipt_prefers_the_stored_path_and_never_returns_a_directory(tmp_path):
+    """A receipt that exists where the row says is not shadowed by a same-named file under root."""
+    from infrastructure.acquisition.common import paths as P
+    root = tmp_path / "extractions"
+    root.mkdir()
+    (root / "extraction_h_D_t.json").write_text('{"which": "other run"}')
+    stored = tmp_path / "run2" / "extraction_h_D_t.json"
+    stored.parent.mkdir()
+    stored.write_text('{"which": "this run"}')
+    assert P.resolve_stage7_receipt(str(stored), root) == stored
+    assert P.resolve_stage7_receipt("/", root) is None
+    assert P.resolve_stage7_receipt(str(tmp_path), tmp_path.parent) is None
