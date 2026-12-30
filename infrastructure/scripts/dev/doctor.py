@@ -32,6 +32,7 @@ STAGE4_TOOLS = ("pdftotext", "pdftoppm", "pdfinfo", "tesseract", "gs")   # GETTI
 REQUIRED_UNTRACKED = (".env", "config/secrets.local.json")               # irreplaceable, gitignored
 SNAPSHOT_MAX_AGE_DAYS = 30
 MIN_FREE_GB = 20
+CATALOG_TIMEOUT_S = 5
 
 PASS, WARN, FAIL = "PASS", "WARN", "FAIL"
 
@@ -248,9 +249,41 @@ def check_claude_memory(ctx):
     return res
 
 
+def format_catalog_check(report: dict) -> tuple:
+    """Turn a `model_catalog.check_catalog_health()` report into one doctor (level, name, detail) tuple.
+    Always PASS or WARN — never FAIL — so an offline check or a catalog finding never breaks doctor."""
+    status = report.get("status")
+    if status != "checked":
+        return (WARN, "model catalog", f"skipped ({status or 'unknown'})")
+    issues = list(report.get("blocking") or []) + list(report.get("warnings") or [])
+    if issues:
+        shown = "; ".join(f.get("message", str(f)) for f in issues[:5])
+        extra = f" (+{len(issues) - 5} more)" if len(issues) > 5 else ""
+        return (WARN, "model catalog", f"{len(issues)} finding(s): {shown}{extra}")
+    n_models = len(report.get("models") or {})
+    return (PASS, "model catalog", f"{n_models} active model(s) healthy")
+
+
+def check_catalog(ctx):
+    if not VENV_PY.exists():
+        return [(WARN, "model catalog", "skipped (venv missing)")]
+    code = (
+        "import json; from infrastructure.acquisition.common import model_catalog as mc; "
+        f"print(json.dumps(mc.check_catalog_health(timeout={CATALOG_TIMEOUT_S})))"
+    )
+    rc, out, err = _run([str(VENV_PY), "-c", code], cwd=str(REPO), timeout=CATALOG_TIMEOUT_S + 5)
+    if rc != 0:
+        return [(WARN, "model catalog", f"skipped ({(err or out or 'error')[:160]})")]
+    try:
+        report = json.loads(out)
+    except json.JSONDecodeError as e:
+        return [(WARN, "model catalog", f"skipped (unreadable output: {e})")]
+    return [format_catalog_check(report)]
+
+
 CHECKS = (("environment", check_venv), ("git", check_git), ("services", check_docker),
           ("databases", check_databases), ("data", check_data), ("toolchain", check_toolchain),
-          ("claude", check_claude_memory))
+          ("catalog", check_catalog), ("claude", check_claude_memory))
 
 
 def main(argv=None) -> int:

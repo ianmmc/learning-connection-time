@@ -1104,8 +1104,10 @@ def _bundle_alternate(s, district_id: str, actor: str, root, catalog=None) -> di
     if (refusal := _refuse_benchmark_reps(s, package)) is not None:
         return refusal
     fps = {district_id: REL.district_fingerprints(s, district_id)}
-    catalog_check = HND.check_liveness(package, councils, catalog)     # #1120/#1160
-    doc = HND.freeze(package, councils, fps, created_by=actor, catalog_check=catalog_check)
+    catalog_warnings = []
+    catalog_check = HND.check_liveness(package, councils, catalog, warnings_out=catalog_warnings)     # #1120/#1160/#1382
+    doc = HND.freeze(package, councils, fps, created_by=actor,
+                     catalog_check=catalog_check, catalog_warnings=catalog_warnings)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     # Commit-order (#143, mirrors dispatch_handoff): every DB statement FIRST (index row +
     # state_events + the directive flips), the immutable file LAST — a DB failure rolls back cleanly
@@ -1208,8 +1210,10 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     if (refusal := _refuse_benchmark_reps(s, package)) is not None:
         return refusal
     fps = {district_id: REL.district_fingerprints(s, district_id)}
-    catalog_check = HND.check_liveness(package, councils, catalog)     # #1120/#1160
-    doc = HND.freeze(package, councils, fps, created_by=actor, catalog_check=catalog_check)
+    catalog_warnings = []
+    catalog_check = HND.check_liveness(package, councils, catalog, warnings_out=catalog_warnings)     # #1120/#1160/#1382
+    doc = HND.freeze(package, councils, fps, created_by=actor,
+                     catalog_check=catalog_check, catalog_warnings=catalog_warnings)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     # Commit-order (#143): every DB statement first, the immutable file last.
     H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})

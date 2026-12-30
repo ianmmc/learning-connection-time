@@ -777,9 +777,13 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gdb.init_precious_schema()
         if resume:
             done = _already_extracted(hh)
-    # #1120/#1161: a delisted model 404s every call — refuse pre-spend, but only for councils the run
-    # would actually call (districts already done under `resume` are skipped; the judge only if used).
-    catalog_check = check_catalog_liveness(_liveness_councils(by_district, done, councils, use_judge))
+    # #1120/#1161/#1382: a delisted or retiring-within-14d model refuses pre-spend, only for councils
+    # the run would actually call (districts already done under `resume` are skipped; judge only if used).
+    catalog_warnings = []
+    catalog_check = check_catalog_liveness(
+        _liveness_councils(by_district, done, councils, use_judge),
+        warnings_out=catalog_warnings,
+    )
 
     # REQ-051 budget governor: seed from DURABLE recorded spend (so a resumed run continues under the
     # SAME ceiling) when persisting; else count only this session. A null cap disables its dimension.
@@ -812,6 +816,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                       _early_exit_targets(by_district.keys()), by_district)
                   if _early_exit_enabled(doc, run_kind, gt_data, ms_params) else {})
     results = {"handoff_hash": hh, "run_kind": run_kind, "catalog_check": catalog_check,   # #1159
+               **({"catalog_warnings": catalog_warnings} if catalog_warnings else {}),
                "districts": {}}
     for did in sorted(by_district):
         if did in done:
@@ -857,10 +862,13 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gov.record(did, (pd.get("telemetry") or {}).get("cost_usd", 0.0))
         results["districts"][did] = pd
         if persist:
-            rp = write_district_receipt(pd, hh, catalog_check=catalog_check)
+            rp = write_district_receipt(pd, hh, catalog_check=catalog_check,
+                                        catalog_warnings=catalog_warnings)
             with gdb.session_scope() as s:
                 persist_run_session(s, {"handoff_hash": hh, "run_kind": run_kind,
-                                        "catalog_check": catalog_check, "districts": {did: pd}},
+                                        "catalog_check": catalog_check,
+                                        **({"catalog_warnings": catalog_warnings} if catalog_warnings else {}),
+                                        "districts": {did: pd}},
                                     created_by=created_by, receipt_path=rp)
                 # Request-more-evidence, same txn — PRODUCTION only (#148 review): the console's
                 # pending counts + detail cards are district-scoped across all handoffs, so a probe's
@@ -984,7 +992,8 @@ def write_receipt(results: dict, *, root=None) -> str:
     return str(path)
 
 
-def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None) -> str:
+def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None,
+                           catalog_warnings=None) -> str:
     """One district's run as an immutable receipt (`extraction_<hash>_<did>_<ts>.json`), written the
     moment the district completes — durable independent of the rest of the batch (the streaming path).
     ALSO drops a per-district capture-dir audit receipt (REQ-164) pointing at this authoritative file."""
@@ -992,7 +1001,8 @@ def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_ch
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"extraction_{handoff_hash or 'nohash'}_{pd['district_id']}_{_fs_ts()}.json"
     paths.atomic_write_json(path, {"handoff_hash": handoff_hash, "district": pd,    # crash-safe (was write_text)
-                                   **({"catalog_check": catalog_check} if catalog_check else {})})
+                                   **({"catalog_check": catalog_check} if catalog_check else {}),
+                                   **({"catalog_warnings": list(catalog_warnings)} if catalog_warnings else {})})
     _stage7_capture_receipt(pd, handoff_hash, path)
     return str(path)
 
@@ -1099,7 +1109,8 @@ def persist_run_session(s, results: dict, *, created_by: str = "auto:stage7",
     hh = results.get("handoff_hash")
     run_kind = results.get("run_kind") or "production"   # #148: probe vs production, console discriminator
     summary = {"handoff_hash": hh, "districts": [], "n_facts": 0,
-               "catalog_check": results.get("catalog_check")}       # #1159
+               "catalog_check": results.get("catalog_check"),       # #1159
+               **({"catalog_warnings": results["catalog_warnings"]} if results.get("catalog_warnings") else {})}
     for did, pd in results["districts"].items():
         tel = pd.get("telemetry") or {}
         ex = M7.Extraction(

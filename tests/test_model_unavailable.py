@@ -191,7 +191,7 @@ def test_fetch_failure_or_empty_catalog_fails_open_with_a_warning(fetcher, caplo
 
 
 def test_a_prefetched_catalog_is_used_without_fetching_again(monkeypatch):
-    monkeypatch.setattr(MC, "fetch_catalog_ids", lambda: pytest.fail("fetched twice"))
+    monkeypatch.setattr(MC, "fetch_catalog_entries", lambda *a, **k: pytest.fail("fetched twice"))
     cat = MC.load_catalog(fetcher=lambda: {MIS, QWEN})
     with pytest.raises(MC.ModelAbsentError):
         MC.check_catalog_liveness(_cfg(), catalog=cat)
@@ -226,7 +226,8 @@ def test_freeze_itself_never_fetches_and_the_hoisted_check_refuses(monkeypatch):
     gone = used["voters"][0]
     members = set(used["voters"] + [used["judge"]]) - {gone}
     calls = []
-    monkeypatch.setattr(MC, "fetch_catalog_ids", lambda: calls.append(1) or members)
+    monkeypatch.setattr(MC, "fetch_catalog_entries",
+                        lambda *a, **k: calls.append(1) or {m: {"id": m} for m in members})
     HND.freeze(_pkg(), real, {})
     assert calls == []
     with pytest.raises(MC.ModelAbsentError, match=re.escape(gone)):
@@ -299,7 +300,7 @@ def test_1161_only_reachable_councils_and_the_judge_only_when_used():
 
 def test_stage7_start_refuses_a_handoff_naming_a_delisted_model(monkeypatch, no_db):
     from infrastructure.acquisition.process_governance import stage7_run as S7R
-    monkeypatch.setattr(MC, "fetch_catalog_ids", lambda: {MIS, QWEN})
+    monkeypatch.setattr(MC, "fetch_catalog_entries", lambda *a, **k: {MIS: {"id": MIS}, QWEN: {"id": QWEN}})
     monkeypatch.setattr(OR, "has_key", lambda *a, **k: True)
     with pytest.raises(MC.ModelAbsentError, match="google/gemini-2.5-flash"):
         S7R.run_council_streaming(_doc(["d1"]))
@@ -317,7 +318,7 @@ def _stop(*a, **k):
 
 def test_1161_a_dead_judge_does_not_block_a_run_without_the_judge(monkeypatch, no_db):
     from infrastructure.acquisition.process_governance import stage7_run as S7R
-    monkeypatch.setattr(MC, "fetch_catalog_ids", lambda: {GEM, MIS})
+    monkeypatch.setattr(MC, "fetch_catalog_entries", lambda *a, **k: {GEM: {"id": GEM}, MIS: {"id": MIS}})
     monkeypatch.setattr(OR, "has_key", lambda *a, **k: True)
     monkeypatch.setattr(S7R, "_run_district", _stop)
     assert S7R.run_council_streaming(_doc(["d1"]), use_judge=False)["catalog_check"] == "checked"

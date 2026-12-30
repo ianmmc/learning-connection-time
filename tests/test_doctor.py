@@ -70,3 +70,32 @@ def test_warn_alone_does_not_fail_the_exit_code(monkeypatch, capsys):
     monkeypatch.setattr(DOC, "CHECKS", (("g", lambda ctx: [(DOC.WARN, "w", "look")]),))
     assert DOC.main(["--quiet"]) == 0
     assert "doctor: WARN" in capsys.readouterr().out
+
+
+def test_format_catalog_check_healthy_findings_and_offline():
+    assert DOC.format_catalog_check({"status": "checked", "models": {"a": {}, "b": {}},
+                                     "blocking": [], "warnings": []}) == (
+        DOC.PASS, "model catalog", "2 active model(s) healthy")
+    lvl, name, detail = DOC.format_catalog_check({
+        "status": "checked", "models": {"a": {}},
+        "blocking": [{"message": "a: retires 2027-01-05 (7d remaining)"}],
+        "warnings": [{"message": "b: limits drifted (context 10->20)"}],
+    })
+    assert (lvl, name) == (DOC.WARN, "model catalog")
+    assert "2 finding(s)" in detail and "retires 2027-01-05" in detail and "limits drifted" in detail
+    lvl2, _, detail2 = DOC.format_catalog_check({"status": "skipped:fetch_failed", "blocking": [], "warnings": []})
+    assert lvl2 == DOC.WARN and "skipped:fetch_failed" in detail2
+
+
+def test_check_catalog_fails_open_when_offline_or_venv_missing(tmp_path, monkeypatch):
+    monkeypatch.setattr(DOC, "VENV_PY", tmp_path / ".venv" / "bin" / "python")
+    [(lvl, name, detail)] = DOC.check_catalog({})
+    assert (lvl, name) == (DOC.WARN, "model catalog") and "venv missing" in detail
+
+    py = tmp_path / ".venv" / "bin" / "python"
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    monkeypatch.setattr(DOC, "VENV_PY", py)
+    monkeypatch.setattr(DOC, "_run", lambda *a, **k: (124, "", "timed out after 10s"))
+    [(lvl2, _, detail2)] = DOC.check_catalog({})
+    assert lvl2 == DOC.WARN and "timed out" in detail2

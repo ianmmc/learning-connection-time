@@ -448,9 +448,12 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
     """Plan (spend=False: no call, no write) or run (spend=True) the shadow screen over `district_ids`."""
     cfg = load_config()
     catalog = load_catalog(fetcher)
-    # a voter absent from the catalog raises ModelAbsentError here, before any call (#1120)
+    catalog_warnings = []
+    # a voter absent from the catalog raises ModelAbsentError, or retiring within 14d raises
+    # ModelRetiringError, before any call (#1120/#1382)
     check_catalog_liveness({cfg["screen_config_id"]: {"voters": cfg["voters"], "judge": None}},
-                           catalog={"ids": set(catalog), "status": "checked"})
+                           catalog={"ids": set(catalog), "entries": catalog, "status": "checked"},
+                           warnings_out=catalog_warnings)
     entries = {v: catalog[v] for v in cfg["voters"]}
     check_request_params(cfg, entries)      # fail closed before any call (#1269)
     if spend and not OR.has_key():
@@ -466,6 +469,7 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
               "prompt_version": cfg["prompt_version"], "decision_rule": cfg["decision_rule"],
               "voters": cfg["voters"], "pins": cfg.get("pins") or {}, "provenance": cfg["provenance"],
               "catalog_check": "checked",
+              **({"catalog_warnings": catalog_warnings} if catalog_warnings else {}),
               "caps": {"screen_per_district_usd": budget.per_district_usd, "screen_per_run_usd": budget.per_run_usd,
                        "screen_max_consecutive_voter_errors": breaker["max"]},
               "districts": {}, "halted": None, "run_spend_usd": 0.0}
@@ -547,7 +551,7 @@ def main(argv=None):
     dids = a.district or batch_districts(a.batch)
     try:
         result = run_screen(dids, spend=a.spend)
-    except (ScreenRefused, ScreenConfigError, MC.ModelAbsentError) as e:
+    except (ScreenRefused, ScreenConfigError, MC.ModelAbsentError, MC.ModelRetiringError) as e:
         raise SystemExit(f"refused: {e}")
     _print(result)
 

@@ -619,8 +619,10 @@ def dispatch_handoff(session, district_ids, created_by: str = "human", root=None
     # dispatch_type is unrecoverable. Raising here rolls the session back with nothing written, the
     # same posture as the 0-district refusal above.
     assert_dispatch_type_allowed(session, package)
-    catalog_check = HND.check_liveness(package, councils, catalog)    # #1120: refuse a delisted model
-    doc = HND.freeze(package, councils, fingerprints, created_by=created_by, catalog_check=catalog_check)
+    catalog_warnings = []
+    catalog_check = HND.check_liveness(package, councils, catalog, warnings_out=catalog_warnings)    # #1120/#1382
+    doc = HND.freeze(package, councils, fingerprints, created_by=created_by,
+                     catalog_check=catalog_check, catalog_warnings=catalog_warnings)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     record_dispatch(session, doc, path, actor=created_by, metas=metas)
     HND.write(doc, root=root)            # the immutable file LAST (commit-order: DB record, then disk)

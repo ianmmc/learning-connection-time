@@ -91,19 +91,22 @@ def package_identity(package: dict) -> str:
                        .encode("utf-8")).hexdigest()[:12]
 
 
-def check_liveness(package: dict, councils: dict, catalog: dict = None) -> str:
-    """#1120: refuse (ModelAbsentError) a dispatch whose USED councils name a model absent from the
-    OpenRouter catalog; returns the status to hand to `freeze(catalog_check=...)`. Every `freeze` caller
-    runs this BEFORE opening its governance session (pass the `MC.load_catalog()` result as `catalog`),
-    so no network call ever sits inside a transaction (#1160)."""
-    return MC.check_catalog_liveness(_councils_used(package, councils), catalog=catalog)
+def check_liveness(package: dict, councils: dict, catalog: dict = None, *,
+                   warnings_out: list = None) -> str:
+    """#1120/#1382: refuse (ModelAbsentError / ModelRetiringError) a dispatch whose USED councils name
+    a model absent from the OpenRouter catalog or retiring within 14 days; returns the status to hand to
+    `freeze(catalog_check=...)`. Every `freeze` caller runs this BEFORE opening its governance session
+    (pass the `MC.load_catalog()` result as `catalog`), so no network call ever sits inside a
+    transaction (#1160). Non-blocking findings are appended to `warnings_out` when provided."""
+    return MC.check_catalog_liveness(_councils_used(package, councils), catalog=catalog,
+                                     warnings_out=warnings_out)
 
 
 def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = "human",
-           catalog_check: str = None) -> dict:
+           catalog_check: str = None, catalog_warnings: list = None) -> dict:
     """Build the immutable handoff doc from a package + the council registry + per-district fingerprints.
-    `catalog_check` (#1159) is the liveness status, stamped on the doc OUTSIDE the identity hash — a
-    receipt of whether the check ran, not part of what was dispatched."""
+    `catalog_check` (#1159) and `catalog_warnings` (#1382) are stamped on the doc OUTSIDE the identity
+    hash — a receipt of whether the check ran and what it warned about, not part of what was dispatched."""
     used = _councils_used(package, councils)
     identity = _identity(package, used, fingerprints)
     h = hashlib.md5(json.dumps(identity, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()[:12]
@@ -122,6 +125,8 @@ def freeze(package: dict, councils: dict, fingerprints: dict, created_by: str = 
     }
     if catalog_check:
         doc["catalog_check"] = catalog_check      # #1159: NOT in _identity — the hash is unchanged
+    if catalog_warnings:
+        doc["catalog_warnings"] = list(catalog_warnings)   # #1382: NOT in _identity — hash unchanged
     return doc
 
 

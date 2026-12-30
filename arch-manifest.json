@@ -110,9 +110,9 @@
       ]
     },
     {
-      "_comment": "P2b #1134: every entry point that makes PAID council calls checks the council members against the live OpenRouter catalog before the first call (#1120/#1121: a delisted model 404s every call while the static checks still pass). Stage 7 fails open on an unreadable catalog; the Stage-5 screen fails closed (its request parameters come from the catalog entry) — both through the ONE refusal rule.",
+      "_comment": "P2b #1134 / #1382: every entry point that makes PAID council calls checks the council members against the live OpenRouter catalog before the first call (#1120/#1121: a delisted model 404s every call while the static checks still pass; #1382: a model retiring within 14 days is also refused, and other findings are surfaced as warnings). Stage 7 fails open on an unreadable catalog; the Stage-5 screen fails closed (its request parameters come from the catalog entry) — both through the ONE refusal rule.",
       "guard": "check_catalog_liveness",
-      "why": "#1120: a council naming a model absent from the catalog must be refused before any spend, at every paid entry point — the Stage-7 extraction run and the Stage-5 screening run (P2b #1134).",
+      "why": "#1120/#1382: a council naming a model absent from the catalog or retiring within 14 days must be refused before any spend, at every paid entry point — the Stage-7 extraction run and the Stage-5 screening run (P2b #1134).",
       "must_be_called_in": [
         "infrastructure/acquisition/process_governance/stage7_run.py::run_council_streaming",
         "infrastructure/acquisition/process_governance/stage5_screen.py::run_screen"

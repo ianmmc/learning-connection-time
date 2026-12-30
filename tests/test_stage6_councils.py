@@ -165,17 +165,32 @@ def test_image_council_with_text_only_voter_rejected():
 
 
 def test_valid_image_council_passes():
-    # the #82 FIX composition: Google + Mistral vision voters -> Qwen-VL vision judge (all distinct)
-    cfg = _img_cfg(["google/gemini-2.5-flash", "mistralai/mistral-large-2512"],
+    # Google + Mistral vision voters -> Qwen-VL vision judge (all distinct, vision-capable, windowed)
+    cfg = _img_cfg(["google/gemini-2.5-flash-lite", "mistralai/mistral-large-2512"],
                    "qwen/qwen3-vl-235b-a22b-instruct")
     councils.validate(cfg)   # must not raise
 
 
-def test_validate_accepts_legacy_model_without_window():
+def test_validate_rejects_active_config_without_window_while_historical_handoff_still_loads():
+    """#1382: active configs must name only models in MODEL_WINDOWS; frozen handoffs bypass
+    councils.validate() and remain readable (family_of works, council_ceiling returns None)."""
+    from infrastructure.acquisition.stage6_handoff import requests as R6
     legacy = "google/gemini-2.5-flash"
     cfg = _img_cfg([legacy, "mistralai/mistral-large-2512"], "qwen/qwen3-vl-235b-a22b-instruct")
     assert legacy not in MODEL_WINDOWS
-    councils.validate(cfg)
+    with pytest.raises(councils.ConfigError, match="MODEL_WINDOWS"):
+        councils.validate(cfg)
+    # Historical frozen handoff carrying the legacy config still loads and plans requests.
+    frozen_doc = {
+        "handoff_hash": "legacy123456",
+        "councils": {"image": cfg},
+        "districts": [{"district_id": "D1", "records": [
+            {"rec_key": "D1:r", "decision": "send",
+             "reps": [{"file": "a.png", "kind": "image", "councils": ["image"]}]}]}],
+    }
+    planned = R6.plan_requests(frozen_doc)
+    assert [r["model"] for r in planned] == [legacy, "mistralai/mistral-large-2512"]
+    assert councils.family_of(legacy) == "google"
     assert council_ceiling(cfg, 1000) is None
 
 
