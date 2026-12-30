@@ -314,14 +314,24 @@ def run_tesseract(image_path: Path) -> str:
 def run_tesseract_multi(image_paths: list[Path]) -> str:
     """OCR up to OCR_RASTER_PAGE_CAP pages with per-page error tolerance (#45): one page's
     timeout/crash records an inline note and keeps every other page's text, instead of
-    discarding the whole document; pages beyond the cap record a note, not silence."""
+    discarding the whole document; pages beyond the cap record a note, not silence.
+    If every attempted page fails (#1371), raise ToolError so failure notes are never
+    counted as recovered content."""
     parts = []
     capped = list(image_paths)[:OCR_RASTER_PAGE_CAP]
+    succeeded = 0
+    first_error = None
     for p in capped:
         try:
             parts.append(run_tesseract(p))
+            succeeded += 1
         except Exception as e:  # noqa: BLE001 -- per-page tolerance is the point
-            parts.append(f"[ocr failed: {p.name}: {type(e).__name__}: {str(e)[:80]}]")
+            msg = f"{p.name}: {type(e).__name__}: {str(e)[:80]}"
+            if first_error is None:
+                first_error = msg
+            parts.append(f"[ocr failed: {msg}]")
+    if capped and succeeded == 0:
+        raise ToolError(f"all {len(capped)} page(s) failed OCR (first: {first_error})")
     skipped = len(image_paths) - len(capped)
     if skipped > 0:
         parts.append(f"[ocr page cap: {skipped} page(s) beyond {OCR_RASTER_PAGE_CAP} not OCR'd]")
