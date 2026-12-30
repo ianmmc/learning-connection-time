@@ -338,6 +338,25 @@ test('html record: page bookmark opens enclosing details.visual-rep before steer
     assert.equal(collapsedAll.rasterGallery.open, false);
     assert.equal(collapsedAll.showAllLabel, 'show all reps');
 
+    // A manual open followed at once by the button: the label is stale ("show all reps" while nothing
+    // is closed), so the click must refresh the label and leave the PDF open, not collapse it.
+    const twoVisuals = makeRecord('html', [
+      rep('capture:png', 'page.png', 'image'),
+      rep('capture:pdf', 'page.pdf', 'pdf'),
+    ], false);
+    await page.evaluate((d) => window.renderCenter(d), twoVisuals);
+    const backToBack = await page.evaluate(() => {
+      const d = document.querySelector('#center iframe[data-pdf-view]').closest('details.visual-rep');
+      const b = document.querySelector('#center .show-all-reps');
+      d.querySelector('summary').click();
+      const before = [b.textContent, d.open];
+      b.click();
+      return { before, open: d.open, label: b.textContent };
+    });
+    assert.deepEqual(backToBack.before, ['show all reps', true]);
+    assert.equal(backToBack.open, true);
+    assert.equal(backToBack.label, 'collapse to defaults');
+
     // Multiple PDFs: bookmark click must abstain from steering or opening either disclosure.
     const multiPdf = makeRecord('html', [
       rep('capture:png', 'page.png', 'image'),

@@ -608,8 +608,9 @@ async function renderCenter(d) {
   delete c.dataset.showAll;
   const showAllBtn = c.querySelector(".show-all-reps");
   if (showAllBtn) showAllBtn.onclick = () => {
+    const shown = showAllBtn.textContent;
     const action = syncShowAll(c);
-    if (!action) return;
+    if (!action || showAllBtn.textContent !== shown) return;   // the label was stale: refresh it, never act on it
     const expand = action === "expand";
     c.querySelectorAll("details").forEach((el) => { el.open = expand ? true : el.dataset.defaultOpen === "1"; });
     if (expand) c.dataset.showAll = "1"; else delete c.dataset.showAll;
@@ -702,7 +703,8 @@ function annotateUniqueTimes(c, bodies, ordered) {
 // it. SCOPE (honest): "evidence" here = in-window clock times + instructional-minutes/period phrasing (the
 // client-checkable detector surface). Keyword/footer-dict evidence isn't rep-attributed in the payload
 // (build_signals collapses those to record-level scalars), and rasters carry no client-readable text — the
-// visual_text_gap auto-open is their only net. Widening past that needs server-side rep attribution.
+// visual_text_gap auto-open is their only signal-based net (planVisuals also opens them for a raster-only
+// image record). Widening past that needs server-side rep attribution.
 // This guards #522's OWN collapse rules (a NEW risk this feature introduces); the earlier Huntington
 // truncation bug was a different mechanism, fixed unconditionally by #521's full-text rendering.
 // The check re-derives "hidden evidence" independently of the open rules — including the case where the
