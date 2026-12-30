@@ -13,6 +13,8 @@
 
 
   // lazy-init from the shared switcher (gate1.js) on first show; guard re-entry
+  window.leaveStage2 = function () { stopPoll(); };   // a hidden pane does not poll; initStage2 resumes it
+
   window.initStage2 = function () {
     if (!inited) { inited = true; renderShell(); }
     loadBatches();   // re-fetch on every show, so a batch approved later in Stage 1 appears here
@@ -61,7 +63,11 @@
     document.querySelectorAll("#s2-list .q-batch").forEach((x) => x.classList.toggle("active", x.dataset.id === id));
     let s;
     try { s = await api(`/api/discover/${id}`); }
-    catch (e) { stopPoll(); $g("#s2-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+    catch (e) {
+      if (CURRENT === id) { stopPoll(); $g("#s2-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+      return;
+    }
+    if (CURRENT !== id) return;   // ignore stale status response if selection changed
     renderDetail(s);
     // keep polling while a run is in flight; otherwise stop
     if (s.run_in_flight) startPoll(); else stopPoll();

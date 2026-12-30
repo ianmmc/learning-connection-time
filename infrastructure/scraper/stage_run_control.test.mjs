@@ -82,5 +82,61 @@ for (const [stage, label] of [[2, "Discovery runningâ€¦"], [3, "Capture runningâ
     await flush();
     assert.match(detail.innerHTML, /HTTP 500/);
     assert.equal(poll, null);
+
+    // A hidden pane does not poll; showing it again resumes polling for a batch still in flight.
+    fail = false;
+    list.row.onclick();
+    await flush();
+    assert.ok(poll);
+    window[`leaveStage${stage}`]();
+    assert.equal(poll, null);
+    window[`initStage${stage}`]();
+    await flush();
+    assert.ok(poll);
+  });
+
+  test(`Stage ${stage}: a late failure for a batch no longer selected leaves the current batch polling`, async () => {
+    const rows = [];
+    const list = { appendChild(row) { rows.push(row); } };
+    const detail = { querySelectorAll: () => [] };
+    const mk = (id) => ({ batch_id: id, batch_status: "approved", districts: [],
+      rollup: { todo: 2, done: 0, total: 2, manual_flag_all: 0 }, job: null, run_in_flight: true });
+    let poll = null, rejectA;
+    const window = {
+      LCT: { esc: String, api: (path) => {
+        if (path === "/api/queue") return Promise.resolve(["batch_A", "batch_B"].map((id) => (
+          { batch_id: id, status: "approved", progress: { total: 2 }, run_in_flight: true })));
+        if (path.endsWith("/batch_A")) return new Promise((_, rej) => { rejectA = () => rej(new Error("late A failure")); });
+        return Promise.resolve(mk("batch_B"));
+      } },
+    };
+    const document = {
+      querySelector: (sel) => ({
+        [`#stage${stage}view`]: { querySelector: () => ({}) },
+        [`#s${stage}-list`]: list, [`#s${stage}-detail`]: detail,
+      })[sel],
+      querySelectorAll: () => [],
+      createElement: () => ({ dataset: {} }),
+    };
+    const globals = { document, window, CSS: { escape: String }, setInterval: (fn) => (poll = fn),
+      clearInterval: () => { poll = null; } };
+    const load = (name) => runInNewContext(readFileSync(new URL(
+      `../acquisition/process_governance/static/${name}.js`, import.meta.url), "utf8"), globals);
+    load("outcomes");
+    window.attributionPanel = window.fidelityTriagePanel = () => {};
+    load(`stage${stage}`);
+    const flush = () => new Promise(setImmediate);
+    window[`initStage${stage}`]();
+    await flush();
+    rows[0].onclick();          // A: status request held
+    await flush();
+    rows[1].onclick();          // B: in flight, so the pane polls
+    await flush();
+    assert.ok(poll);
+    rejectA();
+    await flush();
+    assert.ok(poll, "a failure for A must not stop polling for B");
+    assert.doesNotMatch(detail.innerHTML, /late A failure/);
+    assert.match(detail.innerHTML, /batch_B/);
   });
 }

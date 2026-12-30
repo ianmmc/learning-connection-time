@@ -35,6 +35,7 @@
   }
 
   window.leaveStage3 = function () {
+    stopPoll();   // a hidden pane does not poll; initStage3 resumes it
     if (PENDING_RUN && PENDING_RUN.submitted) return;   // a sent start request is not a pending click
     VIEW_GEN++;
     cancelPendingRun();   // the button stays disabled until this pane's next status render
