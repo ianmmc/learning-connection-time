@@ -150,11 +150,10 @@ def test_design_d2_is_production_consensus_over_three_readers(monkeypatch):
     assert seen == [(["a", "b", "c"], None)] and out["measured"]
 
 
-def test_design_d1_consults_the_judge_only_on_unresolved(monkeypatch):
+def test_design_d1_consults_the_judge_only_on_unresolved():
     calls = []
-    monkeypatch.setattr(XI.AGG, "consensus_school_facts",
-                        lambda rows, judge=None, context=None: ([], [] if judge else [{"school": "x"}]))
-    out = ID.run_design(("d1", ("a", "b", "j")), {"a": rec(), "b": rec()}, None,
+    recs = {"a": rec(row("Lincoln Elementary", "08:00", "14:30")), "b": rec()}
+    out = ID.run_design(("d1", ("a", "b", "j")), recs, None,
                         lambda m: calls.append(m) or {"ok": True, "content": "[]"})
     assert calls == ["j"] and out["judged"] and out["measured"]
 
@@ -180,12 +179,11 @@ def test_a_design_with_a_failed_reader_is_unmeasured():
         {"measured": False}
 
 
-def test_a_failed_judge_call_is_unmeasured_not_a_silent_judge(monkeypatch):
+def test_a_failed_judge_call_is_unmeasured_not_a_silent_judge():
     """#1229's class on the judge: an ok=False judge record is not cached, so an offline replay cannot
     reproduce 'judge said nothing' — the paid run must not score it either."""
-    monkeypatch.setattr(XI.AGG, "consensus_school_facts",
-                        lambda rows, judge=None, context=None: ([], [{"school": "x"}]))
-    assert XI.council("a", "b", "j", {"a": rec(), "b": rec()}, None, lambda: {"ok": False, "error": "500"}) == \
+    recs = {"a": rec(row("Lincoln Elementary", "08:00", "14:30")), "b": rec()}
+    assert XI.council("a", "b", "j", recs, None, lambda: {"ok": False, "error": "500"}) == \
         {"measured": False}
 
 

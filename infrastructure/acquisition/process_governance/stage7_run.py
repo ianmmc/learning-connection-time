@@ -359,7 +359,8 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
             rep_ctx = _rep_consensus_context(ctx, rec_key)   # #707: label + roster resolution
             accepted, unresolved = AGG.consensus_school_facts(model_rows, context=rep_ctx)
             judged = False
-            if use_judge and unresolved and cfg.get("judge"):
+            judge_requested = use_judge and unresolved and cfg.get("judge")
+            if judge_requested and any(AGG.judge_can_resolve(u) for u in unresolved):
                 jmodel = cfg["judge"]
                 jres = _call(jmodel, P6.select_prompt_id(cfg, jmodel), kind, content)
                 jfacts = PARSE.parse_schedules(jres.content) if jres.ok else []
@@ -405,6 +406,8 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
         rep_out = {"rec_key": rec_key, "file": file, "kind": kind, "council_id": cid,
                    "judged": judged, "calls": calls,
                    "accepted": accepted, "unresolved": unresolved}
+        if judge_requested and not judged:
+            rep_out["judge_skipped"] = "no_judge_resolvable_rows"
         degraded = council_degraded(calls)
         if degraded:
             rep_out["council_degraded"] = degraded       # #709: receipt-visible, ≠ barren

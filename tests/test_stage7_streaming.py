@@ -3,6 +3,10 @@ time, persist each as it finishes, skip already-done districts on a re-run. DB +
 mocked (the DB writes themselves are covered by test_stage7_persist), so this tests the ORCHESTRATION:
 per-district persist, resume-skip, and that skipped districts don't come back in this session's result."""
 import contextlib
+import json
+from unittest.mock import patch
+
+import pytest
 
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.stage6_handoff import requests as R6
@@ -208,6 +212,61 @@ def test_billing_auth_error_halts_the_whole_run(monkeypatch):
 
     with pytest.raises(R7.OR.BillingAuthError):
         R7.run_council_streaming(DOC, persist=True, resume=True)
+
+
+@pytest.mark.parametrize("school, second_end", [("Birch", None), ("Maple", "14:00")])
+def test_judge_skips_only_unchangeable_rows(monkeypatch, school, second_end):
+    voters = ["google/gemini-2.5-flash-lite", "mistralai/mistral-small-24b-instruct-2501"]
+    judge = "qwen/qwen3-235b"
+    councils = {"lc": {"voters": voters, "judge": judge, "prompts": {"default": "p"}}}
+    group = {"rec_key": "D:a", "file": "x.txt", "kind": "text", "council_id": "lc",
+             "voters": voters, "prompt_ids": dict.fromkeys(voters, "p")}
+    ctx = {"roster_recs": {"elementary": [{"name": "Bucks Hill School", "school_id": "B1"}]}}
+
+    def row(name, band="elementary", end="15:00"):
+        return {"school_name": name, "grade_level": band, "start_time": "08:00", "end_time": end}
+
+    common = [row("Schools"), row("Bucks Hill PreK"), row("Oak", end="10:00"), row("Cedar")]
+    replies = {voters[0]: common + [row("Pine")], voters[1]: common + [row("Pine", "middle")],
+               judge: [row(name) for name in ("Schools", "Bucks Hill PreK", "Oak", "Pine", school)]}
+    called = []
+
+    def call(model, prompt, kind, content):
+        called.append(model)
+        return R7.OR.CallResult(model=model, ok=True, content=json.dumps(replies[model]), cost_usd=0.01)
+
+    monkeypatch.setattr(R7, "resolve_content", lambda *a: "fixture")
+    monkeypatch.setattr(R7, "_call", call)
+
+    def run():
+        called.clear()
+        return R7._run_district("D", "Dville", [group], councils, None, use_judge=True, ctx=ctx)
+
+    # Force the old dispatch policy without changing how consensus applies the judge's answer.
+    with patch.object(R7, "AGG", wraps=R7.AGG) as agg:
+        agg.judge_can_resolve = lambda row: True
+        paid = run()
+    assert called == voters + [judge]
+    assert paid["telemetry"]["judge_calls"] == 1
+    assert {u["reason"] for u in paid["unresolved"]} == {
+        "degenerate_school_name", "excluded_school_type", "band_disagreement", "implausible"}
+
+    skipped = run()
+    assert called == voters
+    assert skipped["reps"][0]["judge_skipped"] == "no_judge_resolvable_rows"
+    assert skipped["n_judged"] == skipped["telemetry"]["judge_calls"] == 0
+    assert skipped["telemetry"]["cost_usd"] == 0.02
+    for key in ("accepted", "unresolved", "bands"):
+        assert skipped[key] == paid[key]
+
+    replies[voters[0]].append(row(school))
+    if second_end:
+        replies[voters[1]].append(row(school, end=second_end))
+    mixed = run()
+    assert called == voters + [judge]
+    assert "judge_skipped" not in mixed["reps"][0]
+    assert mixed["unresolved"] == skipped["unresolved"]
+    assert [f["school"] for f in mixed["accepted"] if f["method"] == "judge"] == [school.lower()]
 
 
 def test_run_district_isolates_one_unreadable_rep(monkeypatch):

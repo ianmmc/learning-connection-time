@@ -256,6 +256,11 @@ def _has_evidence(ev):
                or e.get("school_year") or e.get("applies_to")
                for e in ev.values())
 
+def judge_can_resolve(row):
+    """Only an unresolved time vote is open to a tiebreak; explicit rejections are final."""
+    return "reason" not in row and "starts" in row and "ends" in row
+
+
 def consensus_school_facts(model_rows, judge_rows=None, context=None):
     """model_rows: {model_name: [ {grade_level, start_time, end_time, school_name}, ... ]}.
     Group every model's rows by (band, normalized-school-name); within each group the council
@@ -440,11 +445,6 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             elif len(roster) == 1:
                 # the slot spine holds the unique resolution: 'hs' in a one-high-school district
                 resolution = ("roster_unique", _norm_school(roster[0]))
-        if degenerate and resolution is None:
-            unresolved.append({"band": band, "school": nschool, "reason": "degenerate_school_name",
-                               "starts": {m: v[0][2] for m, v in per_model.items()},
-                               "ends": {m: v[0][3] for m, v in per_model.items()}})
-            continue
         # one (start,end) per model for this school (first/representative)
         starts = [(m, v[0][0]) for m, v in per_model.items()]
         ends   = [(m, v[0][1]) for m, v in per_model.items()]
@@ -452,35 +452,30 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
         s_ok = len(sc[0]["members"]) >= 2 and _cross_family(sc[0]["members"]) >= 2
         e_ok = len(ec[0]["members"]) >= 2 and _cross_family(ec[0]["members"]) >= 2
         method = "council_agree"
-        if degenerate and not (s_ok and e_ok):
-            # #707: a resolved degenerate converts ONLY on cross-family voter agreement — never
-            # the judge (a single re-emission must not mint what the guard would refuse)
-            unresolved.append({"band": band, "school": nschool, "reason": "degenerate_school_name",
-                               "starts": {m: v[0][2] for m, v in per_model.items()},
-                               "ends": {m: v[0][3] for m, v in per_model.items()}})
-            continue
-        # judge tiebreak on the pair. #781: band adjudication may have MOVED this group's key —
-        # the judge answered under the band it was actually consulted on, so the pre-adjudication
-        # source keys (jalias) are checked when the adjudicated key itself has no judge row.
-        jkey = next((cand for cand in [(band, nschool)] + jalias.get((band, nschool), [])
-                     if cand in jgroups), None)
-        if not (s_ok and e_ok) and jkey is not None:
-            js, je = jgroups[jkey][0][0], jgroups[jkey][0][1]
-            start_m, end_m, method = js, je, "judge"
-            models = ["judge"]
-            ev = {"judge": _evidence_of(jgroups[jkey][0][4])}
-            meta_rows = [jgroups[jkey][0][4]]
-        elif s_ok and e_ok:
+        if s_ok and e_ok and (not degenerate or resolution is not None):
             start_m = round(mean([v for _, v in sc[0]["members"]]))
             end_m   = round(mean([v for _, v in ec[0]["members"]]))
             models = sorted({m for m, _ in sc[0]["members"]} | {m for m, _ in ec[0]["members"]})
             ev = {m: _evidence_of(per_model[m][0][4]) for m in models if m in per_model}
             meta_rows = [per_model[m][0][4] for m in sorted(per_model)]
         else:
-            unresolved.append({"band": band, "school": nschool,
-                               "starts": {m: v[0][2] for m, v in per_model.items()},
-                               "ends": {m: v[0][3] for m, v in per_model.items()}})
-            continue
+            pending = {"band": band, "school": nschool,
+                       "starts": {m: v[0][2] for m, v in per_model.items()},
+                       "ends": {m: v[0][3] for m, v in per_model.items()}}
+            if degenerate:
+                # #707: even a resolved generic name requires cross-family voter agreement.
+                pending["reason"] = "degenerate_school_name"
+            # #781: band adjudication may have moved the key the judge answered under.
+            jkey = next((cand for cand in [(band, nschool)] + jalias.get((band, nschool), [])
+                         if cand in jgroups), None)
+            if jkey is None or not judge_can_resolve(pending):
+                unresolved.append(pending)
+                continue
+            js, je = jgroups[jkey][0][0], jgroups[jkey][0][1]
+            start_m, end_m, method = js, je, "judge"
+            models = ["judge"]
+            ev = {"judge": _evidence_of(jgroups[jkey][0][4])}
+            meta_rows = [jgroups[jkey][0][4]]
         gross = end_m - start_m
         if not is_plausible(gross):
             unresolved.append({"band": band, "school": nschool, "gross": gross, "reason": "implausible"}); continue

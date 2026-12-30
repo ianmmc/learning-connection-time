@@ -389,12 +389,22 @@ def test_image_council_consults_the_judge_only_on_unresolved(monkeypatch):
     monkeypatch.setattr(XI.AGG, "consensus_school_facts", lambda rows, judge=None, context=None: ([], []))
     out = XI.council("c", "a", "j", calls, None, lambda: pytest.fail("no disagreement -> no judge"))
     assert out["measured"] and not out["judged"]
+    vote = {"school": "x", "starts": {"c": "08:00"}, "ends": {"c": "15:00"}}
     monkeypatch.setattr(XI.AGG, "consensus_school_facts",
-                        lambda rows, judge=None, context=None: ([], [] if judge else [{"school": "x"}]))
+                        lambda rows, judge=None, context=None: ([], [] if judge else [vote]))
     assert XI.council("c", "a", "j", calls, None, lambda: {"refused": True}) == {"measured": False}
     out = XI.council("c", "a", "j", calls, {"band_grain": False}, lambda: {"ok": True, "content": "[]"})
     assert out["judged"] and out["unresolved"] == []
     assert XI.council("c", "a", "j", {"c": None, "a": calls["a"]}, None, lambda: None) == {"measured": False}
+
+
+def test_image_council_skips_judge_for_degenerate_name_disagreement():
+    calls = {model: {"ok": True, "content": json.dumps([{
+        "school_name": "Schools", "grade_level": "elementary", "start_time": "08:00", "end_time": end,
+    }])} for model, end in (("c", "15:00"), ("a", "14:00"))}
+    out = XI.council("c", "a", "j", calls, None, lambda: pytest.fail("judge cannot resolve the name"))
+    assert out["measured"] and not out["judged"]
+    assert [u["reason"] for u in out["unresolved"]] == ["degenerate_school_name"]
 
 
 def test_facts_by_record_drops_excluded_and_human_added():
