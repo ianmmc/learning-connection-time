@@ -19,7 +19,7 @@ is the #164 auto-advance: exactly domain_only -> geo_for_blank (never further), 
 domain-scoped eligible pool drains — auto-act compliant (observable via the event row + console
 notice, reversible via set_policy). Design authority: issue #164's AGREED DESIGN (2026-07-19).
 """
-from sqlalchemy import Integer, String
+from sqlalchemy import Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.acquisition.common import db as gdb  # noqa: E402  (base-layer common→common import)
@@ -47,15 +47,19 @@ def get_policy(con) -> str:
     return row.policy if row else DEFAULT_POLICY
 
 
+def _lock_policy(con) -> None:
+    """Serialize policy read-modify-append across concurrent writers."""
+    con.execute(text("SELECT pg_advisory_xact_lock(hashtext('discovery_scope_policy'))"))
+
+
 def set_policy(con, policy: str, *, actor: str, trigger: str = "human") -> str:
     """Append a policy-change event (idempotent no-op when unchanged — no event spam).
     Serialized via a transaction-scoped advisory lock (#568 review): the pool-drain
     auto-advance is a genuine second writer alongside a human console set, and an
     unserialized read-modify-append could fork the audit chain's `previous` linkage."""
-    from sqlalchemy import text as _text
     if policy not in POLICIES:
         raise ValueError(f"policy must be one of {POLICIES} (got {policy!r})")
-    con.execute(_text("SELECT pg_advisory_xact_lock(hashtext('discovery_scope_policy'))"))
+    _lock_policy(con)
     previous = get_policy(con)
     if policy == previous:
         return policy
@@ -68,6 +72,8 @@ def advance_one_step(con, *, actor: str, trigger: str) -> str | None:
     """The #164 auto-advance: domain_only -> geo_for_blank, exactly one step, never further —
     any other current position is a no-op (returns None). The caller supplies the evidence
     string (e.g. 'domain-scoped eligible pool exhausted; 2,409 blank-domain districts remain')."""
+    # Take the advisory lock before reading so a concurrent set_policy cannot land in the gap.
+    _lock_policy(con)
     if get_policy(con) != "domain_only":
         return None
     return set_policy(con, "geo_for_blank", actor=actor, trigger=f"auto-advance: {trigger}")
