@@ -134,8 +134,8 @@ const s6 = await p.evaluate(async (draft) => {
 ok("gate@6 draft opened", s6.opened, JSON.stringify(s6).slice(0, 160));
 ok("overflow badge renders on the offending rep", s6.present, JSON.stringify(s6).slice(0, 200));
 ok("badge is attached to the rep row it describes", s6.onRepRow, `rep=${s6.repFile}`);
-ok("badge explains the issued cap in its tooltip",
-  /exceeds the issued max_tokens cap/.test(s6.title || ""), s6.title || "<none>");
+ok("badge explains the issued cap or pre-flight refusal in its tooltip",
+  /exceeds the issued max_tokens cap|refuse the call before sending/.test(s6.title || ""), s6.title || "<none>");
 ok("badge discriminates (not every rep is badged)",
   s6.totalReps > 0 && s6.badgedReps < s6.totalReps || s6.totalReps === s6.badgedReps && s6.totalReps === 1,
   `${s6.badgedReps}/${s6.totalReps} reps badged`);

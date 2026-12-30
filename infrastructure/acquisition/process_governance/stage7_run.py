@@ -420,7 +420,7 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
         _all_facts = [fa for c in calls for fa in (c.get("facts") or [])]
         if PARSE.nameless_yield(_all_facts):
             rep_out["nameless_yield"] = True
-        rep_out["overflow"] = _content_overflow(cfg, kind, content)   # tri-state; None = un-assessable
+        rep_out["overflow"] = _content_overflow(cfg, kind, content, explain=rep_out)
         _stamp_degraded_kind(rep_out)
         pd["reps"].append(rep_out)
         pd["accepted"].extend(accepted)
@@ -489,8 +489,8 @@ def _content_n_times(kind: str, content) -> "int | None":
     return len(BS.time_positions(content)) if kind == "text" and isinstance(content, str) else None
 
 
-def _content_overflow(cfg: dict, kind: str, content) -> "bool | None":
-    """#822 — does what we are ABOUT TO SEND need more output than we can request? `None` is
+def _content_overflow(cfg: dict, kind: str, content, *, explain: dict = None) -> "bool | None":
+    """#822 — will this rep be refused or need more output than we can request? `None` is
     un-assessable (an image rep has no countable times), never False.
 
     Recomputed from the RESOLVED CONTENT rather than read back off the frozen rep, so this is a real
@@ -503,7 +503,7 @@ def _content_overflow(cfg: dict, kind: str, content) -> "bool | None":
     # #846: the system prompt is prompt-side context too. Same helper Stage 6 uses at dispatch, so
     # the two sites construct the estimator's INPUTS identically — not merely share its body.
     return MF.rep_overflow(cfg, n_chars, n_times, kind=kind or "text",
-                           system_chars=PKG6.system_prompt_chars(cfg))
+                           system_chars=PKG6.system_prompt_chars(cfg), explain=explain)
 
 
 def _call(model: str, prompt_id: str, kind: str, content, *, extra_body: dict = None) -> "OR.CallResult":
@@ -672,7 +672,7 @@ def _rollup_tel(reps: list) -> dict:
             t["degraded_kinds"][k] = t["degraded_kinds"].get(k, 0) + 1
         if rep.get("nameless_yield"):
             t["nameless_yield_reps"] += 1
-        if rep.get("overflow") is True:
+        if rep.get("overflow") is True and rep.get("overflow_reason") != MF.DEGRADED_REFUSED:
             t["overflow_reps"] += 1
         elif rep.get("overflow") is None and "overflow" in rep:
             t["overflow_unassessable"] += 1

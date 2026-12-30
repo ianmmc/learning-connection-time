@@ -290,12 +290,16 @@
       </div>`;
   }
 
-  // #822: does this rep's estimated output exceed the issued max_tokens cap?
+  // #822/#1374: can the council take the request and return the estimated output?
   // TRI-STATE, and the third state gets its OWN rendering: `null` means
   // un-assessable (an image rep carries no countable clock times), which is NOT "fits". Rendering
   // un-assessable as clean is precisely how the vision tier read as fine while being unmeasured.
   function overflowBadge(rep) {
     if (rep.overflow === true) {
+      if (rep.overflow_reason === "context_refused") {
+        return `<span class="badge badge-red" data-feat="overflow-badge" data-overflow="true"
+          title="Not sendable: a council member has too little room after the prompt and will refuse the call before sending">context-refused</span>`;
+      }
       return `<span class="badge badge-red" data-feat="overflow-badge" data-overflow="true"
         title="estimated output exceeds the issued max_tokens cap (application clamp or weakest member's usable window) — the call cannot return a complete roster (#822)">output-overflow</span>`;
     }
