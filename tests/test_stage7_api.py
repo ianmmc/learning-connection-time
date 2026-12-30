@@ -1,6 +1,8 @@
 """gate@7 console API (REQ-117) — HTTP wiring, DB-free (fake session_scope + fake connection).
 The heavy logic (detection/persistence/dedup) is unit-tested in test_stage7_requests / _persist."""
 import contextlib
+import json
+from pathlib import Path
 
 from fastapi.testclient import TestClient
 
@@ -94,6 +96,66 @@ def test_district_detail_shape(monkeypatch):
     assert body["requests"][0]["route"] == "7->2"
     assert body["contamination"] is None                       # not a single-school LEA -> no flag
     assert body["degenerate_school_facts"] == []                # #245: no junk-named facts here
+
+
+def test_judge_skips_come_from_latest_receipt_not_rejection_reasons(monkeypatch, tmp_path):
+    monkeypatch.setattr(SRV.paths, "DATA_ROOT", tmp_path)
+    path = tmp_path / "receipt.json"
+    rep = {"rec_key": "D1:a", "file": "page.txt", "judged": False,
+           "unresolved": [{"reason": "implausible"}, {"reason": "implausible"},
+                          {"reason": "band_disagreement"}]}
+    district = {"n_judged": 1, "reps": [rep, {**rep, "rec_key": "D1:b"}, {"judged": True}]}
+
+    def detail():
+        ext = _Result(rows=[{"extraction_id": 1, "receipt_path": path.name}])
+        _use(monkeypatch, _Con([ext]))
+        body = client.get("/api/extract/district/D1").json()
+        return body.get("judge")
+
+    assert not detail()  # receipt unavailable
+    path.write_text(json.dumps({"district": district}))
+    assert not detail()  # pre-#1380, identical unresolved rows
+    rep["judge_skipped"] = "no_judge_resolvable_rows"
+    path.write_text(json.dumps({"district": district}))
+    assert detail() == {"n_judged": 1, "skipped": [
+        {"rec_key": "D1:a", "file": "page.txt", "reasons": {"implausible": 2, "band_disagreement": 1}}]}
+
+
+def test_judge_skips_validate_and_escape_count(tmp_path):
+    rep = {"rec_key": "a", "file": "a.txt", "judge_skipped": "no_judge_resolvable_rows",
+           "unresolved": [{"reason": "implausible"}]}
+    path = tmp_path / "receipt.json"
+    for count in ("<b>1</b>", True, -1, 1.5):
+        path.write_text(json.dumps({"district": {"n_judged": count, "reps": [rep]}}))
+        assert SRV._judge_summary(path) is None
+    js = (Path(SRV.__file__).parent / "static" / "stage7.js").read_text()
+    assert "esc(judge.n_judged)" in js
+
+
+def test_judge_skips_replay_keeps_other_skips_and_reports_current_rows(tmp_path):
+    rep = {"rec_key": "a", "file": "a.txt", "judge_skipped": "no_judge_resolvable_rows",
+           "unresolved": [{"reason": "implausible"}]}
+    vote = {"starts": {"a": "08:00", "b": "08:30"}, "ends": {"a": "15:00", "b": "15:00"}}
+    reps = [rep, {**rep, "rec_key": "b", "unresolved": [vote, *rep["unresolved"]]},
+            {**rep, "rec_key": "c", "unresolved": []}]
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps({"district": {"n_judged": 0, "reps": reps}}))
+    assert SRV._judge_summary(path) == {"n_judged": 0, "skipped": [
+        {"rec_key": "a", "file": "a.txt", "reasons": {"implausible": 1}},
+        {"rec_key": "b", "file": "a.txt", "reasons": {"disagree": 1, "implausible": 1},
+         "current": "judge-resolvable disagreement"},
+        {"rec_key": "c", "file": "a.txt", "reasons": {}, "current": "no unresolved rows"}]}
+    js = (Path(SRV.__file__).parent / "static" / "stage7.js").read_text()
+    assert "esc(rep.current)" in js and 'reasons ? ` (${reasons})` : ""' in js
+
+
+def test_judge_skips_follow_runner_marker(monkeypatch, tmp_path):
+    monkeypatch.setattr(SRV.R7, "JUDGE_SKIPPED_NO_RESOLVABLE_ROWS", "changed-marker")
+    rep = {"rec_key": "a", "file": "a.txt", "judge_skipped": "changed-marker",
+           "unresolved": [{"reason": "implausible"}]}
+    path = tmp_path / "receipt.json"
+    path.write_text(json.dumps({"district": {"n_judged": 0, "reps": [rep]}}))
+    assert SRV._judge_summary(path)["skipped"][0]["rec_key"] == "a"
 
 
 def test_822_an_overflow_run_is_never_shown_as_a_clean_zero(monkeypatch):

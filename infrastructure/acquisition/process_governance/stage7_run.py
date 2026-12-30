@@ -58,6 +58,7 @@ from infrastructure.acquisition.stage8_aggregate import closing_argument as CA8
 # bare `except Exception` never catches anyway, so they already propagate unaided. One canonical tuple
 # so a third halting type added later lands in a single place, not two divergent inline lists.
 HALTING_EXCEPTIONS = (OR.BillingAuthError,)
+JUDGE_SKIPPED_NO_RESOLVABLE_ROWS = "no_judge_resolvable_rows"
 
 
 def load_handoff(path) -> dict:
@@ -407,7 +408,7 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
                    "judged": judged, "calls": calls,
                    "accepted": accepted, "unresolved": unresolved}
         if judge_requested and not judged:
-            rep_out["judge_skipped"] = "no_judge_resolvable_rows"
+            rep_out["judge_skipped"] = JUDGE_SKIPPED_NO_RESOLVABLE_ROWS
         degraded = council_degraded(calls)
         if degraded:
             rep_out["council_degraded"] = degraded       # #709: receipt-visible, ≠ barren
