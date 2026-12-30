@@ -24,7 +24,9 @@ SINGLE-RUN BASELINE (measured 2026-08-23; see
 For repeated production runs of one district and handoff hash whose LATEST run is clean, credit
 the reps that run's own Stage 7 receipt says it processed. A clean retry can stop early (#120); its
 handoff alone cannot prove which pages it read. An errored latest run, a #716 replay, or no usable
-receipt keeps the summed-error baseline (#1377).
+receipt keeps the summed-error baseline (#1377). Known and unchanged: a clean run that stopped
+early is still credited with its whole handoff when it is the only run, or when its only later row
+is a replay (the summed errors are zero); nobody has measured how often that hides unread pages.
 
 A `school_fact` row is per-rep PROOF that THAT rep was read successfully, so it outranks the
 run-level error flag. The measurement rejected the simpler "subtract reps from runs with no

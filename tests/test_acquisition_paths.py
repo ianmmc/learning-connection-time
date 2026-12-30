@@ -176,3 +176,17 @@ def test_resolve_stage7_receipt_never_guesses_another_run(tmp_path, monkeypatch)
     rel.write_text("{}")
     assert P.resolve_stage7_receipt("elsewhere/extraction_h_D_x.json", tmp_path / "empty") == rel   # to_stored() value
     assert P.resolve_stage7_receipt(str(rel), tmp_path / "empty") == rel                           # verbatim
+
+
+def test_resolve_stage7_receipt_prefers_the_stored_path_and_never_returns_a_directory(tmp_path):
+    """A receipt that exists where the row says is not shadowed by a same-named file under root."""
+    from infrastructure.acquisition.common import paths as P
+    root = tmp_path / "extractions"
+    root.mkdir()
+    (root / "extraction_h_D_t.json").write_text('{"which": "other run"}')
+    stored = tmp_path / "run2" / "extraction_h_D_t.json"
+    stored.parent.mkdir()
+    stored.write_text('{"which": "this run"}')
+    assert P.resolve_stage7_receipt(str(stored), root) == stored
+    assert P.resolve_stage7_receipt("/", root) is None
+    assert P.resolve_stage7_receipt(str(tmp_path), tmp_path.parent) is None
