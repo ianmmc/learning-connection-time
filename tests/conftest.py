@@ -122,17 +122,19 @@ def _bootstrap_govdb(request):
 @pytest.fixture(scope="session")
 def _govdb_schema():
     """Give the first govdb test the same schema regardless of collection order (#1391)."""
-    from infrastructure.acquisition.common import cache_ingest, db as gdb, district_status
-    # The console registers every stage model before the precious migrations run.
-    from infrastructure.acquisition.process_governance import server  # noqa: F401
-    from infrastructure.acquisition.stage5_filter import build_signals
+    from infrastructure.acquisition.common import db as gdb
 
     try:
         gdb.get_engine().connect().close()
     except Exception:
-        # No database: prepare nothing, so each test skips, passes or fails exactly as it did
-        # before this fixture existed (measured: 4 failed, 32 passed, 453 skipped either way).
+        # No database: import and prepare nothing, so each test skips, passes or fails exactly as
+        # it did before this fixture existed (measured: 4 failed, 32 passed, 453 skipped either way).
         return False
+    from infrastructure.acquisition.common import cache_ingest, district_status
+    # The console registers every stage model before the precious migrations run.
+    from infrastructure.acquisition.process_governance import server  # noqa: F401
+    from infrastructure.acquisition.stage5_filter import build_signals
+
     gdb.init_precious_schema()
     district_status.ensure_schema()
     with gdb.session_scope() as con:
