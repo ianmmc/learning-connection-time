@@ -29,6 +29,7 @@ import json
 import random
 from collections import defaultdict
 from datetime import datetime, timezone
+from functools import cached_property
 from pathlib import Path
 
 from infrastructure.acquisition.common import batch_types as BT
@@ -187,12 +188,38 @@ def resolve_scoping_domain(website: str, did: str, discovered_domains: dict) -> 
     return "", ""
 
 
-def usable_scoping_domains(year: str, dids: list, discovered_domains: dict) -> dict:
+class FollowupInputs:
+    """Share source reads across one compose without retaining them between actions."""
+
+    def __init__(self, year: str):
+        self.year = year
+
+    @cached_property
+    def lea(self) -> dict:
+        return S.lea_info(self.year)
+
+    @cached_property
+    def batch_data(self) -> tuple[dict, dict, dict]:
+        # A diagnosis can exhaust every target before the builder needs these reads.
+        return S.school_index(self.year), S.school_level_counts(self.year), load_enrollment()
+
+    @classmethod
+    def for_year(cls, year: str, inputs: "FollowupInputs | None") -> "FollowupInputs":
+        # Inputs read for one vintage must never be stamped with another's nces_year.
+        if inputs is None:
+            return cls(year)
+        if inputs.year != year:
+            raise ValueError(f"FollowupInputs year {inputs.year!r} does not match year {year!r}")
+        return inputs
+
+
+def usable_scoping_domains(year: str, dids: list, discovered_domains: dict, *,
+                           inputs: FollowupInputs | None = None) -> dict:
     """{district_id: (domain, source)} via the ONE dual-source rule (resolve_scoping_domain) —
     the escalation composers' DIAGNOSIS input (#719): a follow-up's scope is chosen by whether a
     usable scoping domain EXISTS, never by round count. A district absent from the year's LEA
     file resolves like a blank website (('', '')) — the geo pool."""
-    lea = S.lea_info(year)
+    lea = FollowupInputs.for_year(year, inputs).lea
     return {d: resolve_scoping_domain(lea.get(d, {}).get("website", ""), d, discovered_domains)
             for d in dids}
 
@@ -373,7 +400,8 @@ def build_followup_batch(year: str, batch_id: str, targets: dict, *,
                          attempted_by_did: dict = None, seed_urls_by_did: dict = None,
                          preferred_by_did: dict = None, scope: str = "domain",
                          discovered_domains: dict | None = None,
-                         force_widen_dids: set | None = None) -> tuple[dict, list]:
+                         force_widen_dids: set | None = None,
+                         inputs: FollowupInputs | None = None) -> tuple[dict, list]:
     """Build a TARGETED batch from explicit district×band targets — the Stage-1 landing point for the
     request-more-evidence back-edges 7->2/7->3/7->1 (governance §11d: any NEW capture/discovery routes
     through a reviewable Stage-1 batch, never straight to discovery).
@@ -427,10 +455,9 @@ def build_followup_batch(year: str, batch_id: str, targets: dict, *,
     preferred_by_did = preferred_by_did or {}
     discovered_domains = discovered_domains or {}
     force_widen_dids = force_widen_dids or set()
-    lea = S.lea_info(year)
-    sch_idx = S.school_index(year)
-    level_counts = S.school_level_counts(year)
-    enrollment = load_enrollment()
+    inputs = FollowupInputs.for_year(year, inputs)
+    lea = inputs.lea
+    sch_idx, level_counts, enrollment = inputs.batch_data
 
     districts_out, skipped = [], []
     for did in targets:                         # preserve caller order (attention-sorted upstream)

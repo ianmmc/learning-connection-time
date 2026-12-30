@@ -48,6 +48,7 @@ from infrastructure.acquisition.common.model_families import (  # noqa: F401  (r
     MIN_USEFUL_OUTPUT,
     _EST_CHARS_PER_TOKEN,
     estimate_prompt_tokens,
+    issued_max_tokens,
     size_max_tokens,
     usable_output,
 )
@@ -318,8 +319,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             model=model, ok=False, error_kind="context",
             error=(f"pre-flight: window cannot take this request (usable output {cap} < "
                    f"{MIN_USEFUL_OUTPUT} after prompt) — council-degraded, re-route (#714)"))
-    if cap is not None and max_tokens > cap:
-        max_tokens = cap
+    max_tokens = issued_max_tokens(max_tokens, cap)
 
     client = _client(key, timeout)
 
@@ -423,9 +423,9 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
     # governor (REQ-051) must see true spend, not just the surviving call's (#182).
     # #187: the retry escalates to the ceiling and only when the call was BELOW it — a rep pre-sized
     # AT the ceiling that still truncates gets no (futile) retry, and the ⚠ flag stays.
-    # #714: the retry target is per-model too — min(MAX_TOKENS_CEILING, cap). Without the clamp the
+    # #714: the retry target is per-model too. Without the clamp the
     # retry itself would 400 on the very models whose windows caused the truncation.
-    retry_ceiling = min(MAX_TOKENS_CEILING, cap) if cap is not None else MAX_TOKENS_CEILING
+    retry_ceiling = issued_max_tokens(MAX_TOKENS_CEILING, cap)
     if not (res.truncated and max_tokens < retry_ceiling):
         return res
     retry = _stream_once(retry_ceiling)

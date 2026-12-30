@@ -33,6 +33,7 @@ import json
 from sqlalchemy import text
 
 from infrastructure.acquisition.stage5_filter import build_signals as BS  # noqa: E402  (TARGET_LABELS)
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.acquisition.stage5_filter import combiner as COMB  # noqa: E402    (the LIVE V2 scorer)
 from infrastructure.acquisition.stage5_filter import detectors as DET  # noqa: E402    (DEFAULT_DETECTOR_PARAMS — the knob surface)
 from infrastructure.acquisition.stage5_filter import harness  # noqa: E402             (tier_target_metrics — the metric of record)
@@ -57,9 +58,9 @@ def load_labeled(con):
     """[(district_id, rec_key, signals_dict, primary_label), ...] over LABELED, non-duplicate,
     canonical (cluster-rep or singleton) records — the same population the harness scores."""
     rows = con.execute(text(
-        """SELECT r.district_id, r.rec_key, r.signals_json, l.primary_label
+        f"""SELECT r.district_id, r.rec_key, r.signals_json, l.primary_label
            FROM record r JOIN label l ON l.rec_key = r.rec_key
-           WHERE l.status != 'unlabeled' AND l.primary_label IS NOT NULL
+           WHERE {HAS_HUMAN_WORK} AND l.primary_label IS NOT NULL
              AND r.duplicate_of IS NULL
              AND (r.is_cluster_rep = 1 OR r.cluster_id IS NULL)""")).fetchall()
     return [(d, rk, json.loads(sj), lab) for d, rk, sj, lab in rows]

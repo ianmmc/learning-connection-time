@@ -1,6 +1,6 @@
 # SEA Data Acquisition Plan — Phase C
 
-**Generated:** 2026-07-21 from `state_data_catalog.yaml` (Phase B probe results, PR #601/#602).
+**Generated:** 2026-12-29 from `state_data_catalog.yaml` (Phase B probe results, PR #601/#602).
 **Status: AWAITING IAN'S SIGN-OFF.** Nothing in this list has been downloaded. Per the campaign plan, this is the hard human gate before any bulk acquisition (Phase D) begins.
 
 ## What's in scope
@@ -125,7 +125,7 @@ Explicitly OUT of scope for this list (Tier 2/3, need manual/dashboard work firs
 
 | Category | Year | Format | Access | URL(s) |
 |---|---|---|---|---|
-| enrollment | 2025-26 | Excel | direct-download | https://www.in.gov/doe/files/corporation-enrollment-grade-2006-26.xlsx<br>https://www.in.gov/doe/files/corporation-enrollment-grade-gender-2006-26.xlsx |
+| enrollment | 2026-27 | Excel | direct-download | https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-2006-27.xlsx<br>https://www.in.gov/doe/it/data-center-and-reports/files/corporation-enrollment-grade-gender-2006-27.xlsx<br>https://secure.in.gov/doe/it/data-center-and-reports/Data-Files/corporation-enrollment-ell-special-education-2006-27.xlsx |
 | sped | 2025-26 | Excel | direct-download | https://www.in.gov/doe/files/corporation-enrollment-ell-special-education-2006-26-3.xlsx |
 | frpm_ell | 2025-26 | Excel | direct-download | https://www.in.gov/doe/files/corporation-enrollment-ethnicity-free-reduced-price-meal-status-2006-26.xlsx<br>https://www.in.gov/doe/files/corporation-enrollment-ell-special-education-2006-26-3.xlsx |
 

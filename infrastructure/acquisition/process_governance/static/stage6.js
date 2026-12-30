@@ -290,14 +290,14 @@
       </div>`;
   }
 
-  // #822: does this rep's estimated output exceed the assigned council's ceiling (its weakest
-  // member's usable window)? TRI-STATE, and the third state gets its OWN rendering: `null` means
+  // #822: does this rep's estimated output exceed the issued max_tokens cap?
+  // TRI-STATE, and the third state gets its OWN rendering: `null` means
   // un-assessable (an image rep carries no countable clock times), which is NOT "fits". Rendering
   // un-assessable as clean is precisely how the vision tier read as fine while being unmeasured.
   function overflowBadge(rep) {
     if (rep.overflow === true) {
       return `<span class="badge badge-red" data-feat="overflow-badge" data-overflow="true"
-        title="estimated output exceeds this council's ceiling (weakest member's usable window) — the call cannot return a complete roster (#822)">output-overflow</span>`;
+        title="estimated output exceeds the issued max_tokens cap (application clamp or weakest member's usable window) — the call cannot return a complete roster (#822)">output-overflow</span>`;
     }
     if (rep.overflow === null || rep.overflow === undefined) {
       return `<span class="badge badge-warn" data-feat="overflow-badge" data-overflow="unassessable"

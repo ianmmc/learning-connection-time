@@ -216,7 +216,7 @@ Whether the fact belongs in the fingerprint basis at all is an open decision, no
   count — Stage-5 scoring is structurally blind to it. V2 threads it into `signals_json`, **not as a score
   input** but as the **grouping key** for per-detector accuracy (§5): a detector may be reliable on one CMS
   template and noisy on another, visible only if CMS is tracked (matches the tuning note's VPC-by-vendor thesis).
-- **`embed_hosts`** — categorized iframe/embed `src` hosts (social/feed · calendar · doc-viewer · other),
+- **`embed_hosts`** — categorized iframe/embed `src` hosts (`social` · `calendar` · `doc-viewer` · `other`),
   from the Stage-3 capture upgrade (REQ-115, §6) — a structural, vendor-agnostic replacement for guessing
   "this is a feed" from URL/keyword patterns.
 - **`url_rootish`** — the URL is a domain root or bare `/o/<slug>`, nothing deeper (feeds `lf_district_homepage`, #532).
@@ -933,18 +933,16 @@ demote-hook, §5a); this is the *measurement* fix — the discipline can no long
 
 Two V2 findings are structural, not heuristic, and best fixed at **Stage 3** (`capture_discovery.mjs`):
 the `embedded_feed` pollution and the embedded-calendar cluster are usually an `<iframe>`/`<embed>` or a
-JS-hydrated widget pointing at a known third-party host. **Stage 3 records `iframe_srcs[]` (categorized:
-social/feed · calendar · doc-viewer · other) + `embed_present`** alongside the existing fingerprint —
-cheap, additive, doesn't touch any capture path. This gives §3's `embed_hosts` signal a **structural,
-vendor-agnostic** basis, far more robust than the URL-pattern/keyword guess.
+JS-hydrated widget pointing at a known third-party host. The HTML capture fingerprint records
+`iframe_hosts` (raw hostnames), `embed_hosts` (distinct categories: `social` · `calendar` ·
+`doc-viewer` · `other`), and `embed_present`. This gives §3's `embed_hosts` signal a structural basis
+instead of relying on the page URL or keywords.
 
-**Capture-completeness question — ANSWERED (REQ-115).** The capture reads `document.body.innerText` of the
-**top document only** — `innerText` does not recurse into iframe documents (and cross-origin frames are
-browser-blocked outright), so a schedule rendered *inside* an iframe is absent from `page.txt`. **But it is
-NOT silently lost:** the visual path (full-page screenshot → raster → `tesseract` OCR) renders iframe content,
-so an iframe-embedded schedule is recoverable via the vision/OCR tier — consistent with tier-3 reader routing.
-So this is left as-is (traversing frames adds complexity + hits cross-origin limits; the vision backstop already
-covers it); the new `embed_present`/`embed_hosts` signal *flags* such pages so routing can prefer the visual rep.
+**Capture completeness (REQ-115).** Stage 3 evaluates `document.body.innerText` separately in every
+accessible frame, including cross-origin frames, and appends the text to `page.txt`. A failed frame
+read contributes no text. The DOM sidecar records those failures and includes text, but not render
+facts, for cross-origin frames. The visual path remains a backstop when text capture misses content;
+an embed signal alone does not mean text is missing.
 
 **Deliberately NOT chased (research-settled, `filtering-research/`):** schema.org / `OpeningHoursSpecification`
 microdata as a primary signal — both research passes converged on **<5% coverage on K-12 CMS platforms**

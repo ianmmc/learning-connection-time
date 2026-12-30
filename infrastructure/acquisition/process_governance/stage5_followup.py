@@ -127,7 +127,8 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
         rounds = BSTORE.followup_rounds(s, eligible_dids)
         # #719: the scope DIAGNOSIS — dual-source, via the ONE shared resolution rule.
         dd = DDOM.all_confirmed(s)
-        domains = Q1.usable_scoping_domains(year, eligible_dids, dd)
+        inputs = Q1.FollowupInputs(year)
+        domains = Q1.usable_scoping_domains(year, eligible_dids, dd, inputs=inputs)
         compose_rows = {"domain": [], "geo": []}
         widen_dids, flagged, ladder = set(), [], {}
         names = {d.district_id: d.name for d in eligible}   # #572: human-readable modal labels
@@ -175,7 +176,7 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
             pre_targets = {d.district_id: list(d.lea_claimed_bands or []) for d in rows_g}
             bid = f"batch_{base_n + len(composed):05d}"
             doc, skipped_g = Q1.build_followup_batch(year, bid, pre_targets, scope=scope,
-                                                     discovered_domains=dd,
+                                                     discovered_domains=dd, inputs=inputs,
                                                      force_widen_dids=(widen_dids & set(pre_targets)))
             skipped.extend(skipped_g)
             if not doc["districts"]:            # every district of this scope was un-buildable

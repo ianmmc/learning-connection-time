@@ -1,6 +1,6 @@
 # State Education Data Availability Assessment
 
-**Regenerated:** 2026-07-21 (auto-generated from `docs/state-integrations/state_data_catalog.yaml` — DO NOT hand-edit this file, edit the catalog and re-run `infrastructure/scripts/utilities/gen_state_assessment.py`)
+**Regenerated:** 2026-12-29 (auto-generated from `docs/state-integrations/state_data_catalog.yaml` — DO NOT hand-edit this file, edit the catalog and re-run `infrastructure/scripts/utilities/gen_state_assessment.py`)
 **Purpose:** Evaluate state education agency (SEA) data portals for Learning Connection Time (LCT) metric integration — enrollment, staffing, and SPED data at the district level, plus the state-ID<->NCES-LEAID crosswalk.
 **Entities assessed:** 56 (50 states + DC + 5 territories)
 
@@ -190,7 +190,7 @@ one narrow exception worth a look).
 | **GU** Guam | ✅ 2023-24 | ✅ 2023-24 | ⚠️ 2024-25 | ✅ 2024-25 | ⚠️ 2023-24 | dashboard-only, follow-up-manual | Correction to Jan-2026 "limited public access" — SPED data reports page is genuinely current (Dec 2024 child count), but needs the specif... |
 | **IA** Iowa | ✅ 2025-26 | ⚠️ 2025-26 | ✅ 2025-26 | ❌ — | ✅ 2025-26 | dashboard-only, follow-up-manual | Strong enrollment/SPED/FRPM source once past the Tableau dashboard; staffing FTE unresolved. |
 | **ID** Idaho | ✅ 2025-26 | ✅ 2023-24 | ✅ 2024-25 | ❌ — | ❌ — | follow-up-manual | Strong enrollment/SPED source; staffing lacks a SPED split, no crosswalk or FRPM/ELL found. |
-| **IN** Indiana | ✅ 2025-26 | ⚠️ 2021-22 | ✅ 2025-26 | ❌ — | ✅ 2025-26 | follow-up-manual | Strong enrollment/SPED/FRPM source; staffing needs a different/newer source. |
+| **IN** Indiana | ✅ 2026-27 | ⚠️ 2021-22 | ✅ 2025-26 | ❌ — | ✅ 2025-26 | follow-up-manual | Strong enrollment/SPED/FRPM source; staffing needs a different/newer source. |
 | **KY** Kentucky | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | — | Best-in-class source: NCES ID column at district+school level makes this the reference model for a future importer. |
 | **LA** Louisiana | ✅ 2025-26 | ⚠️ 2024-25 | ✅ 2024-25 | ⚠️ 2025-26 | ✅ 2025-26 | — | Strong enrollment/SPED/FRPM source; staffing FTE-by-district is the gap. |
 | **MD** Maryland | ✅ 2023-24 | ✅ 2023-24 | ✅ 2025-26 (Oct 2025 count, published Apr 2026) | ⚠️ 2024-25 | ❌ — | dashboard-only, follow-up-manual | SPED census is newer than our NCES baseline (SY2025-26) — a real precedence win once acquired. |
@@ -245,7 +245,7 @@ one narrow exception worth a look).
 | **CA** California | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ — | — |  |
 | **FL** Florida | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ❓ — | — |  |
 | **MA** Massachusetts | ✅ 2025-26 | ✅ 2025-26 | ⚠️ 2025-26 | ✅ 2025-26 | ❓ — | — |  |
-| **PA** Pennsylvania | ✅ 2024-25 | ✅ 2024-25 | ⚠️ 2024-25 | ✅ 2024-25 | ❓ — | — |  |
+| **PA** Pennsylvania | ✅ 2025-26 | ✅ 2024-25 | ⚠️ 2024-25 | ✅ 2024-25 | ❓ — | api-available |  |
 | **TX** Texas | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ✅ 2024-25 | ❓ — | — |  |
 | **VA** Virginia | ✅ 2025-26 | ✅ 2025-26 | ✅ 2025-26 | ✅ 2025-26 | ❓ — | — |  |
 

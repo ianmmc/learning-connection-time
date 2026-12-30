@@ -7,15 +7,13 @@ over the real corpus. Nothing is written; no DB row is touched.
     python3 docs/technical-notes/production-quality-control-research/2026-08-18-output-overflow-measure.py [--limit N]
 
 O1  the overflow population: reps / records / districts whose estimated output exceeds the
-    assigned council's ceiling (the starting population epic #80's experiments choose among)
+    cap issued to their council's weakest member (the starting population epic #80 chooses among)
 O2  the four records #822 pins as having NO fitting rep — each must be flagged
 O3  the UN-ASSESSABLE population, reported separately and never folded into "fits"
-O4  the image council re-tested honestly. The issue reports "0 records exceed the image council's
-    ceiling". With the CLAMPED estimate that figure could not have been anything else:
-    size_max_tokens tops out at MAX_TOKENS_CEILING (32,000) and the image council's ceiling is
-    32,768, so the comparison was unfalsifiable. Re-run against the unclamped need.
-O5  overflow magnitude — how far past the ceiling, which is what says whether a higher-ceiling
-    council (#823) would actually help or whether the rep needs partitioning (#824).
+O4  the image council re-tested against the UNCLAMPED need. A clamped estimate cannot exceed
+    the cap when request sizing is the limit, whatever ceiling the council declares (#1261).
+O5  overflow magnitude — how far past the issued cap. A higher-ceiling council (#823) can
+    help only if the application clamp is not already binding; see also partitioning (#824).
 """
 import argparse
 from collections import Counter, defaultdict
@@ -75,7 +73,7 @@ with session_scope() as s:
                 need = MF.estimate_output_tokens(n_times)
                 tot, nimg = MF.rep_prompt_size(n_chars, PKG6.system_prompt_chars(cfg),
                                                se.get("kind") or "text")
-                ceil = MF.council_ceiling(cfg, MF.estimate_prompt_tokens(tot, nimg))
+                ceil = MF.council_issued_ceiling(cfg, MF.estimate_prompt_tokens(tot, nimg))
                 row = dict(did=did, rec_key=rec["rec_key"], file=se.get("file"), kind=se.get("kind"),
                            council=cid, n_chars=n_chars, n_times=n_times, need=need, ceiling=ceil)
                 if verdict is True:
@@ -118,7 +116,7 @@ for k in PINNED:
     print(f"    {k}: {len(seen)} sent rep(s), all flagged={flagged}"
           f"   {'' if flagged else '<-- BLOCKER'}")
     for v, cid, need, ceil in seen:
-        print(f"        overflow={v} council={cid} need={need} ceiling={ceil}")
+        print(f"        overflow={v} council={cid} need={need} issued_cap={ceil}")
 
 print(f"\nO3  un-assessable is reported, never folded into 'fits'")
 kinds = Counter(r["kind"] for r in unassessable)
@@ -131,9 +129,8 @@ print(f"    council ceilings at prompt=0: {ceilings}")
 print(f"    MAX_TOKENS_CEILING (the clamp) = {MF.MAX_TOKENS_CEILING}")
 for cid, ceil in ceilings.items():
     if ceil is not None and MF.MAX_TOKENS_CEILING < ceil:
-        print(f"    NOTE: '{cid}' ceiling {ceil} > clamp {MF.MAX_TOKENS_CEILING} — a CLAMPED estimate")
-        print(f"          could never exceed it, so any '0 overflow' measured that way was a")
-        print(f"          tautology, not a finding. This sweep uses the unclamped need.")
+        print(f"    NOTE: '{cid}' ceiling {ceil} > clamp {MF.MAX_TOKENS_CEILING} — the call")
+        print(f"          cannot use the extra room. This sweep compares unclamped need to the issued cap.")
 img_over = [r for r in overflow if r["council"] == "image"]
 img_unass = [r for r in unassessable if r["council"] == "image"]
 print(f"    image-council reps: {len(img_over)} overflow · {len(img_unass)} un-assessable")
@@ -142,15 +139,15 @@ if not img_over and img_unass:
     print(f"       are un-assessable (no countable n_times), so the population is unmeasured,")
     print(f"       not clean. That is the corrected input epic #80 needs.")
 
-print(f"\nO5  overflow magnitude (need ÷ ceiling), the #823-vs-#824 discriminator")
+print(f"\nO5  overflow magnitude (need ÷ issued cap), the #823-vs-#824 discriminator")
 ratios = sorted(((r["need"] / r["ceiling"], r) for r in overflow
                  if r["ceiling"] and r["ceiling"] > 0), reverse=True)
 neg = [r for r in overflow if r["ceiling"] is not None and r["ceiling"] <= 0]
-print(f"    reps whose ceiling is already <= 0 (prompt alone fills the window): {len(neg)}")
+print(f"    reps whose issued cap is already <= 0 (prompt alone fills the window): {len(neg)}")
 print(f"       — these are ALSO caught today by the pre-flight refusal; overflow names the cause.")
 for ratio, r in ratios[:10]:
     print(f"    {ratio:>5.2f}x  {r['rec_key']:<26} n_times={r['n_times']:>5} "
-          f"need={r['need']:>7} ceiling={r['ceiling']:>6}  {r['council']}")
+          f"need={r['need']:>7} issued_cap={r['ceiling']:>6}  {r['council']}")
 
 print()
 if not (overflow or unassessable):
