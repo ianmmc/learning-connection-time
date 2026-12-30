@@ -12,6 +12,7 @@
   let POLL = null;      // poll timer while a run is in flight
   let inited = false;
   let PENDING_RUN = null;   // single in-flight Run confirmation for this pane
+  let VIEW_GEN = 0;         // incremented on view exit so leaving/returning cannot revive a click
   const DETAIL_LOOKUP_TIMEOUT_MS = 3000;
 
   function cancelPendingRun() {
@@ -23,6 +24,7 @@
 
   function isPendingRunValid(pending) {
     if (!pending || PENDING_RUN !== pending) return false;
+    if (VIEW_GEN !== pending.viewGen) return false;
     if (CURRENT !== pending.batchId) return false;
     const btn = pending.btn;
     if (!btn || !btn.isConnected) return false;
@@ -31,6 +33,12 @@
     if (btn.dataset.eligible !== "1") return false;
     return true;
   }
+
+  window.leaveStage3 = function () {
+    if (PENDING_RUN && PENDING_RUN.submitted) return;   // a sent start request is not a pending click
+    VIEW_GEN++;
+    cancelPendingRun();   // the button stays disabled until this pane's next status render
+  };
 
 
   window.initStage3 = function () {
@@ -242,7 +250,7 @@
 
     btn.disabled = true;
     const controller = typeof AbortController === "function" ? new AbortController() : null;
-    const pending = { batchId: id, btn, controller };
+    const pending = { batchId: id, btn, controller, viewGen: VIEW_GEN };
     PENDING_RUN = pending;
 
     const release = (reenable) => {
@@ -261,6 +269,7 @@
     if (!confirm(captureConfirmCopy(id, redoAttempted))) { release(true); return; }
     if (!isPendingRunValid(pending)) { release(false); return; }
 
+    pending.submitted = true;
     try { await api(`/api/capture/${id}/run`, postJSON({ actor: currentActor() })); }
     catch (e) {
       release(true);
