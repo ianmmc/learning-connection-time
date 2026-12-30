@@ -17,10 +17,6 @@ from psycopg.errors import UndefinedTable
 from sqlalchemy import text
 from sqlalchemy.exc import ProgrammingError
 
-# On an empty governance DB, init_precious_schema needs every stage model registered before
-# create_all so its migrations have tables to alter, even when this file runs alone (#1351).
-# The console server is the one place that imports them all.
-from infrastructure.acquisition.process_governance import server  # noqa: F401
 from infrastructure.acquisition.common import db as gdb
 from tests import benchmark_seed as BSEED
 from infrastructure.acquisition.stage8_aggregate import approval as APV
