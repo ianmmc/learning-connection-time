@@ -16,7 +16,7 @@ from infrastructure.acquisition.common import config_loader
 # Stage 7/8 consensus depend on it, and those stages may not import each other. Re-exported into this
 # namespace so `councils.FAMILY` / `councils.family_of` stay the module's public API.
 from infrastructure.acquisition.common.model_families import (  # noqa: F401
-    FAMILY, FAMILY_ALIAS, MODEL_WINDOWS, family_of, is_vision_capable)
+    FAMILY, FAMILY_ALIAS, family_of, is_vision_capable, missing_window_error)
 from infrastructure.acquisition.stage6_handoff import prompts as P
 
 KNOB = "council_configs"
@@ -67,12 +67,9 @@ def validate(cfg: dict) -> None:
     # Window guard (#1382): active configs must name only models with a MODEL_WINDOWS row so request
     # sizing and overflow detection have a real ceiling. Historical configs live in frozen handoffs,
     # which are read directly without calling validate().
-    windowless = [m for m in voters + [judge] if m not in MODEL_WINDOWS]
-    if windowless:
-        raise ConfigError(
-            f"council '{cid}': model(s) missing from MODEL_WINDOWS: {windowless} — add their "
-            f"context/max_out row to common.model_families.MODEL_WINDOWS before using them in an "
-            f"active council config (#1382)")
+    err = missing_window_error(voters + [judge])
+    if err:
+        raise ConfigError(f"council '{cid}': {err}")
     _validate_provenance(cid, cfg)
     # Every voter AND the judge must resolve to a KNOWN prompt — else request assembly (Stage 7,
     # the expensive moment) would KeyError on SYSTEM_PROMPTS[None]. Validate it here at config-load.

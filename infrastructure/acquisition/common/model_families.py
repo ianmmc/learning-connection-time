@@ -85,6 +85,23 @@ MODEL_WINDOWS = {
 WINDOW_MARGIN_TOKENS = 512
 
 
+def missing_window_error(models) -> "str | None":
+    """Return an error message if any model in `models` has no row in `MODEL_WINDOWS`, else None.
+    Shared by both active config validators (`councils.validate` and `stage5_screen.load_config`, #1382)."""
+    seen = set()
+    windowless = []
+    for m in models or ():
+        if m and m not in MODEL_WINDOWS and m not in seen:
+            seen.add(m)
+            windowless.append(m)
+    if not windowless:
+        return None
+    return (
+        f"model(s) missing from MODEL_WINDOWS: {windowless} — add their context/max_out row to "
+        f"common.model_families.MODEL_WINDOWS before using them in an active config (#1382)"
+    )
+
+
 def usable_output(model_id: str, est_prompt_tokens: int) -> "int | None":
     """The most completion tokens a call to `model_id` can legally request given its estimated
     prompt: min(max_out, context − prompt − margin). None for an uncatalogued model (test fakes,

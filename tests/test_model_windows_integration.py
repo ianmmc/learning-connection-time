@@ -14,6 +14,7 @@ import urllib.request
 
 import pytest
 
+from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common.model_families import MODEL_WINDOWS
 
 pytestmark = pytest.mark.integration   # network — nightly/local, never the default suite
@@ -24,7 +25,7 @@ def _fetch_models() -> dict:
                                  headers={"User-Agent": "lct-window-drift-check"})
     with urllib.request.urlopen(req, timeout=30) as r:
         body = json.load(r)
-    return {m["id"]: m for m in body.get("data", [])}
+    return MC.build_catalog_index(body.get("data", []))["by_id"]
 
 
 def test_catalogued_windows_match_provider():
@@ -38,12 +39,11 @@ def test_catalogued_windows_match_provider():
         if m is None:
             drifted.append(f"{model_id}: NOT LISTED by the provider anymore")
             continue
-        ctx = m.get("context_length")
-        max_out = (m.get("top_provider") or {}).get("max_completion_tokens")
-        if ctx != w["context"]:
-            drifted.append(f"{model_id}: context {w['context']} (catalog) != {ctx} (live)")
-        if max_out != w["max_out"]:
-            drifted.append(f"{model_id}: max_out {w['max_out']} (catalog) != {max_out} (live)")
+        for field, d in MC.compare_entry_limits(m, w).items():
+            if d["status"] == "unknown":
+                drifted.append(f"{model_id}: {field} {d['configured']} (catalog) != unknown (live)")
+            else:
+                drifted.append(f"{model_id}: {field} {d['configured']} (catalog) != {d['catalog']} (live)")
     assert not drifted, (
         "MODEL_WINDOWS has drifted from the provider — refresh the catalog "
         "(see the fetch command in model_families.py) and re-run:\n  " + "\n  ".join(drifted))

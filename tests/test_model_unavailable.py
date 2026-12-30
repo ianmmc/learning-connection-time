@@ -20,7 +20,7 @@ from infrastructure.acquisition.stage6_handoff import handoff as HND
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 from infrastructure.acquisition.stage7_extract import requests as RQ
 
-_REAL_FETCH = MC.fetch_catalog_ids          # captured at import, before the autouse offline stub
+_REAL_FETCH = MC.fetch_catalog_entries      # captured at import, before the autouse offline stub
 BODY = {"model": "google/gemini-2.5-flash", "messages": [{"role": "user", "content": "x"}]}
 NO_ENDPOINTS = "No endpoints found for google/gemini-2.5-flash."
 GEM, MIS, QWEN = "google/gemini-2.5-flash", "mistralai/mistral-large-2512", "qwen/qwen3-vl-235b-a22b-instruct"
@@ -205,9 +205,11 @@ def test_the_real_fetcher_sends_no_identifying_headers_and_reads_ids(monkeypatch
         seen["req"], seen["timeout"] = req, timeout
         return io.BytesIO(json.dumps({"data": [{"id": "a/b", "canonical_slug": "a/b-2026"}]}).encode())
 
-    monkeypatch.setattr(MC, "fetch_catalog_ids", _REAL_FETCH)       # the autouse offline stub must not hide it
+    monkeypatch.setattr(MC, "fetch_catalog_entries", _REAL_FETCH)   # the autouse offline stub must not hide it
     monkeypatch.setattr(MC.urllib.request, "urlopen", fake_urlopen)
-    assert MC.fetch_catalog_ids() == {"a/b", "a/b-2026"}
+    cat = MC.load_catalog()
+    assert cat["status"] == "checked"
+    assert cat["ids"] == {"a/b", "a/b-2026"}
     assert seen["req"] == MC.CATALOG_URL and seen["timeout"] == MC.FETCH_TIMEOUT_S   # bare URL: no headers
 
 

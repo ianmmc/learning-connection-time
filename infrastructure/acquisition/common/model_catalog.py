@@ -3,8 +3,8 @@
 A council config names OpenRouter model ids; a model delisted from OpenRouter's public catalog 404s
 every call ("No endpoints found", #1121) while the static checks (family map, vision list) still pass.
 `check_catalog_health` is the ONE base-layer health check, returning per-model findings for delisting,
-announced retirement (`expiration_date`), window-limit drift vs `MODEL_WINDOWS`, price changes vs
-`council_cost_model.json`, and missing `MODEL_WINDOWS` rows.
+announced retirement (`expiration_date`), window-limit drift vs `MODEL_WINDOWS`, and missing
+`MODEL_WINDOWS` rows.
 
 `check_catalog_liveness` delegates to `check_catalog_health` and is the ONE refusal rule, called by
 every freeze caller (via `handoff.check_liveness`, BEFORE its governance session opens), at Stage 7
@@ -13,9 +13,10 @@ within `RETIREMENT_BLOCK_DAYS` (14 days, `ModelRetiringError`), and surfaces all
 warnings.
 
 Only a SUCCESSFUL catalog fetch can refuse. A failed or empty fetch fails OPEN with a logged warning —
-the catalog being unreachable says nothing about the models, and must not block dispatch. The fetcher
-is injectable (tests pass a fake); the real one is an unauthenticated GET of the public models list
-that sends no identifying headers.
+the catalog being unreachable says nothing about the models, and must not block dispatch (the Stage 5
+screen fails closed separately because its request parameters come from each voter's catalog entry).
+The fetcher is injectable (tests pass a fake); the real one is an unauthenticated GET of the public
+models list that sends no identifying headers.
 """
 from __future__ import annotations
 
@@ -46,18 +47,143 @@ class ModelRetiringError(ValueError):
     """A council names a model whose catalog expiration_date is within RETIREMENT_BLOCK_DAYS."""
 
 
-def fetch_catalog_ids() -> set:
-    """Every model id (and canonical slug) in OpenRouter's public catalog. Raises on any failure."""
-    with urllib.request.urlopen(CATALOG_URL, timeout=FETCH_TIMEOUT_S) as r:
-        data = json.load(r)["data"]
-    return {v for m in data for v in (m.get("id"), m.get("canonical_slug")) if v}
+def _is_finite_number(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+
+
+def _parse_expiration_date(raw) -> "date | None":
+    if raw is None:
+        return None
+    if not isinstance(raw, str):
+        log.warning("model catalog: ignoring non-string expiration_date %r", raw)
+        return None
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        if "T" in s or "t" in s or " " in s:
+            dt = datetime.fromisoformat(s.replace("Z", "+00:00").replace("z", "+00:00"))
+            if dt.tzinfo is not None:
+                dt = dt.astimezone(timezone.utc)
+            return dt.date()
+        return date.fromisoformat(s)
+    except ValueError:
+        return None
+
+
+def _normalize_row(row: dict) -> "tuple[str | None, str | None, dict]":
+    norm = dict(row)
+    raw_id = norm.get("id")
+    if raw_id is not None and not isinstance(raw_id, str):
+        log.warning("model catalog: ignoring non-string id %r", raw_id)
+        norm.pop("id", None)
+        row_id = None
+    else:
+        row_id = raw_id or None
+
+    raw_slug = norm.get("canonical_slug")
+    if raw_slug is not None and not isinstance(raw_slug, str):
+        log.warning("model catalog: ignoring non-string canonical_slug %r on row %r", raw_slug, row_id)
+        norm.pop("canonical_slug", None)
+        slug = None
+    else:
+        slug = raw_slug or None
+
+    label = row_id or slug
+    if ("expiration_date" in norm and norm["expiration_date"] is not None
+            and not isinstance(norm["expiration_date"], str)):
+        log.warning("model catalog: ignoring non-string expiration_date %r on row %r",
+                    norm["expiration_date"], label)
+        norm.pop("expiration_date", None)
+
+    if ("context_length" in norm and norm["context_length"] is not None
+            and not _is_finite_number(norm["context_length"])):
+        log.warning("model catalog: ignoring non-numeric context_length %r on row %r",
+                    norm["context_length"], label)
+        norm.pop("context_length", None)
+
+    if "top_provider" in norm and norm["top_provider"] is not None:
+        tp = norm["top_provider"]
+        if not isinstance(tp, dict):
+            log.warning("model catalog: ignoring non-mapping top_provider %r on row %r", tp, label)
+            norm.pop("top_provider", None)
+        elif ("max_completion_tokens" in tp and tp["max_completion_tokens"] is not None
+              and not _is_finite_number(tp["max_completion_tokens"])):
+            log.warning("model catalog: ignoring non-numeric max_completion_tokens %r on row %r",
+                        tp["max_completion_tokens"], label)
+            tp = dict(tp)
+            tp.pop("max_completion_tokens", None)
+            norm["top_provider"] = tp
+
+    return row_id, slug, norm
+
+
+def _prefer_entry(existing: dict, candidate: dict) -> dict:
+    exp_a = _parse_expiration_date(existing.get("expiration_date"))
+    exp_b = _parse_expiration_date(candidate.get("expiration_date"))
+    if exp_a is None:
+        return candidate
+    if exp_b is None:
+        return existing
+    return candidate if exp_b < exp_a else existing
+
+
+def build_catalog_index(raw) -> dict:
+    """ONE validated row/index builder for catalog ids, canonical slugs, duplicate resolution
+    (earliest expiration wins), and entry lookup (#1382).
+
+    Accepts a list of raw OpenRouter rows, a `{key: row}` dict, or an iterable of bare model id
+    strings (legacy test injection). Malformed rows and optional fields are ignored with a logged
+    warning and never raise.
+    """
+    ids: set[str] = set()
+    entries: dict[str, dict] = {}
+    by_id: dict[str, dict] = {}
+
+    def _add_row(row, fallback_key: "str | None" = None) -> None:
+        if not isinstance(row, dict):
+            log.warning("model catalog: ignoring non-mapping row (%s)", type(row).__name__)
+            return
+        row_id, slug, norm = _normalize_row(row)
+        primary = row_id or slug or fallback_key
+        if not primary:
+            log.warning("model catalog: ignoring row with no valid id or canonical_slug")
+            return
+        entries[primary] = _prefer_entry(entries[primary], norm) if primary in entries else norm
+        for key in (fallback_key, row_id, slug):
+            if key:
+                ids.add(key)
+                by_id[key] = _prefer_entry(by_id[key], norm) if key in by_id else norm
+
+    if isinstance(raw, dict):
+        for k, row in raw.items():
+            fk = k if isinstance(k, str) and k else None
+            if k is not None and fk is None:
+                log.warning("model catalog: ignoring non-string catalog key %r", k)
+            _add_row(row, fallback_key=fk)
+        return {"ids": ids, "entries": entries, "by_id": by_id}
+
+    if isinstance(raw, list):
+        for row in raw:
+            _add_row(row)
+        return {"ids": ids, "entries": entries, "by_id": by_id}
+
+    for item in (raw or ()):
+        if isinstance(item, str) and item:
+            ids.add(item)
+        else:
+            log.warning("model catalog: ignoring non-string model id %r", item)
+    return {"ids": ids, "entries": None, "by_id": {}}
 
 
 def fetch_catalog_entries(timeout: int = 60) -> dict:
     """{model_id: catalog entry (pricing, architecture, supported_parameters)} — the same public list,
     unauthenticated, no identifying headers. Raises on any failure."""
     with urllib.request.urlopen(CATALOG_URL, timeout=timeout) as r:
-        return {m["id"]: m for m in json.load(r)["data"] if m.get("id")}
+        body = json.load(r)
+    if not isinstance(body, dict) or not isinstance(body.get("data"), list):
+        raise ValueError("malformed catalog response: expected object with list 'data'")
+    return build_catalog_index(body["data"])["entries"]
 
 
 def supports(entry: dict, param: str) -> bool:
@@ -100,21 +226,16 @@ def load_catalog(fetcher=None, *, timeout: int = FETCH_TIMEOUT_S) -> dict:
     a fetch failure or an empty catalog fails OPEN (ids None, entries None) with a warning."""
     try:
         raw = fetcher() if fetcher is not None else fetch_catalog_entries(timeout=timeout)
-    except Exception as e:  # noqa: BLE001 — any fetch failure fails open
+        idx = build_catalog_index(raw)
+    except Exception as e:  # noqa: BLE001 — any fetch or normalisation failure fails open
         log.warning("model catalog check skipped: catalog fetch failed (%s: %s)",
                     type(e).__name__, e)
         return {"ids": None, "entries": None, "status": "skipped:fetch_failed"}
-    if isinstance(raw, dict):
-        entries = raw
-        ids = {v for k, m in raw.items()
-               for v in (k, (m or {}).get("id"), (m or {}).get("canonical_slug")) if v}
-    else:
-        entries = None
-        ids = set(raw or ())
-    if not ids:
+    if not idx["ids"]:
         log.warning("model catalog check skipped: catalog fetch returned no models")
         return {"ids": None, "entries": None, "status": "skipped:empty_catalog"}
-    return {"ids": ids, "entries": entries, "status": "checked"}
+    return {"ids": idx["ids"], "entries": idx["by_id"] if idx["entries"] is not None else None,
+            "status": "checked"}
 
 
 def base_id(model: str) -> str:
@@ -125,115 +246,64 @@ def base_id(model: str) -> str:
     return ":".join([head] + [p for p in rest if p not in ROUTING_VARIANTS])
 
 
-def active_councils() -> dict:
-    """Every active extraction council (`council_configs.json`) plus the active screening council
-    (`screen_councils.json`), in the `{council_id: {'voters': [...], 'judge': ...}}` shape."""
+def select_active_screen(doc: "dict | None" = None) -> dict:
+    """Select the active entry from `screen_councils.json` — the ONE active-screen selector shared
+    by `stage5_screen.load_config` and `active_councils` (#1382). Raises ValueError on duplicate
+    ids or when `active` does not name an entry."""
+    doc = doc if doc is not None else config_loader.load("screen_councils")
+    entries = [e.get("value") or {} for e in doc.get("entries") or []]
+    ids = [e.get("id") for e in entries]
+    if len(ids) != len(set(ids)):
+        raise ValueError(f"duplicate screen config ids: {ids}")
+    active = [e for e in entries if e.get("id") == doc.get("active")]
+    if not active:
+        raise ValueError(f"active screen config {doc.get('active')!r} is not an entry ({ids})")
+    return active[0]
+
+
+def _extraction_councils() -> dict:
     out = {}
     for cfg in config_loader.values("council_configs"):
         cid = (cfg or {}).get("id")
         if cid:
             out[cid] = {"voters": list(cfg.get("voters") or []), "judge": cfg.get("judge")}
-    screen_doc = config_loader.load("screen_councils")
-    active_id = screen_doc.get("active")
-    for entry in screen_doc.get("entries") or []:
-        val = (entry or {}).get("value") or {}
-        if val.get("id") == active_id:
-            out[f"screen:{active_id}"] = {"voters": list(val.get("voters") or []), "judge": None}
-            break
     return out
 
 
-def _parse_expiration_date(raw) -> "date | None":
-    if not isinstance(raw, str) or not raw.strip():
-        return None
-    s = raw.strip()
-    try:
-        if "T" in s or "t" in s:
-            return datetime.fromisoformat(s.replace("Z", "+00:00")).date()
-        return date.fromisoformat(s)
-    except ValueError:
-        return None
+def active_councils() -> dict:
+    """Every active extraction council (`council_configs.json`) plus the active screening council
+    (`screen_councils.json`), in the `{council_id: {'voters': [...], 'judge': ...}}` shape."""
+    out = _extraction_councils()
+    screen = select_active_screen()
+    out[f"screen:{screen['id']}"] = {"voters": list(screen.get("voters") or []), "judge": None}
+    return out
 
 
-def _entry_index(entries: "dict | None") -> dict:
-    if not entries:
-        return {}
-    idx = {}
-    for k, m in entries.items():
-        if not isinstance(m, dict):
-            continue
-        idx[k] = m
-        if m.get("id"):
-            idx.setdefault(m["id"], m)
-        if m.get("canonical_slug"):
-            idx.setdefault(m["canonical_slug"], m)
-    return idx
+def compare_entry_limits(entry: dict, window: dict) -> dict:
+    """Compare one catalog entry's context and completion limits against a `MODEL_WINDOWS` row.
+    Shared by `check_catalog_health` and `tests/test_model_windows_integration.py` (#1382).
 
-
-def _load_cost_model_safe() -> "dict | None":
-    try:
-        return config_loader.load("council_cost_model")
-    except Exception:  # noqa: BLE001 — advisory price comparison must never break a health check
-        return None
-
-
-def _price_finding(model: str, cids: list, entry: dict, cost_model: "dict | None") -> "dict | None":
-    pricing = entry.get("pricing")
-    if not isinstance(pricing, dict) or not ("prompt" in pricing or "completion" in pricing):
-        return None
-    cm_entry = ((cost_model or {}).get("models") or {}).get(base_id(model))
-    if not isinstance(cm_entry, dict):
-        return None
-    p_in, p_out, _ = prices(entry)
-    cat_in = round(p_in * 1e6, 6)
-    cat_out = round(p_out * 1e6, 6)
-    if "per_call_usd" in cm_entry:
-        per_call = float(cm_entry["per_call_usd"])
-        return {
-            "kind": "price_not_comparable",
-            "severity": "info",
-            "model": model,
-            "councils": cids,
-            "comparable": False,
-            "cost_model_per_call_usd": per_call,
-            "catalog_in_per_mtok": cat_in,
-            "catalog_out_per_mtok": cat_out,
-            "message": (
-                f"{model}: price not comparable (flat ${per_call:.5f}/call in cost model vs "
-                f"catalog ${cat_in:.4f}/${cat_out:.4f} per Mtok)"
-            ),
-        }
-    if "price_in_per_mtok" not in cm_entry or "price_out_per_mtok" not in cm_entry:
-        return None
-    old_in = float(cm_entry["price_in_per_mtok"])
-    old_out = float(cm_entry["price_out_per_mtok"])
-    if (math.isclose(old_in, cat_in, rel_tol=1e-9, abs_tol=1e-9)
-            and math.isclose(old_out, cat_out, rel_tol=1e-9, abs_tol=1e-9)):
-        return None
-    in_diff = cat_in - old_in
-    out_diff = cat_out - old_out
-    if in_diff >= 0 and out_diff >= 0:
-        direction = "rise"
-    elif in_diff <= 0 and out_diff <= 0:
-        direction = "fall"
+    Returns `{field: {'status': 'changed' | 'unknown', 'configured': ..., 'catalog': ...}}` for
+    each limit that does not match. A limit the catalog omits or leaves null is `'unknown'`,
+    distinct from `'changed'`.
+    """
+    _, _, norm = _normalize_row(entry) if isinstance(entry, dict) else (None, None, {})
+    drifts = {}
+    if "context_length" in norm and norm["context_length"] is not None:
+        cat_ctx = norm["context_length"]
+        if cat_ctx != window["context"]:
+            drifts["context"] = {"status": "changed", "configured": window["context"], "catalog": cat_ctx}
     else:
-        direction = "mixed"
-    return {
-        "kind": "price_change",
-        "severity": "warn",
-        "model": model,
-        "councils": cids,
-        "comparable": True,
-        "direction": direction,
-        "old_in_per_mtok": old_in,
-        "new_in_per_mtok": cat_in,
-        "old_out_per_mtok": old_out,
-        "new_out_per_mtok": cat_out,
-        "message": (
-            f"{model}: price {direction} — in ${old_in:.4f}->${cat_in:.4f}/Mtok, "
-            f"out ${old_out:.4f}->${cat_out:.4f}/Mtok"
-        ),
-    }
+        drifts["context"] = {"status": "unknown", "configured": window["context"], "catalog": None}
+
+    tp = norm.get("top_provider") if isinstance(norm.get("top_provider"), dict) else None
+    if tp is not None and "max_completion_tokens" in tp and tp["max_completion_tokens"] is not None:
+        cat_max = tp["max_completion_tokens"]
+        if cat_max != window["max_out"]:
+            drifts["max_out"] = {"status": "changed", "configured": window["max_out"], "catalog": cat_max}
+    elif window["max_out"] is not None:
+        drifts["max_out"] = {"status": "unknown", "configured": window["max_out"], "catalog": None}
+    return drifts
 
 
 def check_catalog_health(
@@ -241,7 +311,6 @@ def check_catalog_health(
     *,
     fetcher=None,
     catalog: "dict | None" = None,
-    cost_model: "dict | None" = None,
     today: "date | None" = None,
     timeout: int = FETCH_TIMEOUT_S,
 ) -> dict:
@@ -252,14 +321,24 @@ def check_catalog_health(
       - `delisted` (block): model absent from a successful catalog fetch
       - `retirement` (block when <= 14 days, warn when > 14 days): catalog `expiration_date`
       - `limits_drift` (warn): catalog `context_length` or `top_provider.max_completion_tokens`
-        differs from `MODEL_WINDOWS`
-      - `price_change` (warn) / `price_not_comparable` (info): catalog `pricing` vs cost model
+        differs from or is omitted relative to `MODEL_WINDOWS`
       - `missing_window` (warn): model absent from `MODEL_WINDOWS`
+      - `invalid_config` (block): active screen pointer in `screen_councils.json` is invalid
     """
+    all_findings: list[dict] = []
     if councils is None:
-        councils = active_councils()
+        try:
+            councils = active_councils()
+        except ValueError as e:
+            councils = _extraction_councils()
+            all_findings.append({
+                "kind": "invalid_config",
+                "severity": "block",
+                "model": "screen_councils",
+                "councils": ["screen"],
+                "message": f"screen_councils: {e}",
+            })
     cat = catalog if catalog is not None else load_catalog(fetcher, timeout=timeout)
-    cm = cost_model if cost_model is not None else _load_cost_model_safe()
     now = datetime.now(timezone.utc)
     ref_today = today or now.date()
 
@@ -273,9 +352,9 @@ def check_catalog_health(
                     cids.append(cid)
 
     cat_ids = cat.get("ids")
-    by_id = _entry_index(cat.get("entries"))
+    raw_entries = cat.get("entries")
+    by_id = build_catalog_index(raw_entries)["by_id"] if raw_entries else {}
     models_out: dict[str, dict] = {}
-    all_findings: list[dict] = []
 
     for m, cids in sorted(model_councils.items()):
         bid = base_id(m)
@@ -320,16 +399,13 @@ def check_catalog_health(
                         })
 
                     if window is not None:
-                        drifts = {}
-                        if "context_length" in entry and entry.get("context_length") != window["context"]:
-                            drifts["context"] = {"configured": window["context"],
-                                                 "catalog": entry.get("context_length")}
-                        if "top_provider" in entry:
-                            cat_max = (entry.get("top_provider") or {}).get("max_completion_tokens")
-                            if cat_max != window["max_out"]:
-                                drifts["max_out"] = {"configured": window["max_out"], "catalog": cat_max}
+                        drifts = compare_entry_limits(entry, window)
                         if drifts:
-                            parts = [f"{k} {d['configured']}->{d['catalog']}" for k, d in drifts.items()]
+                            parts = [
+                                f"{k} {d['configured']}->unknown" if d["status"] == "unknown"
+                                else f"{k} {d['configured']}->{d['catalog']}"
+                                for k, d in drifts.items()
+                            ]
                             m_findings.append({
                                 "kind": "limits_drift",
                                 "severity": "warn",
@@ -338,10 +414,6 @@ def check_catalog_health(
                                 "drifts": drifts,
                                 "message": f"{m}: limits drifted ({', '.join(parts)})",
                             })
-
-                    pf = _price_finding(m, cids, entry, cm)
-                    if pf is not None:
-                        m_findings.append(pf)
 
         models_out[m] = {"councils": cids, "findings": m_findings}
         all_findings.extend(m_findings)
@@ -363,14 +435,13 @@ def check_catalog_liveness(
     *,
     warnings_out: "list | None" = None,
     today: "date | None" = None,
-    cost_model: "dict | None" = None,
 ) -> str:
     """Raise ModelAbsentError for any delisted model or ModelRetiringError for any model retiring
     within RETIREMENT_BLOCK_DAYS (14 days); return the status ('checked' | 'skipped:<reason>') for
     the caller to stamp durably (#1159, #1382). Non-blocking findings are logged and appended to
     `warnings_out` when provided."""
     report = check_catalog_health(
-        councils, fetcher=fetcher, catalog=catalog, cost_model=cost_model, today=today,
+        councils, fetcher=fetcher, catalog=catalog, today=today,
     )
     if warnings_out is not None:
         warnings_out.extend(report["warnings"])

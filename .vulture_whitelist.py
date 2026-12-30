@@ -53,7 +53,6 @@ import_status_json  # unused function (infrastructure/acquisition/common/distric
 GateMode  # unused class (infrastructure/acquisition/common/gate_mode.py:39)
 effective_gate_mode  # unused function (infrastructure/acquisition/common/gate_mode.py:77)
 MODEL_WINDOWS_FETCHED  # unused variable (infrastructure/acquisition/common/model_families.py:64)
-fetch_catalog_ids  # unused function (infrastructure/acquisition/common/model_catalog.py:49 — public helper pinned by tests/test_model_unavailable.py; load_catalog now uses fetch_catalog_entries)
 data_root_is_default  # unused function (infrastructure/acquisition/common/paths.py:69)
 latest_receipt  # unused function (infrastructure/acquisition/common/receipts.py:137)
 primary_bands_for  # unused function (infrastructure/utilities/grade_bands.py:123 — moved by #1035; T6 #1040 consumes it)

@@ -5375,14 +5375,17 @@ requirements:
     github_issue: "#1382 (#1120)"
     description: "SHARED CATALOG HEALTH CHECK FOR ACTIVE COUNCIL MODELS — one base-layer function
       (common/model_catalog.py::check_catalog_health, reused by check_catalog_liveness and doctor.py)
-      reports per-model findings for every model named in an active council or screen config: delisted
-      from OpenRouter (refuses the run), retirement announced via expiration_date (blocks the run when
-      <= 14 days away, warns when > 14 days), window limits drifted vs MODEL_WINDOWS (warns), price
-      changed vs council_cost_model.json (flags any per-token difference in either direction, or marks
-      flat per-call entries as not comparable), and missing MODEL_WINDOWS row (warns at health check;
-      councils.validate() rejects active configs naming a windowless model while historical frozen
-      handoffs stay readable). Report-only: never edits MODEL_WINDOWS, council configs, or cost data.
-      A failed or empty fetch fails open on pre-run and doctor checks with status stamped."
+      reports per-model findings for every model named in an active extraction council or the active
+      screening council: delisted from OpenRouter (blocks the run), retirement announced via
+      expiration_date (UTC date; blocks the run when <= 14 days away, warns when > 14 days), window
+      limits changed or unknown vs MODEL_WINDOWS (warns via one shared per-entry comparison), and
+      missing MODEL_WINDOWS row (warns in health; both active config validators reject windowless
+      models via one shared base-layer rule while historical frozen handoffs and inactive screen
+      entries remain readable). Report-only: never edits MODEL_WINDOWS or council configs. Malformed
+      optional fields on catalog rows are ignored with a logged diagnostic and never stop a run.
+      Extraction freeze callers, Stage 7 start, and doctor.py fail open on a failed or empty catalog
+      fetch with status stamped; the Stage 5 screen fails closed (ScreenRefused) when the catalog is
+      unreadable or empty because its request parameters come from each voter's catalog entry."
     type: functional
     priority: must
     status: accepted
@@ -5390,21 +5393,31 @@ requirements:
       - "One exported base-layer function (check_catalog_health) in common/model_catalog.py; pre-run
         callers (freeze, Stage 7 start, Stage 5 screen via check_catalog_liveness) and doctor.py reuse
         it with no duplicated predicate (REQ-182)"
-      - "Pre-run callers refuse delisted models (ModelAbsentError) and models retiring within 14 days
-        inclusive (ModelRetiringError), fail open on fetch failure, and stamp non-blocking findings as
-        catalog_warnings beside catalog_check"
-      - "councils.validate() rejects an active config naming a model absent from MODEL_WINDOWS while
-        frozen handoffs naming legacy windowless models stay readable"
-      - "doctor.py runs one stdlib-only WARN check via the venv interpreter with a short timeout and
-        fails open when offline"
-      - "Console banner (on start and at most once per 24h) deferred to a follow-up PR"
+      - "Pre-run callers refuse delisted models (ModelAbsentError) and models retiring within 14 UTC
+        days inclusive (ModelRetiringError), and stamp non-blocking findings as catalog_warnings
+        beside catalog_check; extraction freeze callers and Stage 7 start fail open on an unreadable
+        or empty catalog while the Stage 5 screen fails closed (ScreenRefused)"
+      - "One shared base-layer window guard (common/model_families.py::missing_window_error) rejects
+        any active extraction config (councils.validate) and the selected active screen config
+        (stage5_screen.load_config) naming a model absent from MODEL_WINDOWS, while historical frozen
+        handoffs and inactive screen entries remain readable"
+      - "One shared per-entry limits comparison (compare_entry_limits) serves both check_catalog_health
+        and tests/test_model_windows_integration.py, reporting limits omitted by the catalog as unknown
+        distinctly from changed"
+      - "Catalog parsing and identifier normalization run inside the protected fetch boundary;
+        malformed optional fields or non-mapping rows are ignored with a diagnostic and never raise,
+        and duplicate rows sharing an id keep the earliest expiration"
+      - "doctor.py runs one stdlib-only WARN check via the venv interpreter with a short timeout,
+        reports an invalid active screen pointer rather than silently dropping it, and fails open
+        when offline"
     tests:
       - tests/test_catalog_health.py
       - tests/test_model_unavailable.py
       - tests/test_stage6_councils.py
+      - tests/test_stage5_screen.py
       - tests/test_doctor.py
     created: "2026-12-29T12:00:00Z"
     updated: "2026-12-29T12:00:00Z"
-    notes: "Status stays `accepted` until the follow-up console banner PR lands. Price comparison uses no
-      threshold: any per-token difference vs council_cost_model.json is flagged with old/new rates; flat
-      per_call_usd entries are reported as not comparable."
+    notes: "All active-model health checks (delisting, UTC retirement threshold, limits drift/unknown,
+      and active-config window guard) are enforced through common/model_catalog.py and
+      common/model_families.py."

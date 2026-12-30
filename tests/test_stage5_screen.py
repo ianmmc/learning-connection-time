@@ -18,6 +18,7 @@ import openai_fakes as F
 from infrastructure.acquisition.common import budget as BUD
 from infrastructure.acquisition.common import config_loader as CFG
 from infrastructure.acquisition.common import model_catalog as MC
+from infrastructure.acquisition.common import model_families as MF
 from infrastructure.acquisition.process_governance import stage5_screen as S5S
 from infrastructure.acquisition.process_governance.council_lab import client as CLI
 from infrastructure.acquisition.process_governance.council_lab import governor as LABGOV
@@ -30,6 +31,21 @@ from infrastructure.acquisition.stage7_extract import openrouter as OR
 
 REPO = Path(__file__).resolve().parents[1]
 DSK, GEM = "deepseek/deepseek-v4.1-flash-1017", "google/gemini-3.1-flash-lite"
+_FIXTURE_WINDOWS = {
+    DSK: {"context": 1_048_576, "max_out": 943_718},
+    GEM: {"context": 1_048_576, "max_out": 65_536},
+}
+
+
+@pytest.fixture(autouse=True)
+def _screen_fixture_windows(request, monkeypatch):
+    """Supply fixture MODEL_WINDOWS rows for screen tests that need a loadable shipped config;
+    the window-guard test opts out so it exercises the real unwindowed MODEL_WINDOWS (#1382)."""
+    if request.node.name == "test_load_config_refuses_windowless_selected_screen_only":
+        return
+    for m, w in _FIXTURE_WINDOWS.items():
+        if m not in MF.MODEL_WINDOWS:
+            monkeypatch.setitem(MF.MODEL_WINDOWS, m, w)
 ENTRY = {"supported_parameters": ["temperature", "seed", "reasoning", "response_format"],
          "pricing": {"prompt": "0.0000001", "completion": "0.0000004"}}
 CATALOG = {DSK: ENTRY, GEM: ENTRY, "openai/gpt-oss-120b": ENTRY}
@@ -167,6 +183,33 @@ def test_load_config_refuses_a_missing_active_entry_and_duplicate_ids():
     bad["entries"].append({**doc["entries"][0], "value": _cfg(id="other", voters=[DSK, DSK])})
     with pytest.raises(S5S.ScreenConfigError, match="different families"):
         S5S.load_config(bad)                           # a broken INACTIVE entry still fails fast
+
+
+def test_load_config_refuses_windowless_selected_screen_only(monkeypatch):
+    """#1382: the selected active screen must name only models in MODEL_WINDOWS; historical
+    inactive entries may still carry windowless models without blocking the active screen."""
+    assert DSK not in MF.MODEL_WINDOWS and GEM not in MF.MODEL_WINDOWS
+    with pytest.raises(S5S.ScreenConfigError) as ei:
+        S5S.load_config()
+    assert DSK in str(ei.value) and GEM in str(ei.value) and "MODEL_WINDOWS" in str(ei.value)
+    with pytest.raises(S5S.ScreenConfigError, match="MODEL_WINDOWS"):
+        S5S.run_screen(["D1"], spend=False, fetcher=lambda: CATALOG)
+
+    # An inactive historical entry with windowless voters does not block a windowed active entry.
+    doc = copy.deepcopy(CFG.load(S5S.KNOB))
+    windowed_v1, windowed_v2 = "openai/gpt-oss-120b", "google/gemini-2.5-flash-lite"
+    monkeypatch.setitem(MF.MODEL_WINDOWS, windowed_v1, {"context": 131_072, "max_out": 16_384})
+    monkeypatch.setitem(S5.MODEL_SETTINGS, windowed_v2, {"temperature": 0.0})
+    active_entry = _cfg(
+        id="screen-v2",
+        voters=[windowed_v1, windowed_v2],
+        pins={},
+        measured_sent_params={windowed_v1: ["model"], windowed_v2: ["model"]},
+    )
+    doc["entries"].append({**doc["entries"][0], "value": active_entry})
+    doc["active"] = "screen-v2"
+    loaded = S5S.load_config(doc)
+    assert loaded["id"] == "screen-v2" and loaded["voters"] == [windowed_v1, windowed_v2]
 
 
 def test_config_id_follows_the_composition_not_its_name_or_provenance():

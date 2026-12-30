@@ -54,7 +54,7 @@ from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import receipts as RCPT
 from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
-from infrastructure.acquisition.common.model_families import family_of
+from infrastructure.acquisition.common.model_families import family_of, missing_window_error
 from infrastructure.acquisition.common.timeutil import fs_stamp, utcnow
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.stage5_filter import release as REL
@@ -177,16 +177,17 @@ def config_id(cfg: dict) -> str:
 def load_config(doc: dict = None) -> dict:
     """The ACTIVE screen composition, validated, with its derived `screen_config_id`."""
     doc = doc if doc is not None else CFG.load(KNOB)
+    try:
+        selected = MC.select_active_screen(doc)
+    except ValueError as e:
+        raise ScreenConfigError(str(e)) from e
     entries = [e.get("value") or {} for e in doc.get("entries") or []]
-    ids = [e.get("id") for e in entries]
-    if len(ids) != len(set(ids)):
-        raise ScreenConfigError(f"duplicate screen config ids: {ids}")
-    active = [e for e in entries if e.get("id") == doc.get("active")]
-    if not active:
-        raise ScreenConfigError(f"active screen config {doc.get('active')!r} is not an entry ({ids})")
     for e in entries:
         validate_config(e)
-    return {**active[0], "screen_config_id": config_id(active[0])}
+    err = missing_window_error(selected.get("voters") or [])
+    if err:
+        raise ScreenConfigError(f"screen '{selected['id']}': {err}")
+    return {**selected, "screen_config_id": config_id(selected)}
 
 
 def check_request_params(cfg: dict, entries: dict) -> None:

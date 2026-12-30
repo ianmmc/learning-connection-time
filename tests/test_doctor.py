@@ -96,6 +96,27 @@ def test_check_catalog_fails_open_when_offline_or_venv_missing(tmp_path, monkeyp
     py.parent.mkdir(parents=True)
     py.write_text("")
     monkeypatch.setattr(DOC, "VENV_PY", py)
-    monkeypatch.setattr(DOC, "_run", lambda *a, **k: (124, "", "timed out after 10s"))
+    seen = {}
+
+    def fake_run(cmd, cwd=None, timeout=None):
+        seen["cmd"], seen["cwd"], seen["timeout"] = cmd, cwd, timeout
+        return (124, "", "timed out after 10s")
+
+    monkeypatch.setattr(DOC, "_run", fake_run)
     [(lvl2, _, detail2)] = DOC.check_catalog({})
     assert lvl2 == DOC.WARN and "timed out" in detail2
+    assert seen["cmd"][:2] == [str(py), "-c"]
+    assert f"mc.check_catalog_health(timeout={DOC.CATALOG_TIMEOUT_S})" in seen["cmd"][2]
+    assert seen["timeout"] == DOC.CATALOG_TIMEOUT_S + 5
+    assert 1 <= DOC.CATALOG_TIMEOUT_S <= 15
+
+
+def test_check_catalog_child_command_runs_against_offline_fixture(monkeypatch):
+    import sys
+    monkeypatch.setattr(DOC, "VENV_PY", Path(sys.executable))
+    # Force an immediate offline failure inside the real child subprocess via a refused local proxy.
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:1")
+    monkeypatch.setenv("https_proxy", "http://127.0.0.1:1")
+    [(lvl, name, detail)] = DOC.check_catalog({})
+    assert (lvl, name) == (DOC.WARN, "model catalog")
+    assert "skipped:fetch_failed" in detail
