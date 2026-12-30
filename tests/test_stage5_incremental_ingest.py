@@ -14,6 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
 from uuid import uuid4
 
+import psycopg
 import pytest
 from sqlalchemy import create_engine, text
 
@@ -234,21 +235,56 @@ def test_null_status(ingest_db, tmp_path, capsys, full):
 def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
     _seed(tmp_path, "111")
     BS.ingest(tmp_path)
+    assert "[warn]" not in capsys.readouterr().out
     barrier = Barrier(2, timeout=5)
-    snapshot = BS._attached_labels
+    snapshot, report = BS._attached_labels, BS._orphan_report
+    snapshot_errors, report_errors, snapshots, reports = [], [], [], []
 
     def synchronize(*args):
-        result = snapshot(*args)
+        snapshots.append(args)
+        try:
+            result = snapshot(*args)
+        except Exception as exc:
+            snapshot_errors.append(exc)
+            raise
         barrier.wait()  # Both readers have touched record before either tries DROP.
         return result
 
+    def watched_report(*args):
+        reports.append(args)
+        try:
+            return report(*args)
+        except Exception as exc:
+            report_errors.append(exc)
+            raise
+
     monkeypatch.setattr(BS, "_attached_labels", synchronize)
+    monkeypatch.setattr(BS, "_orphan_report", watched_report)
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(BS.ingest, [tmp_path, tmp_path]))
-    assert not barrier.broken
-    assert "[warn]" not in capsys.readouterr().out
+    assert not barrier.broken and not snapshot_errors
+    assert len(snapshots) == len(reports) == 2   # both workers reached the snapshot and the report
+    out = capsys.readouterr().out
+    assert out.count("ingest done:") == 2
+    warnings = [line for line in out.splitlines() if "[warn]" in line]
+    # #1387: the first ingest's post-commit report gives up after its 100 ms lock_timeout when the
+    # second is still rebuilding record. That one warning is allowed, and only when it is the report
+    # query's own lock timeout: every printed warning must be an error that query raised.
+    assert len(warnings) == len(report_errors) <= 1
+    for line, exc in zip(warnings, report_errors):
+        assert isinstance(exc.orig, psycopg.errors.LockNotAvailable), exc
+        assert "lock timeout" in str(exc.orig)
+        assert line.startswith("[warn] orphan report failed after commit (OperationalError: ")
+        assert str(exc.orig).splitlines()[0] in line
     with ingest_db.connect() as con:
         assert _record_count(con, "111") == 1
+    monkeypatch.setattr(BS, "_orphan_report", report)
+    BS._print_orphan_report({})
+    assert capsys.readouterr().out.splitlines()[-1] == "orphaned labels: 0 (0 with human work; 0 districts)"
+    with ingest_db.begin() as con:   # the report must READ the tables, not repeat a zero
+        con.execute(text("INSERT INTO label (rec_key) VALUES ('222:old')"))
+    BS._print_orphan_report({})
+    assert capsys.readouterr().out.splitlines()[-1] == "orphaned labels: 1 (0 with human work; 1 district)"
 
 
 @pytest.mark.parametrize("ids", [set, tuple, iter])
