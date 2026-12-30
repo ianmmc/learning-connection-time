@@ -50,7 +50,7 @@ def _guard_no_postgres_in_dbfree_tests(request):
     # already-open cached connection (real_db_connection opens once for the whole session), so an
     # unmarked test requesting one would slip past the patch. Requesting a real-DB fixture at all is
     # the violation — fail on the request, not the (possibly absent) connect call.
-    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session"} \
+    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session", "_govdb_schema"} \
         .intersection(request.fixturenames)
     if real_db_fixtures:
         raise RuntimeError(
@@ -111,6 +111,37 @@ def _guard_no_postgres_in_dbfree_tests(request):
 
 
 # --- Governance Postgres fixture (REQ-103) ---
+
+@pytest.fixture(autouse=True)
+def _bootstrap_govdb(request):
+    # Not every govdb test uses gov_session, and DB-free runs must never open Postgres.
+    if request.node.get_closest_marker("govdb"):
+        request.getfixturevalue("_govdb_schema")
+
+
+@pytest.fixture(scope="session")
+def _govdb_schema():
+    """Give the first govdb test the same schema regardless of collection order (#1391)."""
+    from infrastructure.acquisition.common import db as gdb
+
+    try:
+        gdb.get_engine().connect().close()
+    except Exception:
+        # No database: import and prepare nothing, so each test skips, passes or fails exactly as
+        # it did before this fixture existed (measured: 4 failed, 32 passed, 453 skipped either way).
+        return False
+    from infrastructure.acquisition.common import cache_ingest, district_status
+    # The console registers every stage model before the precious migrations run.
+    from infrastructure.acquisition.process_governance import server  # noqa: F401
+    from infrastructure.acquisition.stage5_filter import build_signals
+
+    gdb.init_precious_schema()
+    district_status.ensure_schema()
+    with gdb.session_scope() as con:
+        cache_ingest.ensure_cache_schema(con)
+        build_signals.ensure_signal_schema(con)
+    return True
+
 
 @pytest.fixture
 def gov_session():

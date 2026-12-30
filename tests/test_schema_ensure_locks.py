@@ -34,14 +34,11 @@ _SCHEMA_TABLES = (
 
 
 def _init_all_schemas():
+    # The shared govdb fixture prepares the schema (#1391); this keeps the skip when there is no DB.
     try:
         gdb.get_engine().connect().close()
     except Exception as e:
         pytest.skip(f"governance Postgres unavailable: {type(e).__name__}: {e}")
-    gdb.init_precious_schema()
-    with gdb.session_scope() as con:
-        BS.ensure_signal_schema(con)
-        CI.ensure_cache_schema(con)
 
 
 def _held_relation_locks(con, tables):
@@ -151,8 +148,6 @@ def test_init_precious_schema_never_waits_on_a_reader_or_writer(bounded_waits):
     """`GET /api/discovery-policy` runs init_precious_schema per request. With the schema current, an
     open transaction on EVERY precious table must not make it wait (a reader used to block it on nine).
     ROW EXCLUSIVE is the writer's lock: it also conflicts with the SHARE lock of a no-op CREATE INDEX."""
-    from infrastructure.acquisition.process_governance import server  # noqa: F401  (registers every precious model)
-
     tables = sorted(gdb.Base.metadata.tables)
     assert {"label", "gate_mode", "extraction", "handoff"} <= set(tables)
     with bounded_waits.connect() as other:
@@ -302,8 +297,6 @@ def test_missing_columns_and_indexes_are_still_added(scratch):
 def test_precious_migrations_still_apply_to_an_older_table(scratch):
     """The precious list: a missing column is added, and gate_mode still sheds its legacy
     NOT NULL + DEFAULT (PR #248) now that its DO block is catalog-guarded."""
-    from infrastructure.acquisition.process_governance import server  # noqa: F401  (registers every precious model)
-
     gdb.Base.metadata.create_all(scratch.connection())
     assert _columns(scratch, "gate_mode"), "create_all did not build into the scratch schema"
     scratch.execute(text("ALTER TABLE label DROP COLUMN facets_json"))
