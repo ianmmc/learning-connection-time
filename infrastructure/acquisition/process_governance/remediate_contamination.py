@@ -54,6 +54,7 @@ from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common.discover import domain_of, is_scoping_domain
 from infrastructure.acquisition.stage1_queue import batch_store as BSTORE
 from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 
 # The #227 case these defaults point at; any other contamination passes explicit CLI args.
 DEFAULT_BATCH_ID = "batch_00013"
@@ -89,8 +90,8 @@ def build_manifest(con, batch_id: str, district_id: str, domain: str) -> dict:
         text("SELECT name, state, domain FROM batch_district WHERE batch_id=:b AND district_id=:d"),
         {"b": batch_id, "d": district_id}).mappings().first()
     label_rows = con.execute(
-        text("SELECT rec_key, primary_label, status FROM label "
-             "WHERE rec_key LIKE :p AND status != 'unlabeled' ORDER BY rec_key"),
+        text("SELECT rec_key, primary_label, status FROM label l "
+             f"WHERE rec_key LIKE :p AND {HAS_HUMAN_WORK} ORDER BY rec_key"),
         {"p": f"{district_id}:%"}).mappings().all()
     cap_total = _count(con, "SELECT COUNT(*) FROM capture WHERE district_id=:d", d=district_id)
     # dot-boundary host match (the _host_matches rule, issue #34): a bare LIKE '%domain' would

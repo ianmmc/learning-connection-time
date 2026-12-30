@@ -22,6 +22,7 @@ import shutil
 import subprocess
 import time
 from collections import Counter
+from collections.abc import Iterable
 from pathlib import Path
 
 from sqlalchemy import text
@@ -30,7 +31,7 @@ from infrastructure.acquisition.common import paths  # noqa: E402  (single sourc
 from infrastructure.acquisition.common import config_loader  # noqa: E402  (Stage 5 keyword knobs — REQ-088/093)
 from infrastructure.acquisition.common import db as gdb  # noqa: E402  (isolated governance Postgres engine/session — REQ-103)
 from infrastructure.acquisition.common import cache_ingest as CI  # noqa: E402  (shared cross-stage cache schema + UPSERTs — REQ-103c, now common/)
-from infrastructure.acquisition.stage5_filter import models  # noqa: F401,E402  (registers PRECIOUS Label/ClusterSplit on gdb.Base)
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK, LABEL_MATCH
 from infrastructure.acquisition.stage5_filter import attention as AT  # noqa: E402  (the district-driven attention score)
 from infrastructure.acquisition.stage5_filter import combiner as COMB  # noqa: E402  (V2 labeling-function combiner — REQ-113)
 from infrastructure.utilities import school_year as SY  # noqa: E402  (calendar-vocabulary SSOT; the content_school_year read — #107, NOT the LCT DB)
@@ -775,10 +776,10 @@ def recompute_labeled_topology(s, district_id: str) -> str:
                     {"did": district_id}).fetchone()
     nces_count = row[0] if row else None
     primaries = [r[0] for r in s.execute(text(
-        """SELECT l.primary_label FROM record r JOIN label l ON l.rec_key=r.rec_key
+        f"""SELECT l.primary_label FROM record r JOIN label l ON {LABEL_MATCH}
            WHERE r.district_id=:did AND r.duplicate_of IS NULL
              AND (r.is_cluster_rep=1 OR r.cluster_id IS NULL)
-             AND l.status!='unlabeled' AND l.primary_label IS NOT NULL"""),
+             AND {HAS_HUMAN_WORK} AND l.primary_label IS NOT NULL"""),
         {"did": district_id})]
     topo = derive_labeled_topology(primaries, nces_count)
     s.execute(text("UPDATE district SET labeled_topology=:topo WHERE district_id=:did"),
@@ -1230,7 +1231,7 @@ def migrate_labels_v21(sess, *, dry_run=True, force=False):
     detects it already ran — any label already carrying a v2.1-vocabulary primary AND non-empty
     facets — unless force=True is passed explicitly (with a loud warning)."""
     rows = sess.execute(text(
-        "SELECT rec_key, primary_label, flags_json, facets_json FROM label WHERE status!='unlabeled'")).fetchall()
+        f"SELECT rec_key, primary_label, flags_json, facets_json FROM label l WHERE {HAS_HUMAN_WORK}")).fetchall()
     from collections import Counter
     valid = TARGET_LABELS | NONTARGET_PRIMARIES     # every migrated primary must land in the v2.1 vocabulary
     if not dry_run:
@@ -1289,9 +1290,9 @@ def reset_labels_bulk(s, rec_keys: list, ts: str) -> int:
     if not rec_keys:
         return 0
     return s.execute(text(
-        """UPDATE label SET primary_label=NULL, facets_json=NULL, note=NULL, status='unlabeled',
+        f"""UPDATE label AS l SET primary_label=NULL, facets_json=NULL, note=NULL, status='unlabeled',
                             updated_at=:ts
-           WHERE rec_key = ANY(:ks) AND status != 'unlabeled'"""),
+           WHERE rec_key = ANY(:ks) AND {HAS_HUMAN_WORK}"""),
         {"ts": ts, "ks": list(rec_keys)}).rowcount
 
 
@@ -1300,7 +1301,7 @@ def export_labels(s, out: Path = LABELS_JSON) -> int:
     Under pytest the tracked file is quarantine-redirected (issue #178)."""
     out = paths.guard_tracked_backup(out)
     rows = s.execute(text(
-        f"SELECT {','.join(LABEL_COLS)} FROM label WHERE status!='unlabeled' ORDER BY rec_key")).fetchall()
+        f"SELECT {','.join(LABEL_COLS)} FROM label l WHERE {HAS_HUMAN_WORK} ORDER BY rec_key")).fetchall()
     data = [dict(zip(LABEL_COLS, r)) for r in rows]
     out.parent.mkdir(parents=True, exist_ok=True)
     paths.atomic_write_json(out, data)   # atomic
@@ -1819,13 +1820,77 @@ def _regenerate_filtered(district_ids: list) -> tuple[int, int]:
     return n_written, n_send
 
 
-def ingest_batch(district_ids: list, root: Path = RAW_DIR, *, regenerate_filtered: bool = True) -> dict:
+def _attached_labels(sess, district_ids=None) -> dict:
+    """Snapshot before even the full DROP: a district missing from disk can lose every record."""
+    if not sess.execute(text("SELECT to_regclass('record') IS NOT NULL "
+                             "AND to_regclass('label') IS NOT NULL")).scalar():
+        return {}
+    scope = "WHERE r.district_id = ANY(:ids)" if district_ids is not None else ""
+    return dict(sess.execute(text(
+        f"SELECT l.rec_key, r.district_id FROM record r JOIN label l ON {LABEL_MATCH} {scope}"),
+        {"ids": district_ids}).fetchall())
+
+
+def _orphan_report(sess, attached, ingested=None) -> str:
+    """Compare keys, not net counts: returning URLs can mask newly stranded labels (#923)."""
+    if ingested is not None:
+        # A requested batch district without a complete handoff was never rebuilt.
+        rebuilt = set(ingested)
+        attached = {k: d for k, d in attached.items() if d in rebuilt}
+    orphans = sess.execute(text(
+        f"""SELECT l.rec_key, {HAS_HUMAN_WORK} FROM label l
+            LEFT JOIN record r ON {LABEL_MATCH} WHERE r.rec_key IS NULL""")).fetchall()
+    lost = Counter(attached[k] for k, _ in orphans if k in attached)
+    human = Counter(attached[k] for k, work in orphans if work and k in attached)
+    delta = lost.total() if attached else "NOTHING MEASURED"
+    lines = [f"orphaned this run: {delta}"]
+    for did in sorted(lost):
+        lines.append(f"  {did}: {human[did]} labeled orphaned, {lost[did] - human[did]} auto-seeded")
+    if not orphans and not sess.execute(text("SELECT EXISTS (SELECT FROM label)")).scalar():
+        lines.append("orphaned labels: NOTHING MEASURED")
+    else:
+        districts = len({k.partition(':')[0] for k, _ in orphans})
+        lines.append(f"orphaned labels: {len(orphans)} ({sum(work for _, work in orphans)} with human work; "
+                     f"{districts} district{'s' if districts != 1 else ''})")
+    return "\n".join(lines)
+
+
+def _orphan_read(query, *args):
+    # End the snapshot's ACCESS SHARE before DROP. Neither optional read should queue behind a rebuild.
+    with gdb.session_scope() as sess:
+        sess.execute(text("SET TRANSACTION READ ONLY"))
+        sess.execute(text("SET LOCAL lock_timeout = '100ms'"))
+        sess.execute(text("SET LOCAL statement_timeout = '1s'"))
+        return query(sess, *args)
+
+
+def _snapshot_labels(district_ids=None):
+    try:
+        return _orphan_read(_attached_labels, district_ids)
+    except Exception as exc:
+        # Defer the warning until the normal summary, and never report a failed snapshot as empty.
+        return exc
+
+
+def _print_orphan_report(attached, ingested=None):
+    try:
+        if isinstance(attached, Exception):
+            raise attached
+        print(_orphan_read(_orphan_report, attached, ingested))
+    except Exception as exc:
+        detail = " ".join(str(exc).splitlines())
+        print(f"[warn] orphan report failed after commit ({type(exc).__name__}: {detail})")
+
+
+def ingest_batch(district_ids: Iterable[str], root: Path = RAW_DIR, *, regenerate_filtered: bool = True) -> dict:
     """INCREMENTAL Stage-5 ingest for ONE batch's districts (the Stage-4 batch-completion hook). Unlike
     ingest() this does NOT drop the signal tables — it ensures them (CREATE IF NOT EXISTS) and re-ingests
     ONLY the given districts (per-district DELETE+INSERT), so prior batches are untouched and the cost
     stays proportional to the batch, not the whole on-disk corpus. PRECIOUS label/cluster_split survive
     (rec_key is stable). Then regenerates filtered.json for just these districts. Returns a summary."""
     gdb.init_precious_schema()           # PRECIOUS label + cluster_split (models); never dropped
+    district_ids = list(district_ids)
+    attached = _snapshot_labels(district_ids)
     ingested: list = []
     with gdb.session_scope() as sess:
         ensure_signal_schema(sess)       # CREATE IF NOT EXISTS — never drops prior batches
@@ -1868,6 +1933,7 @@ def ingest_batch(district_ids: list, root: Path = RAW_DIR, *, regenerate_filtere
                **({"filtered_regen_error": regen_error} if regen_error else {})}
     print(f"ingest_batch: {summary['n_districts']} districts, {n_rec} records re-ingested; "
           f"filtered.json regenerated for {n_written} ({n_send} records to send)")
+    _print_orphan_report(attached, ingested)
     return summary
 
 
@@ -1898,10 +1964,10 @@ def ingest(root: Path, assert_floor: bool = False):
     assert_floor (#208): run harness.assert_floor INSIDE the transaction — a recall-floor violation
     raises SystemExit BEFORE the commit, so the bad config's tiers never reach the working store."""
     gdb.init_precious_schema()           # PRECIOUS label + cluster_split (models); never dropped
+    attached = _snapshot_labels()
     ingested: list = []
     with gdb.session_scope() as sess:
-        for ddl in REBUILD_DDL:          # drop + rebuild the DERIVED signal tables
-            sess.execute(text(ddl))
+        gdb.execute_ddl_if_needed(sess, REBUILD_DDL)
         CI.ensure_cache_schema(sess)     # cross-stage cache is live/never-dropped — ensure, then upsert below
         import_splits(sess)              # restore cluster splits to the table if it was wiped
         splits = {r[0] for r in sess.execute(text("SELECT rec_key FROM cluster_split"))}
@@ -1922,7 +1988,7 @@ def ingest(root: Path, assert_floor: bool = False):
             recompute_labeled_topology(sess, did)
             recompute_attention(sess, did, att_cfg)
         n_rec = sess.execute(text("SELECT COUNT(*) FROM record")).scalar()
-        n_lab = sess.execute(text("SELECT COUNT(*) FROM label WHERE status!='unlabeled'")).scalar()
+        n_lab = sess.execute(text(f"SELECT COUNT(*) FROM label l WHERE {HAS_HUMAN_WORK}")).scalar()
         n_dist = sess.execute(text("SELECT COUNT(*) FROM district")).scalar()
         by_tier = dict(sess.execute(text("SELECT tier, COUNT(*) FROM record GROUP BY tier")).fetchall())
         n_clustered = sess.execute(text("SELECT COUNT(*) FROM record WHERE cluster_id IS NOT NULL")).scalar()
@@ -1957,6 +2023,7 @@ def ingest(root: Path, assert_floor: bool = False):
           f"{cache['capture']} capture, {cache['processed_doc']} processed_doc rows")
     print("by tier:", by_tier)
     print("labeled_topology:", by_topo)
+    _print_orphan_report(attached)
 
 
 def main():

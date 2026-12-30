@@ -12,7 +12,7 @@ project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
 from infrastructure.scripts.enrich.content_parser import ContentParser, BellScheduleData
-from infrastructure.scripts.enrich.grade_level_utils import get_expected_grade_levels
+from infrastructure.utilities.grade_bands import bands_for
 
 
 class TestContentParser:
@@ -291,41 +291,25 @@ class TestBellScheduleData:
 
 
 class TestGradeSpanHelper:
-    """Test cases for get_expected_grade_levels function."""
+    """REQ-032 district spans against the shared overlap rule."""
 
     def test_full_k12(self):
-        """Test PK-12 district returns all levels."""
-        levels = get_expected_grade_levels("PK", "12")
-        assert set(levels) == {'elementary', 'middle', 'high'}
+        assert bands_for("PK", "12") == {"elementary", "middle", "high"}
 
     def test_k8_district(self):
-        """Test K-8 district (no high school)."""
-        levels = get_expected_grade_levels("KG", "08")
-        assert 'elementary' in levels
-        assert 'middle' in levels
-        assert 'high' not in levels
+        assert bands_for("KG", "08") == {"elementary", "middle"}
 
     def test_high_school_only(self):
-        """Test 9-12 district (high school only)."""
-        levels = get_expected_grade_levels("09", "12")
-        assert levels == ['high']
+        assert bands_for("09", "12") == {"high"}
 
     def test_6_12_district(self):
-        """Test 6-12 district (middle + high)."""
-        levels = get_expected_grade_levels("06", "12")
-        assert 'middle' in levels
-        assert 'high' in levels
-        assert 'elementary' not in levels
+        assert bands_for("06", "12") == {"middle", "high"}
 
     def test_elementary_only(self):
-        """Test K-5 district (elementary only)."""
-        levels = get_expected_grade_levels("KG", "05")
-        assert levels == ['elementary']
+        assert bands_for("KG", "05") == {"elementary"}
 
     def test_none_values(self):
-        """Test with None values returns all levels."""
-        levels = get_expected_grade_levels(None, None)
-        assert set(levels) == {'elementary', 'middle', 'high'}
+        assert bands_for(None, None) == set()
 
 
 if __name__ == "__main__":

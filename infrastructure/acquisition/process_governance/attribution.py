@@ -40,6 +40,7 @@ from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.stage1_queue import batch_store as BSTORE
 from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.acquisition.stage5_filter import release as REL
 from infrastructure.acquisition.stage5_filter.harness import _h
 
@@ -160,7 +161,7 @@ def district_axes(con, district_ids=None) -> dict:
 def fingerprints(con) -> dict:
     """The tuple this card is re-derivable from: the label set, the discovery plan, the captures."""
     labels = con.execute(text(
-        "SELECT rec_key, primary_label, status FROM label WHERE status != 'unlabeled' "
+        f"SELECT rec_key, primary_label, status FROM label l WHERE {HAS_HUMAN_WORK} "
         "ORDER BY rec_key")).fetchall()
     plan = con.execute(text(
         "SELECT district_id, url, tools_json FROM candidate ORDER BY district_id, url")).fetchall()

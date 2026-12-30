@@ -31,6 +31,8 @@ votes until a human disposes (ramp-up posture).
 """
 from __future__ import annotations
 
+from collections import Counter
+
 from infrastructure.acquisition.common.school_match import _base, norm_school
 
 # disposition verbs (REQ-145) — the console posts these; validation lives at the endpoint
@@ -347,6 +349,22 @@ SATISFIED_MIN_PLURALITY = 0.60
 SATISFIED_MIN_SAMPLED = 3
 
 
+def plurality_share(schools):
+    """Unrounded modal share of a band's accepted schools (top_count / len(grosses)), or None.
+    Threshold checks compare against this raw ratio; round to 3 decimals for display/storage only."""
+    grosses = [s.get("gross") for s in (schools or [])
+               if s.get("gross") is not None and not s.get("excluded")]
+    if not grosses:
+        return None
+    top = Counter(grosses).most_common(1)[0][1]
+    return top / len(grosses)
+
+
+def meets_plurality_threshold(share, min_plurality=SATISFIED_MIN_PLURALITY):
+    """Single threshold predicate for plurality >= min_plurality on an unrounded share (#1341)."""
+    return share is not None and share >= min_plurality
+
+
 def band_satisfied(stats, band_fact, conflicts, *, min_coverage=SATISFIED_MIN_COVERAGE,
                    min_plurality=SATISFIED_MIN_PLURALITY, min_sampled=SATISFIED_MIN_SAMPLED):
     """Is this band's determination CONFIDENT enough to stop pursuing? PURE. Satisfied ⇔
@@ -372,7 +390,7 @@ def band_satisfied(stats, band_fact, conflicts, *, min_coverage=SATISFIED_MIN_CO
         if cov >= min_coverage:
             return {"satisfied": True, "basis": "coverage", "thresholds": thresholds}
     n, plu = st.get("n_sampled") or 0, st.get("plurality_share")
-    if n >= min_sampled and plu is not None and plu >= min_plurality:
+    if n >= min_sampled and meets_plurality_threshold(plu, min_plurality):
         return {"satisfied": True, "basis": "plurality", "thresholds": thresholds}
     if band_fact and not any(c.get("rung") == "unresolved" for c in (conflicts or [])):
         return {"satisfied": True, "basis": "band_fact", "thresholds": thresholds}
@@ -409,14 +427,16 @@ def resolve_slot_conflict(direct, band_fact, band_stats, *, exceptions=None,
     Returns {"rung", "leans": "direct"|"band_fact"|None, "note"}."""
     st = band_stats or {}
     n, plu, mode = st.get("n_sampled") or 0, st.get("plurality_share"), st.get("gross_minutes")
-    if n >= min_sampled and plu is not None and plu >= min_plurality and mode is not None:
+    if n >= min_sampled and meets_plurality_threshold(plu, min_plurality) and mode is not None:
+        # Format from the 3-decimal rounded share so the note matches the band panel's display (#1341).
+        plu_disp = round(plu, 3)
         if direct.get("gross") == mode and band_fact.get("gross") != mode:
             return {"rung": "sample_sufficiency", "leans": "direct",
-                    "note": f"band mode {mode} is reliable (n={n}, plurality {plu:.0%}) and the "
+                    "note": f"band mode {mode} is reliable (n={n}, plurality {plu_disp:.0%}) and the "
                             f"direct reading sits on it"}
         if band_fact.get("gross") == mode and direct.get("gross") != mode:
             return {"rung": "sample_sufficiency", "leans": "band_fact",
-                    "note": f"band mode {mode} is reliable (n={n}, plurality {plu:.0%}) and the "
+                    "note": f"band mode {mode} is reliable (n={n}, plurality {plu_disp:.0%}) and the "
                             f"blanket sits on it — the direct reading is the outlier"}
     exc = { _base(e) for e in (exceptions or []) }
     if exc and _base(direct.get("school", "")) in exc:
