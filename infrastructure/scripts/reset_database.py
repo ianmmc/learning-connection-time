@@ -159,6 +159,21 @@ def get_all_table_counts(engine, existing_tables: set = None) -> dict:
     return counts
 
 
+class ScheduleResetRefused(RuntimeError):
+    pass
+
+
+def _check_schedules(counts, dry_run):
+    populated = [table for table in STAGE9_TABLES if counts.get(table, 0) != 0]
+    if populated:
+        prefix = "DRY RUN: reset would be refused" if dry_run else "Refusing reset"
+        raise ScheduleResetRefused(
+            f"{prefix}: {', '.join(populated)} contain{'s' if len(populated) == 1 else ''} data. "
+            "Rebuild Phase 6 cannot restore Stage 9 data. Use --skip-reset when rebuilding "
+            "or explicitly pass --discard-schedules to erase it."
+        )
+
+
 def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = True, *,
                         discard_schedules: bool = False, dry_run: bool = False) -> dict:
     """
@@ -191,22 +206,18 @@ def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = Tru
             live_tables = _existing_tables(conn)
             if existing_tables is None:
                 existing_tables = live_tables
+            if not dry_run:
+                conn.execute(text("SET LOCAL lock_timeout = '10s'"))
             if not discard_schedules:
+                counts = {}
                 for table in STAGE9_TABLES:
                     if table not in live_tables:
                         continue
                     if not dry_run:
                         # Take TRUNCATE's lock before reading so no writer can slip in afterwards.
-                        # Bounded: an open reader must produce an error, not a silent hang that
-                        # also queues every later reader behind this request.
-                        conn.execute(text("SET LOCAL lock_timeout = '10s'"))
                         conn.execute(text(f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE"))
-                    if conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar() != 0:
-                        raise RuntimeError(
-                            f"Refusing reset: {table} is not empty. Rebuild Phase 6 cannot restore "
-                            "Stage 9 data. Use --skip-reset when rebuilding or explicitly "
-                            "pass --discard-schedules to erase it."
-                        )
+                    counts[table] = conn.execute(text(f"SELECT COUNT(*) FROM {table}")).scalar()
+                _check_schedules(counts, dry_run)
 
             if dry_run:
                 trans.rollback()
@@ -224,7 +235,7 @@ def truncate_all_tables(engine, existing_tables: set = None, verbose: bool = Tru
 
         except Exception as e:
             trans.rollback()
-            if verbose:
+            if verbose and not isinstance(e, ScheduleResetRefused):
                 print(f"  ✗ truncation failed, rolled back: {str(e).splitlines()[0]}")
             raise
 
@@ -321,12 +332,12 @@ def main():
 
     # Refuse before asking for confirmation or writing a backup. The locked check inside
     # truncate_all_tables stays the authoritative one; this only spares a pointless dump.
-    if not args.dry_run and not args.discard_schedules:
-        for table in STAGE9_TABLES:
-            if current_counts.get(table, 0) != 0:
-                print(f"\nRefusing reset: {table} is not empty. Rebuild Phase 6 cannot restore "
-                      "Stage 9 data. Pass --discard-schedules to erase it.")
-                return 1
+    if not args.discard_schedules:
+        try:
+            _check_schedules(current_counts, args.dry_run)
+        except ScheduleResetRefused as e:
+            print(e)
+            return 1
 
     # Confirmation
     if not args.dry_run and not args.force:
@@ -356,6 +367,9 @@ def main():
     try:
         truncate_all_tables(engine, discard_schedules=args.discard_schedules,
                             dry_run=args.dry_run)
+    except ScheduleResetRefused as e:
+        print(e)
+        return 1
     except Exception as e:
         print(f"\nTruncation failed: {e}")
         if backup_file:

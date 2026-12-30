@@ -67,7 +67,7 @@ class TestPhase1ScheduleGuard:
         conn = engine.connect.return_value.__enter__.return_value
         monkeypatch.setattr(rd, "get_engine", lambda: engine)
         # The status display predates the transaction. A writer may commit in between.
-        monkeypatch.setattr(rd, "_existing_tables", lambda conn: {"districts", "bell_schedules"})
+        conn.execute.return_value.__iter__.return_value = [("districts",), ("bell_schedules",)]
         monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {"districts": 1, "bell_schedules": 0})
         monkeypatch.setattr(rd, "verify_empty_state", lambda *args: True)
         conn.execute.return_value.scalar.return_value = 1
@@ -77,11 +77,13 @@ class TestPhase1ScheduleGuard:
     def test_direct_reset_refuses_before_any_truncate(self, reset, table, monkeypatch, capsys):
         from infrastructure.scripts import reset_database as rd
 
-        monkeypatch.setattr(rd, "_existing_tables", lambda conn: {"lct_calculations", table})
+        reset.execute.return_value.__iter__.return_value = [("lct_calculations",), (table,)]
         monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
         assert rd.main() == 1
         assert f"Refusing reset: {table}" in capsys.readouterr().out
-        assert [str(c.args[0]) for c in reset.execute.call_args_list] == [
+        sql = [str(c.args[0]) for c in reset.execute.call_args_list]
+        assert sum("FROM pg_tables" in stmt for stmt in sql) == 2
+        assert [stmt for stmt in sql if "FROM pg_tables" not in stmt] == [
             "SET LOCAL lock_timeout = '10s'",
             f"LOCK TABLE {table} IN ACCESS EXCLUSIVE MODE", f"SELECT COUNT(*) FROM {table}"
         ]
@@ -100,7 +102,7 @@ class TestPhase1ScheduleGuard:
     def test_failed_read_rolls_back(self, reset, monkeypatch, capsys):
         from infrastructure.scripts import reset_database as rd
 
-        reset.execute.side_effect = [None, None, RuntimeError("unreadable")]
+        reset.execute.return_value.scalar.side_effect = RuntimeError("unreadable")
         monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
         assert rd.main() == 1
         assert "unreadable" in capsys.readouterr().out
@@ -124,7 +126,7 @@ class TestPhase1ScheduleGuard:
         monkeypatch.setattr(sys, "argv", ["reset_database.py"])
         assert rd.main() == 1
         assert "Refusing reset: bell_schedules" in capsys.readouterr().out
-        reset.execute.assert_not_called()
+        assert not reset.begin.called
 
     def test_failed_status_read_is_not_empty(self, reset, monkeypatch):
         from infrastructure.scripts import reset_database as rd
@@ -132,7 +134,40 @@ class TestPhase1ScheduleGuard:
         monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {"bell_schedules": "ERROR"})
         monkeypatch.setattr(sys, "argv", ["reset_database.py", "--force", "--no-backup"])
         assert rd.main() == 1
-        reset.execute.assert_not_called()
+        assert not reset.begin.called
+
+    @pytest.mark.parametrize("discard", [False, True])
+    def test_timeout_once_before_locks_or_truncation(self, reset, discard):
+        from infrastructure.scripts import reset_database as rd
+
+        reset.execute.return_value.__iter__.return_value = [("bell_schedules",), ("district_grade_minutes",)]
+        reset.execute.return_value.scalar.return_value = 0
+        rd.truncate_all_tables(rd.get_engine(), discard_schedules=discard)
+        sql = [str(c.args[0]) for c in reset.execute.call_args_list]
+        timeout = "SET LOCAL lock_timeout = '10s'"
+        assert sql.count(timeout) == 1
+        assert sql.index(timeout) < next(i for i, stmt in enumerate(sql) if stmt.startswith(("LOCK", "TRUNCATE")))
+
+    @pytest.mark.parametrize("dry_run", [False, True])
+    @pytest.mark.parametrize("late", [False, True])
+    def test_single_refusal_names_all_populated_tables(self, reset, monkeypatch, capsys, dry_run, late):
+        from infrastructure.scripts import reset_database as rd
+
+        reset.execute.return_value.__iter__.return_value = [("bell_schedules",), ("district_grade_minutes",)]
+        if not late:
+            monkeypatch.setattr(rd, "get_all_table_counts", lambda *args: {
+                "bell_schedules": 1, "district_grade_minutes": 1,
+            })
+        args = ["--dry-run"] if dry_run else ["--force", "--no-backup"]
+        monkeypatch.setattr(sys, "argv", ["reset_database.py", *args])
+        assert rd.main() == 1
+        out = capsys.readouterr().out
+        prefix = "DRY RUN: reset would be refused" if dry_run else "Refusing reset"
+        assert out.count(prefix) == 1
+        message = next(line for line in out.splitlines() if prefix in line)
+        assert "bell_schedules" in message and "district_grade_minutes" in message
+        assert "truncation failed" not in out.lower()
+        assert not any("TRUNCATE" in str(c.args[0]) for c in reset.execute.call_args_list)
 
     @pytest.mark.parametrize("args, proceeds, truncates", [
         ([], False, False),
@@ -157,7 +192,8 @@ class TestPhase1ScheduleGuard:
         assert run.call_count == (0 if "--skip-reset" in args else 1)
         assert phase2.called is proceeds
         if not proceeds:
-            assert "Refusing reset: bell_schedules" in capsys.readouterr().out
+            prefix = "DRY RUN: reset would be refused" if "--dry-run" in args else "Refusing reset"
+            assert f"{prefix}: bell_schedules" in capsys.readouterr().out
         assert any(str(c.args[0]).startswith("TRUNCATE") for c in reset.execute.call_args_list) is truncates
 
 
