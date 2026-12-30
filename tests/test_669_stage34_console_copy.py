@@ -62,6 +62,7 @@ function makeEl(id) {
     classList: {
       _set: new Set(),
       toggle(c, on) { if (on) this._set.add(c); else this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
     },
     onclick: null,
     appendChild(c) { this.children.push(c); return c; },
@@ -144,6 +145,7 @@ const queueAReleasers = [];
 let releaseStatusA = null;
 let releasePostA = null;
 let statusACalls = 0;
+const batchType = cfg.batchType || "first-run";
 
 const sandbox = {
   console,
@@ -167,11 +169,9 @@ const sandbox = {
       return okJson({ started: true });
     }
     if (url === "/api/queue") {
-      // Hold batch_type constant ("first-run") across batches so tests prove JS never infers redo
-      // from batch_type.
       return okJson([
-        { batch_id: "batch_A", batch_type: "first-run", status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
-        { batch_id: "batch_B", batch_type: "first-run", status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
+        { batch_id: "batch_A", batch_type: batchType, status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
+        { batch_id: "batch_B", batch_type: batchType, status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
       ]);
     }
     if (url === `/api/${stageEndpoint}/batch_A`) {
@@ -193,12 +193,12 @@ const sandbox = {
       if (cfg.scenario === "queue_503") return errJson(503, "offline");
       if (["switch_during_run", "a_b_completed_a", "rerender_during_run", "double_click_held", "timeout_late_response"].includes(cfg.scenario)) {
         return new Promise((r) => {
-          const fn = () => r(okJson({ batch_id: "batch_A", batch_type: "first-run", redo_attempted: false }));
+          const fn = () => r(okJson({ batch_id: "batch_A", batch_type: batchType, redo_attempted: false }));
           releaseQueueA = fn;
           queueAReleasers.push(fn);
         });
       }
-      return okJson({ batch_id: "batch_A", batch_type: "first-run", redo_attempted: cfg.redoAttempted });
+      return okJson({ batch_id: "batch_A", batch_type: batchType, redo_attempted: cfg.redoAttempted });
     }
     throw new Error("Unexpected fetch: " + method + " " + url);
   },
@@ -339,40 +339,41 @@ def _run_pane(stage: int, **kwargs) -> dict:
 
 
 @pytest.mark.parametrize("stage,endpoint", [(3, "capture"), (4, "process")])
-def test_confirm_dialog_branches_on_server_redo_attempted(stage, endpoint):
-    """Ordinary vs redo copy must track server `redo_attempted` with `batch_type` held constant.
-    Swapping the two confirmation texts must fail both assertions."""
-    ordinary = _run_pane(stage, redoAttempted=False)
-    redo = _run_pane(stage, redoAttempted=True)
+@pytest.mark.parametrize("batch_type", sorted(BT.BATCH_TYPES))
+@pytest.mark.parametrize("redo_attempted", [False, True])
+def test_confirm_dialog_branches_on_server_redo_attempted(stage, endpoint, batch_type, redo_attempted):
+    """Ordinary vs redo copy must track server `redo_attempted` across every BT.BATCH_TYPES value
+    (including follow-up/False and benchmark/False), never deriving redo from batch_type."""
+    res = _run_pane(stage, batchType=batch_type, redoAttempted=redo_attempted)
 
-    assert len(ordinary["confirms"]) == 1
-    assert len(redo["confirms"]) == 1
-    ord_msg = ordinary["confirms"][0]
-    redo_msg = redo["confirms"][0]
-
-    assert "batch_A" in ord_msg and "batch_A" in redo_msg
-    assert ordinary["posts"] == [f"/api/{endpoint}/batch_A/run"]
-    assert redo["posts"] == [f"/api/{endpoint}/batch_A/run"]
+    assert len(res["confirms"]) == 1
+    msg = res["confirms"][0]
+    assert "batch_A" in msg
+    assert res["posts"] == [f"/api/{endpoint}/batch_A/run"]
 
     if stage == 3:
-        assert "Already-captured districts are skipped." in ord_msg
-        assert "redo batch" not in ord_msg.lower()
-        assert "not skipped" not in ord_msg.lower()
-
-        assert "This is a redo batch:" in redo_msg
-        assert "not skipped" in redo_msg
-        assert "Already-captured districts are skipped." not in redo_msg
-        assert "Previously successful URLs can be reused." in redo_msg
-        assert "Fetches and persists every candidate page" not in redo_msg
-        assert "Fetches and persists every candidate page" not in ord_msg
+        assert "Previously successful URLs can be reused." in msg
+        assert "Fetches and persists every candidate page" not in msg
+        if redo_attempted:
+            assert "This is a redo batch:" in msg
+            assert "not skipped" in msg
+            assert "Already-captured districts are skipped." not in msg
+        else:
+            assert "Already-captured districts are skipped." in msg
+            assert "redo batch" not in msg.lower()
+            assert "not skipped" not in msg.lower()
     else:
-        assert "Already-processed districts are skipped." in ord_msg
-        assert "redo batch" not in ord_msg.lower()
-        assert "not skipped" not in ord_msg.lower()
-
-        assert "This is a redo batch:" in redo_msg
-        assert "re-processed in full (not skipped)" in redo_msg
-        assert "Already-processed districts are skipped." not in redo_msg
+        assert "Runs local text extraction and OCR where applicable on successful captures." in msg
+        assert "Runs every local text harvester" not in msg
+        assert "against each captured page" not in msg
+        if redo_attempted:
+            assert "This is a redo batch:" in msg
+            assert "re-processed in full (not skipped)" in msg
+            assert "Already-processed districts are skipped." not in msg
+        else:
+            assert "Already-processed districts are skipped." in msg
+            assert "redo batch" not in msg.lower()
+            assert "not skipped" not in msg.lower()
 
 
 @pytest.mark.parametrize("stage", [3, 4])
@@ -534,3 +535,216 @@ def test_no_client_side_redo_derivation_from_batch_type(filename):
 ])
 def test_redo_derivation_guard_catches_client_side_batch_type_rules(snippet):
     assert _FORBIDDEN_REDO_DERIVATION.search(snippet)
+
+
+_VIEW_SWITCH_VM_DRIVER = r"""
+const fs = require("fs");
+const path = require("path");
+const vm = require("vm");
+
+const cfg = JSON.parse(process.argv[1]);
+const staticDir = cfg.staticDir;
+const startStage = cfg.startStage;
+const otherStage = startStage === 3 ? 4 : 3;
+
+const elements = {};
+function makeEl(id) {
+  const listeners = {};
+  return {
+    id,
+    value: "",
+    style: {},
+    _html: "",
+    children: [],
+    dataset: {},
+    className: "",
+    isConnected: true,
+    disabled: false,
+    classList: {
+      _set: new Set(),
+      toggle(c, on) { if (on) this._set.add(c); else this._set.delete(c); },
+      contains(c) { return this._set.has(c); },
+    },
+    onclick: null,
+    addEventListener(ev, fn) { (listeners[ev] = listeners[ev] || []).push(fn); },
+    dispatchEvent(ev) { (listeners[ev] || []).forEach((fn) => fn()); },
+    appendChild(c) { this.children.push(c); return c; },
+    querySelector(sel) {
+      if (sel === ".q-left") return elements[`${id} .q-left`] || (elements[`${id} .q-left`] = makeEl(`${id} .q-left`));
+      return null;
+    },
+    get innerHTML() { return this._html; },
+    set innerHTML(v) {
+      this._html = String(v);
+      for (const st of [3, 4]) {
+        if (id === `#stage${st}view`) {
+          elements[`#s${st}-list`] = makeEl(`#s${st}-list`);
+          elements[`#s${st}-detail`] = makeEl(`#s${st}-detail`);
+        }
+        if (id === `#s${st}-detail`) {
+          const runId = `#s${st}-run`;
+          if (elements[runId]) elements[runId].isConnected = false;
+          if (this._html.includes(`id="s${st}-run"`)) {
+            const btn = makeEl(runId);
+            btn.disabled = new RegExp(`<button[^>]*id="s${st}-run"[^>]*\\bdisabled\\b`).test(this._html);
+            elements[runId] = btn;
+          } else {
+            delete elements[runId];
+          }
+        }
+      }
+    },
+  };
+}
+
+const sel = makeEl("#stageSelect");
+sel.value = `stage${startStage}`;
+elements["#stageSelect"] = sel;
+elements["#progress"] = makeEl("#progress");
+for (const k of ["stage1", "stage2", "stage3", "stage4", "stage5", "stage6", "stage7", "stage8", "settings"]) {
+  elements[`#${k}view`] = makeEl(`#${k}view`);
+}
+
+const confirms = [];
+const posts = [];
+let signalAborted = false;
+let releaseFirstQueueA = null;
+let queueACalls = 0;
+
+function okJson(obj) {
+  return Promise.resolve({ ok: true, status: 200, statusText: "OK", json: () => Promise.resolve(obj) });
+}
+function statusPayload(id, stage) {
+  return {
+    batch_id: id, batch_status: "approved",
+    rollup: {
+      total: 3, done: 1, todo: 1, failed: 0, manual_flag_all: 0, awaiting_discovery: 0, awaiting_capture: 0,
+      captured_all: 0, captured_partial: 1, capture_failed_all: 0, n_captures: 2, n_failed: 0, n_emergent: 0,
+      processed_all: 1, processed_partial: 0, no_usable_text_any: 0, n_docs: 2, n_usable: 2, n_not_usable: 0,
+    },
+    districts: [], hosts: [], cms: [], sources: [], job: null,
+  };
+}
+
+const sandbox = {
+  console, setTimeout, clearTimeout, AbortController,
+  setInterval: () => 1, clearInterval: () => {},
+  CSS: { escape: (s) => s },
+  alert: () => {},
+  confirm: (m) => { confirms.push(m); return true; },
+  fetch: (url, opts) => {
+    const method = (opts && opts.method) || "GET";
+    if (method === "POST") { posts.push(url); return okJson({ started: true }); }
+    if (url === "/api/queue") {
+      return okJson([
+        { batch_id: "batch_A", batch_type: "first-run", status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
+        { batch_id: "batch_B", batch_type: "first-run", status: "approved", n_districts: 3, nces_year: "2024-25", progress: {} },
+      ]);
+    }
+    if (url === "/api/queue/batch_A") {
+      queueACalls++;
+      if (queueACalls === 1) {
+        if (opts && opts.signal && opts.signal.addEventListener) {
+          opts.signal.addEventListener("abort", () => { signalAborted = true; }, { once: true });
+        }
+        return new Promise((r) => {
+          releaseFirstQueueA = () => r(okJson({ batch_id: "batch_A", batch_type: "first-run", redo_attempted: false }));
+        });
+      }
+      return okJson({ batch_id: "batch_A", batch_type: "first-run", redo_attempted: false });
+    }
+    if (url.startsWith("/api/capture/")) return okJson(statusPayload(url.split("/").pop(), 3));
+    if (url.startsWith("/api/process/")) return okJson(statusPayload(url.split("/").pop(), 4));
+    throw new Error("Unexpected fetch: " + method + " " + url);
+  },
+  document: {
+    createElement: () => makeEl("div"),
+    querySelector: (s) => elements[s] || null,
+    querySelectorAll: (s) => {
+      const m = /^#(s[34]-list) \.q-batch$/.exec(s);
+      if (m) return (elements[`#${m[1]}`] && elements[`#${m[1]}`].children) || [];
+      return [];
+    },
+  },
+  window: {},
+};
+sandbox.window = sandbox;
+sandbox.window.fidelityTriagePanel = () => {};
+sandbox.window.attributionPanel = () => {};
+sandbox.window.progressBadge = () => "<span>prog</span>";
+sandbox.window.outcomeBadge = (x) => `<span>${x}</span>`;
+
+vm.createContext(sandbox);
+vm.runInContext(fs.readFileSync(path.join(staticDir, "common.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.join(staticDir, "gate1.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.join(staticDir, "stage3.js"), "utf8"), sandbox);
+vm.runInContext(fs.readFileSync(path.join(staticDir, "stage4.js"), "utf8"), sandbox);
+
+const tick = (ms = 10) => new Promise((r) => setTimeout(r, ms));
+const extra = {};
+
+(async () => {
+  await tick();
+  const startRows = elements[`#s${startStage}-list`].children;
+  await startRows[0].onclick();
+  const origBtn = elements[`#s${startStage}-run`];
+  const pRun = origBtn.onclick();
+  await tick();
+
+  // Switch away via gate1.js's real #stageSelect change listener
+  sel.value = `stage${otherStage}`;
+  sel.dispatchEvent("change");
+  await tick();
+  const otherRows = elements[`#s${otherStage}-list`].children;
+  await otherRows[1].onclick();
+
+  if (cfg.mode === "leave_only") {
+    releaseFirstQueueA();
+    await pRun;
+  } else if (cfg.mode === "leave_and_return") {
+    // Switch back BEFORE releasing the old lookup
+    sel.value = `stage${startStage}`;
+    sel.dispatchEvent("change");
+    await tick();
+    const returnedBtn = elements[`#s${startStage}-run`];
+    extra.disabledOnReturn = returnedBtn.disabled;
+    releaseFirstQueueA();
+    await pRun;
+    extra.confirmsAfterOldRelease = confirms.length;
+    extra.postsAfterOldRelease = posts.length;
+    // Fresh click on the restored control must still work
+    await returnedBtn.onclick();
+  }
+
+  process.stdout.write(JSON.stringify({ confirms, posts, signalAborted, extra }));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+
+
+@pytest.mark.parametrize("start_stage,endpoint", [(3, "capture"), (4, "process")])
+def test_view_exit_invalidates_pending_run_and_restores_control_on_return(start_stage, endpoint):
+    """Finding 1 regression: switching stages via gate1.js applyView invalidates a pending Run
+    lookup in both directions, prevents revival if the user returns before it settles, and
+    restores a still-eligible control on return."""
+    leave_only = json.loads(subprocess.run(
+        ["node", "-e", _VIEW_SWITCH_VM_DRIVER, json.dumps({
+            "staticDir": str(STATIC), "startStage": start_stage, "mode": "leave_only",
+        })],
+        capture_output=True, text=True, check=True, timeout=15,
+    ).stdout)
+    assert leave_only["signalAborted"] is True
+    assert leave_only["confirms"] == []
+    assert leave_only["posts"] == []
+
+    leave_return = json.loads(subprocess.run(
+        ["node", "-e", _VIEW_SWITCH_VM_DRIVER, json.dumps({
+            "staticDir": str(STATIC), "startStage": start_stage, "mode": "leave_and_return",
+        })],
+        capture_output=True, text=True, check=True, timeout=15,
+    ).stdout)
+    assert leave_return["signalAborted"] is True
+    assert leave_return["extra"]["disabledOnReturn"] is False
+    assert leave_return["extra"]["confirmsAfterOldRelease"] == 0
+    assert leave_return["extra"]["postsAfterOldRelease"] == 0
+    assert len(leave_return["confirms"]) == 1
+    assert leave_return["posts"] == [f"/api/{endpoint}/batch_A/run"]

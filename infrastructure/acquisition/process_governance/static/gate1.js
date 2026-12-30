@@ -21,8 +21,16 @@
                   stage6: $g("#stage6view"), stage7: $g("#stage7view"), stage8: $g("#stage8view"),
                   settings: $g("#settingsview") };
   let loaded1 = false;
+  let activeView = null;
+  function leaveView(prev) {
+    if (!prev) return;
+    const hook = window["leave" + prev[0].toUpperCase() + prev.slice(1)];
+    if (typeof hook === "function") hook();
+  }
   function applyView() {
     const which = sel.value;
+    if (activeView && activeView !== which) leaveView(activeView);
+    activeView = which;
     Object.entries(VIEWS).forEach(([k, el]) => { if (el) el.classList.toggle("hidden", k !== which); });
     if (prog) prog.style.display = which === "stage5" ? "" : "none";   // the labeled-count is Stage-5 only
     // #156: render the shell ONCE, but re-fetch the batch list on EVERY show — else a batch created

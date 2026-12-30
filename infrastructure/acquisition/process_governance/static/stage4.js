@@ -13,6 +13,7 @@
   let POLL = null;      // poll timer while a run is in flight
   let inited = false;
   let PENDING_RUN = null;   // single in-flight Run confirmation for this pane
+  let VIEW_GEN = 0;         // incremented on view exit so leaving/returning cannot revive a click
   const DETAIL_LOOKUP_TIMEOUT_MS = 3000;
 
   function cancelPendingRun() {
@@ -24,6 +25,7 @@
 
   function isPendingRunValid(pending) {
     if (!pending || PENDING_RUN !== pending) return false;
+    if (VIEW_GEN !== pending.viewGen) return false;
     if (CURRENT !== pending.batchId) return false;
     const btn = pending.btn;
     if (!btn || !btn.isConnected) return false;
@@ -32,6 +34,12 @@
     if (btn.dataset.eligible !== "1") return false;
     return true;
   }
+
+  window.leaveStage4 = function () {
+    if (PENDING_RUN && PENDING_RUN.submitted) return;   // a sent start request is not a pending click
+    VIEW_GEN++;
+    cancelPendingRun();   // the button stays disabled until this pane's next status render
+  };
 
 
   window.initStage4 = function () {
@@ -203,7 +211,7 @@
     } else {
       existing = "Batch redo mode could not be checked — eligible districts will run according to this batch's server settings.";
     }
-    return `Run Stage 4 processing for batch ${batchId}?\n\nRuns every local text harvester (pdftotext, pdfplumber, camelot) and OCR (tesseract) against each captured page — fast, free, local. ${existing} Runs in the background — progress streams here.`;
+    return `Run Stage 4 processing for batch ${batchId}?\n\nRuns local text extraction and OCR where applicable on successful captures. ${existing} Runs in the background — progress streams here.`;
   }
 
   function fetchQueueDetail(id, controller, timeoutMs) {
@@ -243,7 +251,7 @@
 
     btn.disabled = true;
     const controller = typeof AbortController === "function" ? new AbortController() : null;
-    const pending = { batchId: id, btn, controller };
+    const pending = { batchId: id, btn, controller, viewGen: VIEW_GEN };
     PENDING_RUN = pending;
 
     const release = (reenable) => {
@@ -262,6 +270,7 @@
     if (!confirm(processConfirmCopy(id, redoAttempted))) { release(true); return; }
     if (!isPendingRunValid(pending)) { release(false); return; }
 
+    pending.submitted = true;
     try { await api(`/api/process/${id}/run`, postJSON({ actor: currentActor() })); }
     catch (e) {
       release(true);
