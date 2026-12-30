@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Dated baseline: carries its own copies of the predicates (summed errors and all facts).
 """#717 — gate@6 has no already-extracted delta: how much does re-dispatch re-buy?
 
 READ-ONLY. Rerunnable. Imports the LIVE composition function

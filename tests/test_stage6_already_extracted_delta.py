@@ -21,6 +21,7 @@ monkeypatched); the predicate's own tests drive a fake session against real rece
 what it must get right is the receipt/DB JOIN rather than any SQL dialect.
 """
 import json
+from pathlib import Path
 
 import pytest
 
@@ -36,11 +37,11 @@ REASON = BR.ALREADY_EXTRACTED_REASON
 # the predicate itself — a fake session over real receipts on disk
 # --------------------------------------------------------------------------------------
 class _FakeSession:
-    """Answers the module's two statements by identity. Rows mirror the real column order:
-    runs = (handoff_hash, n_errors, path); facts = (rec_key, source_file)."""
+    """Expand the single-run fixtures to include the retry columns."""
 
     def __init__(self, runs, facts):
-        self._runs, self._facts = runs, facts
+        self._runs = [(hh, errors, path, 1, errors, None) for hh, errors, path in runs]
+        self._facts = facts
 
     def execute(self, stmt, params=None):
         return self._runs if stmt is XD._RUNS_SQL else self._facts
@@ -54,6 +55,84 @@ def _write_receipt(root, handoff_hash, district_id, reps, decision="send"):
         "districts": [{"district_id": district_id, "records": [
             {"rec_key": rk, "decision": decision, "reps": [{"file": f}]} for rk, f in reps]}]}))
     return path
+
+
+@pytest.mark.govdb
+def test_single_run_delta_matches_92472cc(gov_session, tmp_path):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    for hh, errors in (("clean", 0), ("failed", 1), ("missing", 0)):
+        reps = [(hh, "fact.txt"), (hh, "empty.txt")]
+        if hh != "missing":
+            _write_receipt(tmp_path, hh, "D", reps)
+        pd = {"district_id": "D", "telemetry": {"errors": errors},
+              "reps": [{"rec_key": hh, "file": "fact.txt"}],
+              "skipped_reps": [{"rec_key": hh, "file": "empty.txt"}],
+              "accepted": [], "unresolved": [{"rec_key": hh, "source_file": "fact.txt"}]}
+        result = {"handoff_hash": hh, "districts": {"D": pd}}
+        R7.persist_run_session(gov_session, result, receipt_path=R7.write_receipt(result, root=tmp_path))
+
+    # Canonical bytes from 92472cc, including its credit for a clean single run's skipped page.
+    actual = XD.already_extracted_reps(gov_session, "D", root=tmp_path)
+    assert json.dumps(sorted(actual)).encode() == (
+        b'[["clean", "empty.txt"], ["clean", "fact.txt"], '
+        b'["failed", "fact.txt"], ["missing", "fact.txt"]]')
+
+
+@pytest.mark.govdb
+def test_clean_retry_credits_only_processed_reps(gov_session, tmp_path, monkeypatch):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+    from tests.test_stage7_mode_stability import MS, _fact, _group, _wire
+
+    groups = [_group(i) for i in range(8)]
+    sent = [(g["rec_key"], g["file"]) for g in groups]
+    _write_receipt(tmp_path, "retry", "D", sent)
+    monkeypatch.setattr(R7, "_stage7_capture_receipt", lambda *a: None)
+    monkeypatch.setattr(XD.paths, "DATA_ROOT", tmp_path)
+
+    def attempt(folder):
+        pd = R7._run_district("D", "Dville", groups, {}, None, use_judge=False,
+                              early_exit_bands={"elementary"}, ms_params=MS)
+        path = R7.write_district_receipt(pd, "retry", root=tmp_path / folder)
+        R7.persist_run_session(gov_session, {"handoff_hash": "retry", "districts": {"D": pd}},
+                               receipt_path=path)
+        return pd
+
+    def unreadable(*args):
+        raise OSError("before voter call")
+
+    _wire(monkeypatch, [[_fact(i, 390)] for i in range(8)])
+    with monkeypatch.context() as m:
+        m.setattr(R7, "resolve_content", unreadable)
+        first = attempt("first")
+    assert first["telemetry"]["errors"] == 8 and first["telemetry"]["calls"] == 0
+    retry = attempt("second")
+    assert retry["telemetry"]["errors"] == 0 and len(retry["skipped_reps"]) == 3
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == set(sent[:5])
+
+
+@pytest.mark.govdb
+@pytest.mark.parametrize("errors", [0, 1])
+def test_zero_yield_retry_uses_page_identity_or_falls_back_to_sum(gov_session, tmp_path, errors):
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    sent = [("r", "a"), ("r", "b")]
+    _write_receipt(tmp_path, "retry", "D", sent)
+    pd = {"district_id": "D", "accepted": [], "unresolved": [], "telemetry": {"errors": errors}}
+    result = {"handoff_hash": "retry", "districts": {"D": pd}}
+    R7.persist_run_session(gov_session, result)
+    pd.update(telemetry={"errors": 0}, reps=[{"rec_key": "r", "file": "b"}],
+              skipped_reps=[{"rec_key": "r", "file": "a"}])
+    path = R7.write_receipt(result, root=tmp_path)
+    R7.persist_run_session(gov_session, result, receipt_path=path)
+    R7.persist_run_session(gov_session, dict(result, run_kind="probe"))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {("r", "b")}
+    baseline = set() if errors else set(sent)
+    for bad in ("{", "{}", json.dumps(dict(result, handoff_hash="other"))):
+        Path(path).write_text(bad)
+        assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == baseline
+    Path(path).unlink()
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == baseline
 
 
 def test_clean_run_subtracts_every_rep_it_sent(tmp_path):
