@@ -15,6 +15,14 @@ from unittest.mock import Mock
 import pytest
 from sqlalchemy import text
 
+# On an empty governance DB, init_precious_schema needs every stage model registered
+# before create_all so its migrations have tables to alter, even when this file runs alone.
+import infrastructure.acquisition.stage1_queue.models  # noqa: F401
+import infrastructure.acquisition.stage5_filter.models  # noqa: F401
+import infrastructure.acquisition.stage6_handoff.models  # noqa: F401
+import infrastructure.acquisition.stage6_handoff.draft_models  # noqa: F401
+import infrastructure.acquisition.stage7_extract.models  # noqa: F401
+import infrastructure.acquisition.stage8_aggregate.models  # noqa: F401
 from infrastructure.acquisition.common import db as gdb
 from tests import benchmark_seed as BSEED
 from infrastructure.acquisition.stage8_aggregate import approval as APV
@@ -103,9 +111,10 @@ def _cleanup():
         # benchmark-guard test seeds a batch/batch_district row (tolerate missing tables on a fresh DB)
         for tbl, col in (("batch_district", "batch_id"), ("batch", "batch_id")):
             try:
-                gs.execute(text(f"DELETE FROM {tbl} WHERE {col} = 'zz_bench_test'"))
+                with gs.begin_nested():   # a missing table must not undo the deletes above (#1351)
+                    gs.execute(text(f"DELETE FROM {tbl} WHERE {col} = 'zz_bench_test'"))
             except Exception:
-                gs.rollback()
+                pass
         # #619 provenance-guard tests seed the record/capture + dispatch/extraction/fact chain
         for sql, params in (
                 ("DELETE FROM school_fact WHERE district_id = ANY(:d)", {"d": list(dids)}),
@@ -114,9 +123,10 @@ def _cleanup():
                 ("DELETE FROM record WHERE district_id = ANY(:d)", {"d": list(dids)}),
                 ("DELETE FROM capture WHERE district_id = ANY(:d)", {"d": list(dids)})):
             try:
-                gs.execute(text(sql), params)
+                with gs.begin_nested():
+                    gs.execute(text(sql), params)
             except Exception:
-                gs.rollback()
+                pass
 
 
 def _bell_rows(did):
@@ -648,8 +658,6 @@ def test_benchmark_dispatch_refuses_even_with_production_reps(env, monkeypatch):
 
     This is precisely the case arm 2 CANNOT see — a Council Lab A/B composed entirely of production
     reps carries no rep-level signal at all — which is why the guard has two arms and not one."""
-    from infrastructure.acquisition.stage6_handoff import models as M6   # noqa: F401 (register)
-    from infrastructure.acquisition.stage7_extract import models as M7   # noqa: F401 (register)
     _seed_rep(env, f"{env}:cleanrep2", "cleanrep2", "discovered")
     with gdb.session_scope() as gs:
         gdb.init_precious_schema()
