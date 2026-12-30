@@ -101,14 +101,19 @@ def test_clean_retry_credits_only_processed_reps(gov_session, tmp_path, monkeypa
     def unreadable(*args):
         raise OSError("before voter call")
 
-    _wire(monkeypatch, [[_fact(i, 390)] for i in range(8)])
+    # Page 0 is read and yields nothing: 92472cc cannot credit it (no fact, summed errors > 0) and
+    # the rejected latest-run rule would also credit the skipped pages, so both rules fail here.
+    _wire(monkeypatch, [[]] + [[_fact(i, 390)] for i in range(1, 8)])
     with monkeypatch.context() as m:
         m.setattr(R7, "resolve_content", unreadable)
         first = attempt("first")
     assert first["telemetry"]["errors"] == 8 and first["telemetry"]["calls"] == 0
     retry = attempt("second")
-    assert retry["telemetry"]["errors"] == 0 and len(retry["skipped_reps"]) == 3
-    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == set(sent[:5])
+    read = {(r["rec_key"], r["file"]) for r in retry["reps"]}
+    skipped = {(r["rec_key"], r["file"]) for r in retry["skipped_reps"]}
+    assert retry["telemetry"]["errors"] == 0 and skipped and sent[0] in read
+    assert read | skipped == set(sent) and not read & skipped
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == read
 
 
 @pytest.mark.govdb
@@ -459,3 +464,51 @@ def test_runs_sql_does_not_fan_out_on_a_same_hash_redispatch(gov_session):
     rows = list(gov_session.execute(XD._RUNS_SQL, {"d": "ZZ908"}))
     assert len(rows) == 1
     assert rows[0][1] == 1        # a bare join doubles this across the two same-hash handoff rows
+
+
+def _two_runs(gov_session, tmp_path, first, second, *, sent=(("r", "a"), ("r", "b"))):
+    """Two production runs of one handoff: each is (errors, reps read, files that left a fact)."""
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+
+    _write_receipt(tmp_path, "h", "D", list(sent))
+    paths_ = []
+    for n, (errors, read, facts) in enumerate((first, second)):
+        pd = {"district_id": "D", "telemetry": {"errors": errors},
+              "reps": [{"rec_key": k, "file": f} for k, f in read],
+              "skipped_reps": [{"rec_key": k, "file": f} for k, f in sent if (k, f) not in read],
+              "accepted": [], "unresolved": [{"rec_key": k, "source_file": f} for k, f in facts]}
+        result = {"handoff_hash": "h", "districts": {"D": pd}}
+        paths_.append(R7.write_receipt(result, root=tmp_path / str(n)))
+        R7.persist_run_session(gov_session, result, receipt_path=paths_[-1])
+    return paths_
+
+
+@pytest.mark.govdb
+def test_a_replay_receipt_is_never_read_as_a_clean_retry(gov_session, tmp_path):
+    """#716 replays an errored run as a newer production row with zero errors and every rep,
+    failed ones included. It is not a run: the summed-error rule must still apply (#1377 review)."""
+    a, b = ("r", "a"), ("r", "b")
+    _, replay = _two_runs(gov_session, tmp_path, (1, [a, b], [b]), (0, [a, b], []))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {a, b}   # a genuine clean retry
+    doc = json.loads(Path(replay).read_text())
+    doc["districts"]["D"]["reaggregated_from"] = "extraction_h_D_x.json"
+    Path(replay).write_text(json.dumps(doc))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {b}      # only what left a fact
+
+
+@pytest.mark.govdb
+def test_an_errored_latest_run_keeps_credit_an_earlier_run_earned(gov_session, tmp_path):
+    """Run 1 clean with facts on both pages; run 2 errors after reading one. Narrowing to run 2's
+    reps would drop a fact-proven page and buy it again (#1377 review)."""
+    a, b = ("r", "a"), ("r", "b")
+    _two_runs(gov_session, tmp_path, (0, [a, b], [a, b]), (1, [a], []))
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {a, b}
+
+
+@pytest.mark.govdb
+def test_a_missing_handoff_is_not_replaced_by_the_stage7_receipt(gov_session, tmp_path):
+    a, b = ("r", "a"), ("r", "b")
+    _two_runs(gov_session, tmp_path, (1, [a, b], [b]), (0, [a, b], []))
+    for f in tmp_path.glob("handoff_h_*.json"):
+        f.unlink()
+    assert XD.already_extracted_reps(gov_session, "D", root=tmp_path) == {b}

@@ -21,9 +21,10 @@ SINGLE-RUN BASELINE (measured 2026-08-23; see
     a rep is ALREADY EXTRACTED  <=>  it was sent in a prior production handoff that actually ran,
                                      UNLESS that run errored AND the rep left no fact behind.
 
-For repeated production runs of one district and handoff hash, use the latest run's processed
-reps and error flag. A clean retry can stop early (#120); its handoff alone cannot prove which
-pages it read. Without a usable Stage 7 receipt retain the summed-error baseline (#1377).
+For repeated production runs of one district and handoff hash whose LATEST run is clean, credit
+the reps that run's own Stage 7 receipt says it processed. A clean retry can stop early (#120); its
+handoff alone cannot prove which pages it read. An errored latest run, a #716 replay, or no usable
+receipt keeps the summed-error baseline (#1377).
 
 A `school_fact` row is per-rep PROOF that THAT rep was read successfully, so it outranks the
 run-level error flag. The measurement rejected the simpler "subtract reps from runs with no
@@ -110,7 +111,10 @@ def _sent_reps(path: Path, district_id: str) -> set[tuple[str, str]] | None:
 def _processed_reps(receipt_path: str | None, handoff_hash: str,
                     district_id: str) -> set[tuple[str, str]] | None:
     """Stage 7 writes either a streaming district receipt or a full run. Neither puts
-    mode-stability skips in `reps`; failed attempts can be there, so the error gate still applies."""
+    mode-stability skips in `reps`; failed attempts can be there, so the caller narrows only for a
+    run that recorded no error. A #716 replay is NOT a run: it rebuilds an earlier receipt's reps
+    (failed ones included) and persists zero errors, so it proves nothing about what was read
+    (measured 2026-12-29: the newest row of all 45 multi-row production pairs is a replay)."""
     path = paths.resolve_stage7_receipt(receipt_path)
     if path is None:
         return None
@@ -120,6 +124,8 @@ def _processed_reps(receipt_path: str | None, handoff_hash: str,
             return None
         pd = doc["district"] if "district" in doc else doc["districts"][district_id]
         if pd["district_id"] != district_id or not isinstance(pd["reps"], list):
+            return None
+        if doc.get("reaggregated_from") or pd.get("reaggregated_from"):
             return None
         return {(rep["rec_key"], rep["file"]) for rep in pd["reps"]}
     except (OSError, ValueError, KeyError, TypeError):
@@ -160,11 +166,13 @@ def already_extracted_reps(session, district_id: str, *, root=None) -> set[tuple
     for handoff_hash, n_errors, stored_path, n_runs, latest_errors, receipt_path in runs:
         path = paths.resolve_handoff_file(stored_path, handoff_hash, root)
         sent = _sent_reps(path, district_id) if path else None
-        if n_runs > 1:
+        if n_runs > 1 and sent is not None and latest_errors == 0:
+            # Narrow only for a clean latest run whose own receipt names what it read. An errored
+            # latest run, an unknown sent-set or an unusable receipt keeps the summed-error rule,
+            # which can only cost duplicate spend.
             processed = _processed_reps(receipt_path, handoff_hash, district_id)
             if processed is not None:
-                sent = processed if sent is None else sent & processed
-                n_errors = latest_errors
+                sent, n_errors = sent & processed, 0
         if sent is None:
             # Receipt missing or unreadable: the sent-set is unknown, so fall back to the DB's own
             # per-rep evidence. Costs a little duplicate spend, never strands a district.
