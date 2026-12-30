@@ -101,30 +101,45 @@ async function snapshotVisuals(page) {
     const visibleUrls = all('img, iframe')
       .filter((el) => !el.closest('details:not([open])') && el.checkVisibility())
       .map((el) => el.getAttribute('src'));
-    const primaryCards = all('.card').map((card) => ({
-      head: card.querySelector('.card-head > span:first-child')?.textContent || '',
-      meta: card.querySelector('.card-head .meta')?.textContent || '',
-      src: card.querySelector('img, iframe')?.getAttribute('src') || null,
-    }));
-    const visualReps = all('details.visual-rep').map((det) => ({
-      open: det.open,
-      defaultOpen: det.dataset.defaultOpen,
-      summary: det.querySelector('summary')?.textContent || '',
-      src: det.querySelector('img, iframe')?.getAttribute('src') || null,
-      visible: det.querySelector('img, iframe')?.checkVisibility() || false,
-    }));
+    const primaryCards = all('.card').map((card) => {
+      const media = card.querySelector('img, iframe');
+      const rect = media?.getBoundingClientRect();
+      return {
+        head: card.querySelector('.card-head > span:first-child')?.textContent || '',
+        meta: card.querySelector('.card-head .meta')?.textContent || '',
+        src: media?.getAttribute('src') || null,
+        height: rect ? Math.round(rect.height) : 0,
+        width: rect ? Math.round(rect.width) : 0,
+      };
+    });
+    const visualReps = all('details.visual-rep').map((det) => {
+      const media = det.querySelector('img, iframe');
+      const rect = media?.getBoundingClientRect();
+      return {
+        open: det.open,
+        defaultOpen: det.dataset.defaultOpen,
+        summary: det.querySelector('summary')?.textContent || '',
+        src: media?.getAttribute('src') || null,
+        visible: media?.checkVisibility() || false,
+        height: rect ? Math.round(rect.height) : 0,
+        width: rect ? Math.round(rect.width) : 0,
+        containerWidth: Math.round(det.clientWidth),
+      };
+    });
     const gal = c.querySelector('details.raster-gallery');
     const rasterGallery = gal ? {
       open: gal.open,
       defaultOpen: gal.dataset.defaultOpen,
       imgUrls: [...gal.querySelectorAll('.raster-body img')].map((img) => img.getAttribute('src')),
     } : null;
+    const showAllBtn = c.querySelector('.show-all-reps');
     return {
       visibleUrls,
       primaryCards,
       visualReps,
       rasterGallery,
-      showAllLabel: c.querySelector('.show-all-reps')?.textContent || '',
+      showAllLabel: showAllBtn?.textContent || '',
+      showAllHidden: showAllBtn ? showAllBtn.hidden : true,
     };
   });
 }
@@ -166,6 +181,8 @@ test('html record: renders screenshot by default, demotes print PDF, expands ras
     const allOpen = await snapshotVisuals(page);
     assert.equal(allOpen.visualReps[0].open, true);
     assert.equal(allOpen.visualReps[0].visible, true);
+    assert.equal(allOpen.visualReps[0].height, 540);
+    assert.equal(allOpen.visualReps[0].width, allOpen.visualReps[0].containerWidth);
     assert.equal(allOpen.showAllLabel, 'collapse to defaults');
 
     await page.click('#center .show-all-reps');
@@ -174,6 +191,17 @@ test('html record: renders screenshot by default, demotes print PDF, expands ras
     assert.equal(reset.visualReps[0].visible, false);
     assert.equal(reset.rasterGallery.open, false);
     assert.deepEqual(reset.visibleUrls, ['/files/d1/h1/page.png']);
+
+    // Compare demoted PDF viewer sizing with a primary PDF viewer in the same viewport.
+    await page.evaluate((d) => window.renderCenter(d), makeRecord('pdf', [
+      rep('capture:bin', 'original.pdf', 'pdf'),
+    ], false));
+    const primaryPdf = await snapshotVisuals(page);
+    assert.equal(primaryPdf.primaryCards[0].height, 540);
+    assert.equal(allOpen.visualReps[0].height, primaryPdf.primaryCards[0].height);
+    assert.ok(allOpen.visualReps[0].width >= primaryPdf.primaryCards[0].width);
+    // Card-only layout with no disclosures hides the no-op show-all button.
+    assert.equal(primaryPdf.showAllHidden, true);
   });
 });
 
@@ -223,40 +251,92 @@ test('html record: page bookmark opens enclosing details.visual-rep before steer
     const beforeClick = await page.evaluate(() => {
       const i = document.querySelector('#center iframe[data-pdf-view]');
       const det = i.closest('details.visual-rep');
-      return { src: i.src, open: det.open, visible: i.checkVisibility(), defaultOpen: det.dataset.defaultOpen };
+      const btn = document.querySelector('#center .show-all-reps');
+      return {
+        src: i.src,
+        open: det.open,
+        visible: i.checkVisibility(),
+        defaultOpen: det.dataset.defaultOpen,
+        showAllLabel: btn.textContent,
+        showAllHidden: btn.hidden,
+      };
     });
     assert.equal(beforeClick.open, false);
     assert.equal(beforeClick.visible, false);
     assert.equal(beforeClick.defaultOpen, '0');
+    assert.equal(beforeClick.showAllLabel, 'show all reps');
+    assert.equal(beforeClick.showAllHidden, false);
 
     await page.click('#center .dn-chip[data-page]');
     const afterClick = await page.evaluate(() => {
       const i = document.querySelector('#center iframe[data-pdf-view]');
       const det = i.closest('details.visual-rep');
       const pre = document.querySelector('#center pre.text');
+      const btn = document.querySelector('#center .show-all-reps');
       return {
         src: i.src,
         open: det.open,
         visible: i.checkVisibility(),
+        height: Math.round(i.getBoundingClientRect().height),
         defaultOpen: det.dataset.defaultOpen,
         scrollTop: pre.scrollTop,
+        showAllLabel: btn.textContent,
+        showAllHidden: btn.hidden,
       };
     });
     assert.equal(afterClick.open, true);
     assert.equal(afterClick.visible, true);
+    assert.equal(afterClick.height, 540);
     assert.equal(afterClick.defaultOpen, '0');
     assert.match(afterClick.src, /page\.pdf#page=2$/);
     assert.ok(afterClick.scrollTop > 0);
+    assert.equal(afterClick.showAllLabel, 'collapse to defaults');
+    assert.equal(afterClick.showAllHidden, false);
 
     // Restoring defaults closes the disclosure again because data-default-open remained "0".
     await page.click('#center .show-all-reps');
     const afterReset = await page.evaluate(() => {
       const i = document.querySelector('#center iframe[data-pdf-view]');
       const det = i.closest('details.visual-rep');
-      return { open: det.open, visible: i.checkVisibility() };
+      const btn = document.querySelector('#center .show-all-reps');
+      return { open: det.open, visible: i.checkVisibility(), showAllLabel: btn.textContent };
     });
     assert.equal(afterReset.open, false);
     assert.equal(afterReset.visible, false);
+    assert.equal(afterReset.showAllLabel, 'show all reps');
+
+    // Manual summary click on the only closed disclosure also syncs the toggle label.
+    await page.click('#center details.visual-rep > summary');
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 0)));
+    const afterManual = await snapshotVisuals(page);
+    assert.equal(afterManual.visualReps[0].open, true);
+    assert.equal(afterManual.showAllLabel, 'collapse to defaults');
+
+    // With another closed disclosure present, bookmark open keeps "show all reps" until all are open.
+    const withRaster = makeRecord('html', [
+      rep('capture:png', 'page.png', 'image'),
+      rep('capture:pdf', 'page.pdf', 'pdf'),
+      rep('raster', 'raster_p-1.png', 'image'),
+      rep('pdftotext', 'long.txt', 'text'),
+    ], false);
+    await page.evaluate((d) => window.renderCenter(d), withRaster);
+    await page.click('#center .dn-chip[data-page]');
+    const bmWithClosed = await snapshotVisuals(page);
+    assert.equal(bmWithClosed.visualReps[0].open, true);
+    assert.equal(bmWithClosed.rasterGallery.open, false);
+    assert.equal(bmWithClosed.showAllLabel, 'show all reps');
+
+    await page.click('#center .show-all-reps');
+    const expandedAll = await snapshotVisuals(page);
+    assert.equal(expandedAll.visualReps[0].open, true);
+    assert.equal(expandedAll.rasterGallery.open, true);
+    assert.equal(expandedAll.showAllLabel, 'collapse to defaults');
+
+    await page.click('#center .show-all-reps');
+    const collapsedAll = await snapshotVisuals(page);
+    assert.equal(collapsedAll.visualReps[0].open, false);
+    assert.equal(collapsedAll.rasterGallery.open, false);
+    assert.equal(collapsedAll.showAllLabel, 'show all reps');
 
     // Multiple PDFs: bookmark click must abstain from steering or opening either disclosure.
     const multiPdf = makeRecord('html', [

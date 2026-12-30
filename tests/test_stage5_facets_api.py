@@ -196,9 +196,10 @@ def test_dn_esc_escapes_quotes(app_js):
 
 
 def test_content_adaptive_defaults_present_in_console(app_js):
-    """UI-visibility regression (#522): the center pane's DEFAULT view must be the evidence the machine
-    used — classification-driven open states, rasters demoted to one collapsed gallery, the source PDF as
-    the default visual, and the full raw set one click away (show-all). Guards each from silently vanishing."""
+    """UI-visibility regression (#522/#676): the center pane's DEFAULT view must be the evidence the machine
+    used — classification-driven open states, default visual selected by record kind via planVisuals, rasters
+    demoted to one collapsed gallery (except on visual_text_gap or a raster-only image record), and the full
+    raw set one click away (show-all). Guards each from silently vanishing."""
     from pathlib import Path
     repo = Path(__file__).resolve().parent.parent
     js = app_js
@@ -208,7 +209,7 @@ def test_content_adaptive_defaults_present_in_console(app_js):
     assert "raster-gallery" in js and "what the OCR/vision model saw" in js, \
         "per-page rasters must be demoted to one collapsed, labeled gallery (machine input, not human)"
     assert 'gal.addEventListener("toggle"' in js, "the raster gallery must fill lazily on first open"
-    assert 'data-pdf-view' in js, "the source PDF (embedded viewer) must be the default visual"
+    assert 'data-pdf-view' in js, "the embedded PDF viewer hook (data-pdf-view) must exist"
     assert "show-all-reps" in js and "collapse to defaults" in js, \
         "the full raw set must stay one click away — nothing removed"
     assert "function planVisuals" in js and "planVisuals(d.kind, reps, s.visual_text_gap)" in js and "visual-rep" in js, \

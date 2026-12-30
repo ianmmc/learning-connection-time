@@ -1413,8 +1413,11 @@ event worth a fresh flag.
   `DEFAULT_DETECTOR_PARAMS`). **#522** (PR #536) — **content-adaptive center-pane defaults**: the
   evidence classification drives the default open states (densest + unique-adders + instructional/
   period-phrasing carriers open; ⊆-densest collapsed; never removed — show-all restores everything);
-  rasters demoted to one lazy gallery; the source-PDF iframe is the default visual, steered to a
-  bookmark's page via pdftotext's `\f` separators; a hidden-evidence pointer guards the collapse rules
+  rasters demoted to one lazy gallery (auto-opened only on `visual_text_gap` or a raster-only `image`
+  record with no primary visual); the default visual follows `record.kind` (#676: full-page screenshot
+  for `html` with derived print-to-PDF demoted, source PDF for `pdf` and PDF-bearing `drive_export`,
+  source image for `image`), with `\f`-page-mapped bookmarks steering the PDF viewer (revealing a demoted
+  viewer first); a hidden-evidence pointer guards the collapse rules
   (scope: the client-checkable detector surface — documented in-code). Guardrail across the trio: the
   default view never silently contradicts the score. See `STAGE5_FILTER_DESIGN.md` §8 + Change log.
 - **Stage 6** — routing / release; **BUILT to the seam (REQ-101, merged 2026-06-30; console REDESIGNED

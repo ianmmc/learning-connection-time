@@ -562,7 +562,8 @@ async function renderCenter(d) {
   // VISUAL LAST — for confirming structure / catching an image-only target (→ needs vision).
   // #522/#676: default visual follows the RECORD's kind (planVisuals): source PDF for pdf/drive_export,
   // full-page screenshot for html (with page.pdf demoted as a derived print rendering), source image
-  // for image; per-page rasters stay a collapsed machine-artifact gallery unless visual_text_gap fires.
+  // for image; per-page rasters stay a collapsed machine-artifact gallery unless visual_text_gap fires
+  // (or an image record has no primary visual other than its rasters).
   const vp = planVisuals(d.kind, reps, s.visual_text_gap);
   const visualBody = (item) => {
     const url = fileUrl(d, item.rep.filename);
@@ -579,7 +580,7 @@ async function renderCenter(d) {
       ${visualBody(item)}</details>`;
   });
   if (vp.rasters.length) {
-    // Auto-open when visual_text_gap fires — the one case where the visuals may be the ONLY evidence.
+    // Auto-open when visual_text_gap fires or when a raster-only image record has no other primary visual.
     // Body fills lazily on first open (up to 258 rasters measured — no eager DOM/network cost).
     html += `<details ${vp.rastersOpen ? "open" : ""} class="raster-gallery"><summary>what the OCR/vision model saw — ${vp.rasters.length} page raster(s) (machine input, not for human review)</summary><div class="raster-body"></div></details>`;
   }
@@ -600,16 +601,21 @@ async function renderCenter(d) {
   // Every details carries data-default-open (stamped at render; refined by applyEvidenceDefaults once
   // bodies load) so "collapse to defaults" restores the computed default, not just closes everything.
   // c.dataset.showAll records a live "show all reps" so the async classification never fights the user.
-  c.querySelectorAll("details").forEach((el) => { el.dataset.defaultOpen = el.open ? "1" : "0"; });
+  c.querySelectorAll("details").forEach((el) => {
+    el.dataset.defaultOpen = el.open ? "1" : "0";
+    el.addEventListener("toggle", () => syncShowAll(c));
+  });
   delete c.dataset.showAll;
   const showAllBtn = c.querySelector(".show-all-reps");
   if (showAllBtn) showAllBtn.onclick = () => {
-    const all = [...c.querySelectorAll("details")];
-    const anyClosed = all.some((el) => !el.open);
-    all.forEach((el) => { el.open = anyClosed ? true : el.dataset.defaultOpen === "1"; });
-    if (anyClosed) c.dataset.showAll = "1"; else delete c.dataset.showAll;
-    showAllBtn.textContent = anyClosed ? "collapse to defaults" : "show all reps";
+    const action = syncShowAll(c);
+    if (!action) return;
+    const expand = action === "expand";
+    c.querySelectorAll("details").forEach((el) => { el.open = expand ? true : el.dataset.defaultOpen === "1"; });
+    if (expand) c.dataset.showAll = "1"; else delete c.dataset.showAll;
+    syncShowAll(c);
   };
+  syncShowAll(c);
   // Lazy-load text bodies, then compute the per-rep SIGNAL-LEVEL "unique contribution" (times in this rep
   // that the densest rep lacks) — so you never re-read a rep that adds nothing, but never miss one that does.
   const bodies = {};
@@ -626,6 +632,18 @@ async function renderCenter(d) {
   }));
   if (CURRENT !== myRecKey) return;   // re-check: the Promise.all body-fetches could also have been outrun
   applyEvidenceDefaults(c, annotateUniqueTimes(c, bodies, ordered));
+}
+
+function syncShowAll(c) {
+  const btn = c && c.querySelector(".show-all-reps");
+  if (!btn) return null;
+  const all = [...c.querySelectorAll("details")];
+  const anyClosed = all.some((el) => !el.open);
+  const anyDiffers = all.some((el) => el.open !== (el.dataset.defaultOpen === "1"));
+  const action = anyClosed ? "expand" : (anyDiffers ? "collapse" : null);
+  btn.hidden = !action;
+  if (action) btn.textContent = action === "expand" ? "show all reps" : "collapse to defaults";
+  return action;
 }
 
 // In-window (07:00–16:00) clock times in a text, as a set of canonical "h:mm(a/p)" strings.
@@ -708,6 +726,7 @@ function applyEvidenceDefaults(c, classes) {
     return evidence && det && !det.open;
   });
   c.querySelector(".evidence-pointer")?.remove();
+  syncShowAll(c);
   if (!hidden.length) return;
   const strip = document.createElement("div");
   strip.className = "evidence-pointer";
@@ -719,7 +738,7 @@ function applyEvidenceDefaults(c, classes) {
   c.querySelector(".rec-header").after(strip);
   strip.querySelectorAll("[data-ev]").forEach((b) => b.onclick = () => {
     const det = dets.get(b.dataset.ev);
-    if (det) { det.open = true; det.dataset.defaultOpen = "1"; det.scrollIntoView({ behavior: "smooth", block: "start" }); }
+    if (det) { det.open = true; det.dataset.defaultOpen = "1"; syncShowAll(c); det.scrollIntoView({ behavior: "smooth", block: "start" }); }
   });
 }
 
@@ -968,7 +987,7 @@ function renderDensityNav(pre, text, sig, W) {
       const views = document.querySelectorAll("#center iframe[data-pdf-view]");
       if (views.length === 1) {
         const det = views[0].closest("details.visual-rep");
-        if (det) det.open = true;   // reveal a demoted PDF viewer before steering (preserves data-default-open)
+        if (det) { det.open = true; syncShowAll(det.closest("#center")); }   // reveal a demoted PDF viewer before steering (preserves data-default-open)
         views[0].src = views[0].src.split("#")[0] + "#page=" + c.dataset.page;
       }
     }
