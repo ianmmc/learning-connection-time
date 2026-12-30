@@ -13,6 +13,8 @@
 
 
   // lazy-init from the shared switcher (gate1.js) on first show; guard re-entry
+  window.leaveStage2 = function () { stopPoll(); };   // a hidden pane does not poll; initStage2 resumes it
+
   window.initStage2 = function () {
     if (!inited) { inited = true; renderShell(); }
     loadBatches();   // re-fetch on every show, so a batch approved later in Stage 1 appears here
@@ -47,7 +49,7 @@
     // Stage-contextual badge: a draft can't be discovered (show it as a blocker); else this batch's
     // Stage-2 progress fraction — not the stale gate@1 "approved".
     const badge = b.status === "approved"
-      ? window.progressBadge(b.progress, "stage2")
+      ? window.progressBadge(b.progress, "stage2", b.run_in_flight)
       : window.LCT.statusBadge(b.status);   // #198 review: shared tone (abandoned -> red, not draft-neutral)
     el.innerHTML = `<div class="q-batch-top"><span class="q-batch-id">${esc(b.batch_id)}</span>${badge}</div>
       <div class="q-batch-meta">${esc(b.batch_type)} · ${b.n_districts} district${b.n_districts === 1 ? "" : "s"} · ${esc(b.nces_year)}</div>`;
@@ -61,10 +63,14 @@
     document.querySelectorAll("#s2-list .q-batch").forEach((x) => x.classList.toggle("active", x.dataset.id === id));
     let s;
     try { s = await api(`/api/discover/${id}`); }
-    catch (e) { $g("#s2-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
+    catch (e) {
+      if (CURRENT === id) { stopPoll(); $g("#s2-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
+      return;
+    }
+    if (CURRENT !== id) return;   // ignore stale status response if selection changed
     renderDetail(s);
     // keep polling while a run is in flight; otherwise stop
-    if (s.job && s.job.state === "running") startPoll(); else stopPoll();
+    if (s.run_in_flight) startPoll(); else stopPoll();
   }
 
   // Per-district badge via the shared label map (outcomes.js) — `done` shows the discovery outcome,
@@ -74,19 +80,20 @@
   function renderDetail(s) {
     const r = s.rollup;
     const approved = s.batch_status === "approved";
-    const running = s.job && s.job.state === "running";
+    const running = s.run_in_flight;
+    const runningLabel = s.job?.state === "running" ? "Discovery running…" : "Batch running…";
     const canRun = approved && r.todo > 0 && !running;
 
     let actionHtml;
     if (s.batch_status === "abandoned") actionHtml = `<span class="s2-note">This batch is abandoned (retired at gate@1) — it never runs.</span>`;   // #198 review
     else if (!approved) actionHtml = `<span class="s2-note">Approve this batch at gate@1 (Stage&nbsp;1) before discovery.</span>`;
     else if (r.todo === 0 && !running) actionHtml = `<span class="s2-note">All districts discovered.</span>`;
-    else actionHtml = `<button id="s2-run" class="btn btn-primary${running ? " run-anim" : ""}"${canRun ? "" : " disabled"}>${running ? "Discovery running…" : "Run discovery ▶"}</button>`;
+    else actionHtml = `<button id="s2-run" class="btn btn-primary${running ? " run-anim" : ""}"${canRun ? "" : " disabled"}>${running ? runningLabel : "Run discovery ▶"}</button>`;
 
     // Header badge = the SAME stage-contextual progress badge as the left pane (not the stale gate@1
     // "approved"); an unapproved batch still shows its lifecycle status (abandoned -> red) as a blocker.
     const headBadge = approved
-      ? window.progressBadge({ total: r.total, discovered: r.done, flagged: r.manual_flag_all }, "stage2")
+      ? window.progressBadge({ total: r.total, discovered: r.done, flagged: r.manual_flag_all }, "stage2", running)
       : window.LCT.statusBadge(s.batch_status || "—");   // #198 review: shared tone
     let html = `<div class="q-detail-head">
         <div><h2>${esc(s.batch_id)} ${headBadge}</h2>

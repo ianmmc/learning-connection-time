@@ -40,12 +40,15 @@ def env():
     from infrastructure.acquisition.process_governance import server
     with gdb.session_scope() as con:
         _seed_draft(con)
-    server._AUTOFLOW_JOBS.pop(BID, None)
-    server._BATCH_RUN_LOCKS.pop(BID, None)
+    batch_state = (server._AUTOFLOW_JOBS, server._DISCOVER_JOBS, server._CAPTURE_JOBS,
+                   server._PROCESS_JOBS, server._BATCH_RUN_LOCKS)
+    for entries in batch_state:
+        entries.pop(BID, None)
     try:
         yield server
     finally:
-        server._AUTOFLOW_JOBS.pop(BID, None)
+        for entries in batch_state:
+            entries.pop(BID, None)
         with gdb.session_scope() as con:
             con.execute(text("DELETE FROM batch_school WHERE batch_id = :b"), {"b": BID})
             con.execute(text("DELETE FROM batch_district WHERE batch_id = :b"), {"b": BID})
