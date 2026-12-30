@@ -15,14 +15,10 @@ from unittest.mock import Mock
 import pytest
 from sqlalchemy import text
 
-# On an empty governance DB, init_precious_schema needs every stage model registered
-# before create_all so its migrations have tables to alter, even when this file runs alone.
-import infrastructure.acquisition.stage1_queue.models  # noqa: F401
-import infrastructure.acquisition.stage5_filter.models  # noqa: F401
-import infrastructure.acquisition.stage6_handoff.models  # noqa: F401
-import infrastructure.acquisition.stage6_handoff.draft_models  # noqa: F401
-import infrastructure.acquisition.stage7_extract.models  # noqa: F401
-import infrastructure.acquisition.stage8_aggregate.models  # noqa: F401
+# On an empty governance DB, init_precious_schema needs every stage model registered before
+# create_all so its migrations have tables to alter, even when this file runs alone (#1351).
+# The console server is the one place that imports them all.
+from infrastructure.acquisition.process_governance import server  # noqa: F401
 from infrastructure.acquisition.common import db as gdb
 from tests import benchmark_seed as BSEED
 from infrastructure.acquisition.stage8_aggregate import approval as APV
