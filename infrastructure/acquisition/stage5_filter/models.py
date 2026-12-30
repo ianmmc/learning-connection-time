@@ -22,6 +22,10 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.acquisition.common.db import Base
 
+# Attachment and human work are independent: a missing record must not hide a backed-up judgment.
+LABEL_MATCH = "l.rec_key=r.rec_key"
+HAS_HUMAN_WORK = "(l.status IS NOT NULL AND l.status != 'unlabeled')"
+
 
 class Label(Base):
     __tablename__ = "label"

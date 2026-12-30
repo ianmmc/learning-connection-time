@@ -1,8 +1,8 @@
 """REQ-174 (#714/#709) — per-model window accounting: the catalog, the clamp, the pre-flight
 refusal, the structural-400 classification, and the council-degraded marker.
 
-Values pinned here are the 2026-08-16 OpenRouter fetch recorded in MODEL_WINDOWS; the findings
-report (2026-08-16-714-709-context-accounting.md) carries the refresh command. The live cases:
+MODEL_WINDOWS_FETCHED dates the checked-in snapshot; the findings report
+(2026-08-16-714-709-context-accounting.md) carries the refresh command. The live cases:
 Orange 1201440 (both voters zeroed) and Memphis 4700148 (mistral 400) — the numbers in the
 mistral tests are those receipts' verbatim shapes.
 """
@@ -13,13 +13,61 @@ import pytest
 
 from infrastructure.acquisition.common.model_families import (
     DEGRADED_LOOPED, DEGRADED_REFUSED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
-    WINDOW_MARGIN_TOKENS, usable_output)
+    WINDOW_MARGIN_TOKENS, council_members, usable_output)
+from infrastructure.acquisition.stage6_handoff.councils import load_configs
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 from infrastructure.acquisition.process_governance.stage7_run import council_degraded
 from openai_fakes import sdk_error as _sdk_error  # noqa: E402  (#933: the REAL SDK's errors)
 
 MISTRAL = "mistralai/mistral-small-24b-instruct-2501"
 GEMINI = "google/gemini-2.5-flash-lite"
+
+
+@pytest.mark.parametrize("ceiling,kind,n_times,sent_cap,before,after", [
+    (65535, "text", 907, 31972, False, False),
+    (65535, "text", 908, 32000, False, True),
+    (65535, "text", 1859, 32000, False, True),
+    (65535, "text", 1860, 32000, True, True),
+    (32000, "text", 907, 31972, False, False),
+    (32000, "text", 908, 32000, True, True),
+    (16384, "text", 464, 16356, False, False),
+    (16384, "text", 465, 16384, True, True),
+    (65535, "image", None, 16000, None, None),
+    (32000, "image", None, 16000, None, None),
+    (16384, "image", None, 16000, None, None),
+])
+def test_1261_overflow_uses_the_issued_cap(monkeypatch, ceiling, kind, n_times, sent_cap, before, after):
+    from types import SimpleNamespace
+
+    from infrastructure.acquisition.common import model_families as MF
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+    from infrastructure.acquisition.stage6_handoff import councils, package, prompts
+
+    cfg = councils.load_configs()["image"]
+    members = MF.council_members(cfg)
+    if ceiling != 65535:
+        model = members[-1]
+        monkeypatch.setitem(MODEL_WINDOWS, model, {**MODEL_WINDOWS[model], "max_out": ceiling})
+
+    sent = []
+
+    def create(**body):
+        sent.append(body["max_tokens"])
+        return iter(())
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(OR, "_client", lambda *_: SimpleNamespace(
+        chat=SimpleNamespace(completions=SimpleNamespace(create=create))))
+    content = "8:00 " * n_times if kind == "text" else "data:image/png;base64,eA=="
+    assert R7._content_n_times(kind, content) == n_times
+    assert MF.council_ceiling(cfg, 5000) == ceiling
+    for model in members:
+        R7._call(model, prompts.select_prompt_id(cfg, model), kind, content)
+    assert len(sent) == len(members)
+    assert min(sent) == sent_cap
+
+    dispatch = package._overflow_for(cfg, {"kind": kind, "n_times": n_times, "n_chars": len(content)})
+    assert (dispatch, R7._content_overflow(cfg, kind, content)) == (after, after), f"before: {before}"
 
 
 def _stored_voter_failure(filename):
@@ -68,10 +116,10 @@ def test_1145_deepinfra_context_marker_uses_http_status():
 
 
 def test_windows_catalog_parity_with_family():
-    """A model cannot join the FAMILY catalog without its windows: councils.validate() forces
-    catalog membership, and this pin forces the windows to ride along — the drift that made
-    MAX_TOKENS_CEILING's premise silently false for three models cannot recur."""
-    assert set(MODEL_WINDOWS) == set(FAMILY)
+    """Require windows for family members except the delisted model kept for historical reads."""
+    assert set(MODEL_WINDOWS) == set(FAMILY) - {"google/gemini-2.5-flash"}
+    for cfg in load_configs().values():
+        assert set(council_members(cfg)) <= MODEL_WINDOWS.keys()
     for m, w in MODEL_WINDOWS.items():
         assert w["context"] > 0
         assert w["max_out"] is None or 0 < w["max_out"] <= w["context"]
@@ -669,7 +717,7 @@ class TestOverflowDegrades822:
         from infrastructure.acquisition.common.model_families import (
             council_ceiling, usable_output)
         wide_voters_narrow_judge = {
-            "id": "t", "voters": ["google/gemini-2.5-flash", "mistralai/mistral-large-2512"],
+            "id": "t", "voters": [GEMINI, "mistralai/mistral-large-2512"],
             "judge": "qwen/qwen3-235b-a22b-2507"}          # max_out 16,384 — the narrowest
         assert council_ceiling(wide_voters_narrow_judge, 1000) == \
             usable_output("qwen/qwen3-235b-a22b-2507", 1000)
@@ -677,8 +725,9 @@ class TestOverflowDegrades822:
 
     def test_p2_an_uncatalogued_member_makes_the_ceiling_unknown_not_infinite(self):
         from infrastructure.acquisition.common.model_families import council_ceiling
-        cfg = {"id": "t", "voters": ["google/gemini-2.5-flash", "who/unknown-model"],
+        cfg = {"id": "t", "voters": [GEMINI, "who/unknown-model"],
                "judge": "deepseek/deepseek-v3.2"}
+        assert set(council_members(cfg)) - MODEL_WINDOWS.keys() == {"who/unknown-model"}
         assert council_ceiling(cfg, 1000) is None
 
     def test_p4_the_output_estimate_has_exactly_one_implementation(self):
@@ -705,11 +754,8 @@ class TestOverflowDegrades822:
         assert estimate_output_tokens(None) is None
         assert rep_overflow(cfg, None, None) is not False    # explicit: the trap this guards
 
-    def test_the_need_estimate_is_unclamped_so_the_image_ceiling_stays_falsifiable(self):
-        """`size_max_tokens` clamps to 32,000, which is BELOW the image council's ceiling (65,535 since 2026-12-04) —
-        so a clamped need could never exceed it and '0 records overflow the image council' would be
-        true by construction. The need estimate must be able to exceed what it is compared against,
-        or the comparison is not a measurement."""
+    def test_the_need_estimate_is_unclamped_so_overflow_stays_falsifiable(self):
+        """A clamped need could never exceed the application's issued cap."""
         from infrastructure.acquisition.common.model_families import (
             MAX_TOKENS_CEILING, council_ceiling, estimate_output_tokens, size_max_tokens)
         from infrastructure.acquisition.stage6_handoff import councils as C6

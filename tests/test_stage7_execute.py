@@ -13,7 +13,7 @@ def _domain_diagnosis_default(monkeypatch):
     behavior these tests were written against: 0 prior rounds -> the domain-scoped batch).
     Escalation-path tests that need domain-less districts override in test_escalation_ladders."""
     monkeypatch.setattr(EX.Q1, "usable_scoping_domains",
-                        lambda year, dids, dd: {d: ("zz-test.org", "nces") for d in dids})
+                        lambda year, dids, dd, *, inputs=None: {d: ("zz-test.org", "nces") for d in dids})
 
 
 def _req(request_id, district_id, route="7->2", band="high"):

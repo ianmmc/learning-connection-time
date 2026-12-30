@@ -1,6 +1,6 @@
 # Manual SEA Data Work Queue
 
-**Regenerated:** 2026-07-21 (auto-generated from `state_data_catalog.yaml` — DO NOT hand-edit, edit the catalog and re-run `infrastructure/scripts/utilities/gen_state_assessment.py`)
+**Regenerated:** 2026-12-29 (auto-generated from `state_data_catalog.yaml` — DO NOT hand-edit, edit the catalog and re-run `infrastructure/scripts/utilities/gen_state_assessment.py`)
 **143 (state, category) pairs** still need a human — not already auto-acquired (Phase D) and not scriptable without one. A flat, filterable version of this same data: `MANUAL_WORK_QUEUE.csv` (open in Numbers/Excel/VisiData, sort/filter by any column).
 
 Sorted easiest-first: confirmed-but-manual, then reported-partial, then blocked, then not-found, then unprobed.
@@ -55,7 +55,7 @@ The probe found the portal/category but couldn't pin a specific file or confirm 
 | **IL** Illinois | frpm_ell | 2024-25 | Excel (linked from a landing page, not a direct file) | dashboard-export | https://www.isbe.net/pages/illinois-state-report-card-data.aspx | refresh-candidate; follow-up-manual | Manual open of the 2024-25 Report Card Public Data Set needed to confirm SPED-teacher-split field before re-import — every reco... |
 | **IL** Illinois | sped | 2024-25 | Excel (linked from a landing page, not a direct file) | dashboard-export | https://www.isbe.net/pages/illinois-state-report-card-data.aspx; https://www.illinoisreportcard.com/State.aspx?source2=iep&Stateid=IL | refresh-candidate; follow-up-manual | Manual open of the 2024-25 Report Card Public Data Set needed to confirm SPED-teacher-split field before re-import — every reco... |
 | **IL** Illinois | staffing | 2024-25 | Excel (linked from a landing page, not a direct file) | dashboard-export | https://www.isbe.net/pages/illinois-state-report-card-data.aspx | refresh-candidate; follow-up-manual | Manual open of the 2024-25 Report Card Public Data Set needed to confirm SPED-teacher-split field before re-import — every reco... |
-| **IN** Indiana | staffing | 2021-22 | Excel/PDF | direct-download | https://www.in.gov/doe/files/SY2020-21-Teacher-Statistics-Report.xlsx | follow-up-manual | Strong enrollment/SPED/FRPM source; staffing needs a different/newer source. |
+| **IN** Indiana | staffing | 2021-22 | Excel/PDF | direct-download | https://www.in.gov/dA/835fe516cf/SY2021-22-Teacher-Statistics-Report.xlsx?language_id=1 | follow-up-manual | Strong enrollment/SPED/FRPM source; staffing needs a different/newer source. |
 | **KS** Kansas | crosswalk_ids | 2025-26 | HTML (per-district lookup) | dashboard-export | https://nces.ed.gov/ccd/districtsearch/district_detail.asp | follow-up-manual | Real report-generator tool once past a tool-side TLS quirk; export each report to build the dataset. |
 | **KS** Kansas | frpm_ell | 2024-25 | Excel | dashboard-export | https://datacentral.ksde.gov/report_gen.aspx | follow-up-manual | Real report-generator tool once past a tool-side TLS quirk; export each report to build the dataset. |
 | **LA** Louisiana | crosswalk_ids | 2025-26 | Excel | direct-download | https://doe.louisiana.gov/docs/default-source/data-management/2025-2026-school-directory.xlsx | — | Strong enrollment/SPED/FRPM source; staffing FTE-by-district is the gap. |
@@ -89,7 +89,7 @@ The probe found the portal/category but couldn't pin a specific file or confirm 
 | **OK** Oklahoma | sped | — | — | unknown | https://oklahoma.gov/education/school-data | dashboard-only; follow-up-manual | One of the strongest crosswalk finds in the whole campaign — a real NCES-ID column in the enrollment CSV itself. |
 | **OR** Oregon | frpm_ell | — | — | unknown | https://www.ode.state.or.us/data/reportcard/reports.aspx | dashboard-only | Enrollment + SPED-by-environment confirmed strong; staffing needs a dropdown click-through. |
 | **OR** Oregon | staffing | — | Dashboard (no direct download found) | dashboard-export | http://www.ode.state.or.us/data/reportcard/Media.aspx | dashboard-only | Enrollment + SPED-by-environment confirmed strong; staffing needs a dropdown click-through. |
-| **PA** Pennsylvania | sped | 2024-25 | varies | unknown | https://www.pa.gov/agencies/education/data-and-reporting | — |  |
+| **PA** Pennsylvania | sped | 2024-25 | varies | unknown | https://www.pa.gov/agencies/education/data-and-reporting; https://data.pa.gov/ | api-available |  |
 | **PR** Puerto Rico | staffing | 2024-25 | Dashboard (no direct download found) | dashboard-export | https://perfilescolar.dde.pr/staff | dashboard-only; follow-up-manual | Correction to Jan-2026 "no portal found" — a real, current enrollment directory exists at perfilescolar.dde.pr. |
 | **RI** Rhode Island | sped | 2024-25 | unclear | request-only | https://ride.ri.gov/students-families/special-education/special-education-data-618-data-collections | dashboard-only; request-only | RIDE Data Center, 618 data collections (format unclear) |
 | **TN** Tennessee | sped | 2023-24 | Excel (state-level) / PDF (district indicators) | direct-download | https://www.tn.gov/content/dam/tn/education/students/EC_Child_Count_23-24_Final_Suppressed.xlsx | dashboard-only | Confirmed crosswalk file with explicit NCES.District.Number column; portal moved off the SAS seed URL. |
@@ -126,7 +126,7 @@ The probe looked and came up empty. Might genuinely not exist, or might need a d
 | **AZ** Arizona | crosswalk_ids | — | — | unknown | https://www.azed.gov/data/public-data-sets/ | blocked; follow-up-manual | Genuine Cloudflare block on a state marked "high priority" in the seed — worth a real browser session, likely rich data behind it. |
 | **CO** Colorado | crosswalk_ids | — | — | unknown | https://ed.cde.state.co.us/cdereval | dashboard-only; follow-up-manual | Strong enrollment/FRPM source; staffing is a dashboard landing page not a real file link; crosswalk file exists but has no NCES... |
 | **CT** Connecticut | crosswalk_ids | — | — | unknown | https://public-edsight.ct.gov/ | dashboard-only | Rich per-district PDFs (all 5 categories in one doc) but need per-district URL construction, not a bulk file. |
-| **DC** District of Columbia | crosswalk_ids | — | — | unknown | https://osse.dc.gov/page/data-and-reports-0 | dashboard-only; request-only | One file covers enrollment+SWD+EL+econ-disadvantaged together; staffing is headcount not FTE, no crosswalk found. |
+| **DC** District of Columbia | crosswalk_ids | — | — | unknown | https://osse.dc.gov/page/osse-data-and-reports | dashboard-only; request-only | One file covers enrollment+SWD+EL+econ-disadvantaged together; staffing is headcount not FTE, no crosswalk found. |
 | **DE** Delaware | crosswalk_ids | — | — | unknown | https://data.delaware.gov/Education/ | api-available | Best-in-batch: real Socrata API with a clean SPED-teacher-FTE split, ready to acquire programmatically. |
 | **GA** Georgia | crosswalk_ids | — | — | unknown | https://georgiainsights.gadoe.org/ | dashboard-only; follow-up-manual; request-only | Portal moved (georgiainsights -> GOEWS) — update the seed URL in any future re-probe. |
 | **HI** Hawaii | crosswalk_ids | — | — | unknown | https://arch.k12.hi.us/reports/hidoe-data-book | dashboard-only; follow-up-manual | SPA needs Playwright; only a 2022-23 ERIC-mirrored PDF confirmed so far. |
@@ -181,7 +181,7 @@ No probe data recorded for this category at all.
 |---|---|---|---|---|---|---|---|
 | **FL** Florida | frpm_ell | — | — | unknown | https://www.fldoe.org/accountability/data-sys/edu-info-accountability-services/pk-12-public-school-data-pubs-reports/ | — |  |
 | **MA** Massachusetts | frpm_ell | — | — | unknown | https://profiles.doe.mass.edu/statereport/ | — |  |
-| **PA** Pennsylvania | frpm_ell | — | — | unknown | https://www.pa.gov/agencies/education/data-and-reporting | — |  |
+| **PA** Pennsylvania | frpm_ell | — | — | unknown | https://www.pa.gov/agencies/education/data-and-reporting; https://data.pa.gov/ | api-available |  |
 | **TX** Texas | frpm_ell | — | — | unknown | https://rptsvr1.tea.texas.gov/perfreport/tapr/ | — |  |
 | **VA** Virginia | frpm_ell | — | — | unknown | https://www.doe.virginia.gov/data-policy-funding/data-reports | — |  |
 

@@ -25,6 +25,7 @@ from statistics import mean
 # Single source of truth for family buckets (REQ-056); aliased to `family` so `_cross_family` reads
 # naturally. Consumes FULL OpenRouter ids (e.g. "google/gemini-2.5-flash-lite").
 from infrastructure.acquisition.common.model_families import family_of as family
+from infrastructure.acquisition.common.slot_spine import meets_plurality_threshold
 
 TOL = 15          # minutes: two values "agree" if within +/-TOL
 BANDS = ("elementary", "middle", "high")
@@ -56,7 +57,7 @@ def mode_stable(values, window=5, min_n=3, min_share=0.6):
     tail_modes = [Counter(grid[: i + 1]).most_common(1)[0][0] for i in range(len(grid) - window, len(grid))]
     if len(set(tail_modes)) != 1: return False
     mode_val, mode_n = Counter(grid).most_common(1)[0]
-    return mode_n / len(grid) >= min_share
+    return meets_plurality_threshold(mode_n / len(grid), min_share)
 
 def aggregate_band(school_values):
     """school_values: list of accepted per-school gross minutes for ONE band -> district value.

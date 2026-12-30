@@ -496,6 +496,36 @@ def sample_enrollment_complete():
     return enrollment
 
 
+def test_level_lct_notes(monkeypatch, sample_staff_complete, sample_enrollment_complete):
+    from infrastructure.scripts.analyze import calculate_lct_variants as clv
+
+    staff, enrollment = sample_staff_complete, sample_enrollment_complete
+    staff.calculate_scopes()
+    enrollment.calculate_level_enrollments()
+    did, year = staff.district_id, staff.effective_year
+    session = MagicMock()
+    session.query.return_value.filter.return_value.all.return_value = []
+    session.query.return_value.all.return_value = [clv.District(nces_id=did, name="Example", state="NY")]
+    monkeypatch.setattr(clv, "get_most_recent_staff", lambda *_: {did: (staff, year)})
+    monkeypatch.setattr(clv, "get_most_recent_enrollment", lambda *_: {did: (enrollment, year)})
+    monkeypatch.setattr(clv, "get_instructional_minutes", lambda *_: (360, "statutory", year))
+    for lookup in ("get_most_recent_sped", "get_most_recent_ca_sped", "get_sped_ratio_years",
+                   "get_all_district_grade_minutes"):
+        monkeypatch.setattr(clv, lookup, lambda *_: {})
+
+    df, _, _ = clv.calculate_all_variants(session)
+    # Pin the complete column from d6c0e5c, including the quarantine-only notes.
+    assert list(zip(df.staff_scope, df.level_lct_notes)) == [
+        ("teachers_only", ""),
+        ("teachers_core", ""),
+        ("instructional", ""),
+        ("instructional_plus_support", ""),
+        ("all", ""),
+        ("teachers_elementary", "QUARANTINED_1017"),
+        ("teachers_secondary", "QUARANTINED_1017"),
+    ]
+
+
 class TestScopeAllIncludesAllOtherSupportStaff:
     """Issue #407: scope_all must include the CCD 'All Other Support Staff'
     category (absent from StaffCountsEffective until migration 023)."""

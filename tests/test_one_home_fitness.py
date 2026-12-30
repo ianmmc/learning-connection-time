@@ -220,6 +220,7 @@ IS_BENCHMARK_SQL = """EXISTS (SELECT 1 FROM batch_district bd JOIN batch b ON b.
         "forbid": re.compile(
             r"range\(\s*GRADE_ORD\[\s*[\"'](?:PK|KG|0[1-9]|1[0-3])[\"']\s*\]"
             r"|[\"']0?6[\"']\s*:\s*[\"']middle[\"']"
+            r"|low\s*<=\s*8\s+and\s+high\s*>=\s*6"
             r"|\w*GRADE\w*\s*=\s*\[\s*(?:6\s*,\s*7\s*,\s*8|9\s*,\s*10\s*,\s*11\s*,\s*12"
             r"|0\s*,\s*1\s*,\s*2\s*,\s*3\s*,\s*4\s*,\s*5)\s*\]"
             r"|\[\s*[\"']KG[\"']\s*,\s*[\"']01[\"']"
@@ -234,6 +235,7 @@ IS_BENCHMARK_SQL = """EXISTS (SELECT 1 FROM batch_district bd JOIN batch b ON b.
                "of the copies in agreement. The school-file band scopes (#1022) would have added "
                "another. Home: utilities/grade_bands.py",
         "removed": {
+            "grade_level_utils middle band": "if low <= 8 and high >= 6:",
             "school_sampling.BANDS": '''
 BANDS = {"elementary": range(GRADE_ORD["PK"], GRADE_ORD["05"]+1),
          "middle":     range(GRADE_ORD["06"], GRADE_ORD["08"]+1),
