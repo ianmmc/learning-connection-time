@@ -7,12 +7,14 @@ Orange 1201440 (both voters zeroed) and Memphis 4700148 (mistral 400) — the nu
 mistral tests are those receipts' verbatim shapes.
 """
 import json
+import re
+import subprocess
 from pathlib import Path
 
 import pytest
 
 from infrastructure.acquisition.common.model_families import (
-    DEGRADED_LOOPED, DEGRADED_REFUSED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
+    DEGRADED_LOOPED, DEGRADED_OVERFLOW, DEGRADED_REFUSED, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED, FAMILY, MODEL_WINDOWS,
     WINDOW_MARGIN_TOKENS, council_members, usable_output)
 from infrastructure.acquisition.stage6_handoff.councils import load_configs
 from infrastructure.acquisition.stage7_extract import openrouter as OR
@@ -68,6 +70,108 @@ def test_1261_overflow_uses_the_issued_cap(monkeypatch, ceiling, kind, n_times, 
 
     dispatch = package._overflow_for(cfg, {"kind": kind, "n_times": n_times, "n_chars": len(content)})
     assert (dispatch, R7._content_overflow(cfg, kind, content)) == (after, after), f"before: {before}"
+
+
+def test_1374_only_previously_fitting_subfloor_calls_change():
+    from infrastructure.acquisition.common import model_families as MF
+    from infrastructure.acquisition.stage6_handoff import package
+
+    # Both councils can receive text. Sweep every character around the narrow window and
+    # sample the rest, comparing against the pre-#1374 estimate-only verdict.
+    lengths = sorted(set(range(0, 120001, 500)) | set(range(90000, 95001)))
+    changes = {}
+    for cid, cfg in load_configs().items():
+        system = package.system_prompt_chars(cfg)
+        for n_times in (0, 10, 30, 908):
+            need = MF.estimate_output_tokens(n_times)
+            for n in lengths:
+                cap = MF.council_issued_ceiling(cfg, MF.estimate_prompt_tokens(n + system))
+                before = need > cap
+                after = package._overflow_for(cfg, {"n_chars": n, "n_times": n_times})
+                if before != after:
+                    assert after is True and need <= cap < MF.MIN_USEFUL_OUTPUT
+                    changes.setdefault((cid, n_times), []).append(n)
+    assert changes == {
+        ("low-cost-text", 0): list(range(90716, 93788)),
+        ("low-cost-text", 10): list(range(90716, 92729)),
+    }
+
+
+@pytest.mark.parametrize("n_chars,n_times,reason", [
+    (90715, 10, None),                # exactly 1024 still sends
+    (90716, 10, DEGRADED_REFUSED),
+    (91500, 10, DEGRADED_REFUSED),    # 353 fits in 762, but the call is refused
+    (94000, 10, DEGRADED_OVERFLOW),   # still refused pre-flight, but already over cap
+    (94000, 908, DEGRADED_OVERFLOW),
+    (90000, 40, DEGRADED_OVERFLOW),
+])
+def test_1374_gate_and_preflight(monkeypatch, n_chars, n_times, reason):
+    from infrastructure.acquisition.common import model_families as MF
+    from infrastructure.acquisition.process_governance import stage7_run as R7
+    from infrastructure.acquisition.stage6_handoff import cost, package, prompts
+
+    cfgs = load_configs()
+    cfg = cfgs["low-cost-text"]
+    se = {"file": "t.txt", "kind": "text", "n_chars": n_chars, "n_times": n_times}
+    rec = {"decision": "send", "send": [se]}
+    rep, = package.assemble_record(rec, cfgs, cost.load_cost_model())["reps"]
+    assert rep["overflow"] is (reason is not None)
+    assert rep.get("overflow_reason") == reason
+
+    content = ("8:00 " * n_times).ljust(n_chars, "x")
+    receipt = {"calls": []}
+    receipt["overflow"] = R7._content_overflow(cfg, "text", content, explain=receipt)
+    assert MF.rep_degraded_kinds(receipt) == ({reason} if reason else set())
+    R7._stamp_degraded_kind(receipt)
+    tel = R7._rollup_tel([receipt])
+    assert tel["degraded_kinds"] == ({reason: 1} if reason else {})
+    assert tel["overflow_reps"] == tel["degraded_kinds"].get(DEGRADED_OVERFLOW, 0)
+    assert OR.context_refused is MF.context_refused
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+
+    def stop_before_send(*args):
+        raise AssertionError("reached client")
+
+    monkeypatch.setattr(OR, "_client", stop_before_send)
+    prompt = prompts.select_prompt_id(cfg, MISTRAL)
+    if n_chars >= 90716:
+        result = R7._call(MISTRAL, prompt, "text", content)
+        assert not result.ok and result.error_kind == "context"
+    else:
+        with pytest.raises(AssertionError, match="reached client"):
+            R7._call(MISTRAL, prompt, "text", content)
+
+
+def test_1374_missing_count_does_not_hide_preflight_refusal():
+    from infrastructure.acquisition.common import model_families as MF
+    from infrastructure.acquisition.stage6_handoff import package
+
+    cfg = load_configs()["low-cost-text"]
+    rep = {"n_chars": 95000, "n_times": None}
+    assert package._overflow_for(cfg, rep, explain=rep) is True
+    assert rep["overflow_reason"] == DEGRADED_REFUSED
+    assert MF.rep_overflow(cfg, None, None) is None
+
+
+def test_1374_overflow_badge():
+    root = Path(__file__).resolve().parents[1] / "infrastructure"
+    js = (root / "acquisition/process_governance/static/stage6.js").read_text()
+    badge = re.search(r"function overflowBadge\(rep\).*?\n  }", js, re.S).group()
+    assert f'rep.overflow_reason === "{DEGRADED_REFUSED}"' in badge
+    verifier = (root / "scraper/verify_822_console.mjs").read_text()
+    check = re.search(r'ok\("badge explains .*?;', verifier, re.S).group()
+    script = badge + """
+    function ok(label, passed, detail) { if (!passed) throw Error(label + ": " + detail); }
+    for (const overflow_reason of JSON.parse(process.argv[1])) {
+      const html = overflowBadge({overflow: true, overflow_reason});
+      const s6 = {title: html.match(/title="([^"]+)"/)[1]};
+      """ + check + """
+      console.log(html.match(/>([^<]+)</)[1]);
+    }
+    """
+    reasons = json.dumps([DEGRADED_REFUSED, DEGRADED_OVERFLOW, None])
+    labels = subprocess.check_output(["node", "-e", script, reasons], text=True).splitlines()
+    assert labels == ["context-refused", "output-overflow", "output-overflow"]
 
 
 def _stored_voter_failure(filename):

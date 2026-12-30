@@ -28,13 +28,13 @@ def system_prompt_chars(council_cfg: dict) -> int:
     return max((len(P6.SYSTEM_PROMPTS.get(i) or "") for i in ids), default=0)
 
 
-def _overflow_for(council_cfg: dict, se: dict) -> "bool | None":
+def _overflow_for(council_cfg: dict, se: dict, *, explain: dict = None) -> "bool | None":
     """The dispatch-time overflow verdict for one send entry against its routed council. Feeds the
     shared estimator the SAME inputs the paid call will carry — content + system prompt, shaped by
     kind — not content chars alone (#846)."""
     return MF.rep_overflow(council_cfg, se.get("n_chars"), se.get("n_times"),
                            kind=se.get("kind") or "text",
-                           system_chars=system_prompt_chars(council_cfg))
+                           system_chars=system_prompt_chars(council_cfg), explain=explain)
 
 
 def assemble_record(rec: dict, councils: dict, cost_model: dict, overrides: dict = None) -> dict:
@@ -82,11 +82,11 @@ def assemble_record(rec: dict, councils: dict, cost_model: dict, overrides: dict
                 rep[_f] = se[_f]
         # #822: can the council we just routed to actually EMIT this rep's estimated output? Known
         # here, pre-flight, from size + membership — before a cent is spent. TRI-STATE, and always
-        # present: True overflows, False fits, None un-assessable (a binary/image rep carries no
+        # present: True refused or overflows, False fits, None un-assessable (a binary/image rep carries no
         # n_times, or a member is uncatalogued). None must never be read as False downstream — the
         # vision tier has no countable times, so "fits" there would be a claim we cannot support.
         cid = r["councils"][0] if r["councils"] else None
-        rep["overflow"] = (_overflow_for(councils[cid], se) if cid in councils else None)
+        rep["overflow"] = (_overflow_for(councils[cid], se, explain=rep) if cid in councils else None)
         out["reps"].append(rep)
     return out
 
