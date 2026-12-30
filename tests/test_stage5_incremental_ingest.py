@@ -238,9 +238,10 @@ def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
     assert "[warn]" not in capsys.readouterr().out
     barrier = Barrier(2, timeout=5)
     snapshot, report = BS._attached_labels, BS._orphan_report
-    snapshot_errors, report_errors = [], []
+    snapshot_errors, report_errors, snapshots, reports = [], [], [], []
 
     def synchronize(*args):
+        snapshots.append(args)
         try:
             result = snapshot(*args)
         except Exception as exc:
@@ -250,6 +251,7 @@ def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
         return result
 
     def watched_report(*args):
+        reports.append(args)
         try:
             return report(*args)
         except Exception as exc:
@@ -261,15 +263,19 @@ def test_concurrent_rebuilds(ingest_db, tmp_path, monkeypatch, capsys):
     with ThreadPoolExecutor(2) as pool:
         list(pool.map(BS.ingest, [tmp_path, tmp_path]))
     assert not barrier.broken and not snapshot_errors
-    lines = capsys.readouterr().out.splitlines()
-    assert sum(line.startswith("ingest done:") for line in lines) == 2
+    assert len(snapshots) == len(reports) == 2   # both workers reached the snapshot and the report
+    out = capsys.readouterr().out
+    assert out.count("ingest done:") == 2
+    warnings = [line for line in out.splitlines() if "[warn]" in line]
     # #1387: the first ingest's post-commit report gives up after its 100 ms lock_timeout when the
     # second is still rebuilding record. That one warning is allowed, and only when it is the report
     # query's own lock timeout: every printed warning must be an error that query raised.
-    assert sum("[warn]" in line for line in lines) == len(report_errors) <= 1
-    for exc in report_errors:
+    assert len(warnings) == len(report_errors) <= 1
+    for line, exc in zip(warnings, report_errors):
         assert isinstance(exc.orig, psycopg.errors.LockNotAvailable), exc
         assert "lock timeout" in str(exc.orig)
+        assert line.startswith("[warn] orphan report failed after commit (OperationalError: ")
+        assert str(exc.orig).splitlines()[0] in line
     with ingest_db.connect() as con:
         assert _record_count(con, "111") == 1
     monkeypatch.setattr(BS, "_orphan_report", report)
