@@ -449,8 +449,11 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
     cfg = load_config()
     catalog = load_catalog(fetcher)
     # a voter absent from the catalog raises ModelAbsentError here, before any call (#1120)
+    rows = getattr(catalog, "rows", None)
+    if rows is None:    # an injected plain mapping is keyed by id; its values need not repeat it
+        rows = [{"id": k, **v} for k, v in catalog.items() if isinstance(v, dict)]
     check_catalog_liveness({cfg["screen_config_id"]: {"voters": cfg["voters"], "judge": None}},
-                           catalog={"ids": set(catalog), "status": "checked"})
+                           catalog={"ids": set(catalog), "status": "checked", "rows": rows})
     entries = {v: catalog[v] for v in cfg["voters"]}
     check_request_params(cfg, entries)      # fail closed before any call (#1269)
     if spend and not OR.has_key():
@@ -547,7 +550,7 @@ def main(argv=None):
     dids = a.district or batch_districts(a.batch)
     try:
         result = run_screen(dids, spend=a.spend)
-    except (ScreenRefused, ScreenConfigError, MC.ModelAbsentError) as e:
+    except (ScreenRefused, ScreenConfigError, MC.ModelAbsentError, MC.ModelRetiringError) as e:
         raise SystemExit(f"refused: {e}")
     _print(result)
 

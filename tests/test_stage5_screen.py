@@ -8,6 +8,7 @@ governance table, not even inside a rolled-back transaction.
 """
 import contextlib
 import copy
+import io
 import json
 from pathlib import Path
 
@@ -29,6 +30,7 @@ from infrastructure.acquisition.stage5_filter.models import ScreenCall, ScreenVe
 from infrastructure.acquisition.stage7_extract import openrouter as OR
 
 REPO = Path(__file__).resolve().parents[1]
+_REAL_ENTRIES = MC.fetch_catalog_entries
 DSK, GEM = "deepseek/deepseek-v4.1-flash-1017", "google/gemini-3.1-flash-lite"
 ENTRY = {"supported_parameters": ["temperature", "seed", "reasoning", "response_format"],
          "pricing": {"prompt": "0.0000001", "completion": "0.0000004"}}
@@ -573,6 +575,32 @@ def test_spend_is_booked_through_the_stage7_governor(env, monkeypatch):
 
 
 # ------------------------------------------------------------------ liveness, before any call
+def test_screen_retirement_keeps_last_entry_for_requests_but_checks_all_dates(env, monkeypatch):
+    monkeypatch.setattr(S5S, "fs_stamp", lambda: "fixed")
+    monkeypatch.setattr(S5S, "utcnow", lambda: "fixed")
+    rows = [{"id": GEM, "pricing": {}}] + [dict(entry, id=m) for m, entry in CATALOG.items()]
+    baseline = {row["id"]: row for row in rows}  # 92472cc: last row wins
+    monkeypatch.setattr(MC.urllib.request, "urlopen",
+                        lambda *a, **k: io.BytesIO(json.dumps({"data": rows}).encode()))
+    assert _REAL_ENTRIES() == baseline
+    with monkeypatch.context() as old:
+        old.setattr(MC, "check_catalog_retirements", lambda *a, **k: [])
+        expected = env["run"](spend=False, fetcher=lambda: baseline)
+    assert env["run"](spend=False, fetcher=_REAL_ENTRIES) == expected
+    rows[0]["expiration_date"] = "2020-01-01"
+    with pytest.raises(MC.ModelRetiringError, match=GEM):
+        env["run"](fetcher=_REAL_ENTRIES, call=lambda *a: pytest.fail("called"))
+    assert not env["store"] and not env["calls"]
+
+
+def test_a_plain_mapping_catalog_without_inner_ids_still_blocks_a_retiring_voter(env):
+    """An injected catalog is keyed by id; its entries need not repeat the id, and one may be None."""
+    cat = {DSK: ENTRY, GEM: dict(ENTRY, expiration_date="2020-01-01"), "other/model": None}
+    with pytest.raises(MC.ModelRetiringError, match=GEM):
+        env["run"](fetcher=lambda: cat, call=lambda *a: pytest.fail("called"))
+    assert not env["store"] and not env["calls"]
+
+
 def test_a_voter_absent_from_the_catalog_refuses_the_run_before_any_call(env, monkeypatch):
     sent = serve(monkeypatch, [])
     with pytest.raises(MC.ModelAbsentError, match=GEM):
