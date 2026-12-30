@@ -32,6 +32,7 @@ from infrastructure.acquisition.common import db as gdb  # noqa: E402  (governan
 from infrastructure.acquisition.common import receipts as RCPT  # noqa: E402  (REQ-164 audit receipts)
 from infrastructure.utilities import school_year as SY  # noqa: E402  (calendar-vocabulary SSOT; the #241 validity floor — NOT the LCT DB)
 from infrastructure.acquisition.stage5_filter import build_signals as BS  # noqa: E402  (TARGET_LABELS)
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.acquisition.common.timeutil import utcnow as _now
 
 RAW_DIR = paths.RAW_CAPTURES
@@ -578,9 +579,9 @@ def district_fingerprints(session, district_id: str) -> dict:
     cfg = "".join(sorted(f.read_text() for f in paths.CONFIG_DIR.glob("*.json"))) \
         if paths.CONFIG_DIR.exists() else ""
     labels = session.execute(text(
-        """SELECT r.rec_key, l.primary_label, l.status, l.facets_json
+        f"""SELECT r.rec_key, l.primary_label, l.status, l.facets_json
            FROM record r JOIN label l ON l.rec_key = r.rec_key
-           WHERE r.district_id = :d AND l.status != 'unlabeled' ORDER BY r.rec_key"""),
+           WHERE r.district_id = :d AND {HAS_HUMAN_WORK} ORDER BY r.rec_key"""),
         {"d": district_id}).fetchall()
     data = session.execute(text(
         "SELECT rec_key, tier, category_hypothesis, signals_json FROM record "

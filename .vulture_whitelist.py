@@ -43,6 +43,9 @@ _.tally_json  # unused attribute (infrastructure/acquisition/common/discovered_d
 page_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:52) -- consumer #1137
 chrome_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:67) -- consumer #1137
 hidden_panel_text  # unused function (infrastructure/acquisition/common/dom_sidecar.py:75) -- consumer #1137
+confounder_regions  # unused function (infrastructure/acquisition/common/dom_regions.py) -- #1137 pure module; Stage 5 wiring awaits owner decision
+countable_text  # unused function (infrastructure/acquisition/common/dom_regions.py) -- #1137 pure module; Stage 5 wiring awaits owner decision
+countable_hidden_text  # unused function (infrastructure/acquisition/common/dom_regions.py) -- #1137 pure module; Stage 5 wiring awaits owner decision
 categorize_embed_host  # unused function (infrastructure/acquisition/common/embed_hosts.py:14) -- consumer #1177
 get_domain  # unused function (infrastructure/acquisition/common/discovered_domain.py:104)
 fingerprints_json  # unused variable (infrastructure/acquisition/common/district_status.py:66)

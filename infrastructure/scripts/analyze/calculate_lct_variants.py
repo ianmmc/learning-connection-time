@@ -1249,8 +1249,8 @@ def generate_qa_report(
     states_with_data = valid_df['state'].nunique()
     all_states = df['state'].unique().tolist()
 
-    # Outlier detection. The quarantined level scopes are skipped: their extreme values ARE the known
-    # #1017 artifact, and (measured 2026-11-01) they filled half of the 20-entry list.
+    # Cap each direction per scope so earlier scopes cannot crowd out later ones.
+    # Quarantined level extremes reflect the known #1017 artifact.
     outliers = []
     for scope in scope_order:
         if scope in QUARANTINED_SCOPES:
@@ -1260,7 +1260,8 @@ def generate_qa_report(
             continue
 
         # Extremely low LCT (< 5 min)
-        low_lct = scope_df[scope_df['lct_value'] < 5]
+        keys = ['lct_value', 'district_id', 'district_name']
+        low_lct = scope_df[scope_df['lct_value'] < 5].sort_values(keys)
         for _, row in low_lct.head(5).iterrows():
             outliers.append({
                 "district_id": row['district_id'],
@@ -1271,7 +1272,7 @@ def generate_qa_report(
             })
 
         # Extremely high LCT (> 200 min)
-        high_lct = scope_df[scope_df['lct_value'] > 200]
+        high_lct = scope_df[scope_df['lct_value'] > 200].sort_values(keys, ascending=[False, True, True])
         for _, row in high_lct.head(5).iterrows():
             outliers.append({
                 "district_id": row['district_id'],
@@ -1325,7 +1326,7 @@ def generate_qa_report(
             "states_with_data": states_with_data,
             "states": sorted(all_states),
         },
-        "outliers": outliers[:20],  # Limit to 20 outliers
+        "outliers": outliers,
         # #918: PASS needs BOTH a clean hierarchy and pass_rate >= QA_MIN_PASS_RATE (docs/METHODOLOGY.md).
         "overall_status": "PASS" if (
             pass_rate >= QA_MIN_PASS_RATE

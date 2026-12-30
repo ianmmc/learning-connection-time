@@ -7,6 +7,7 @@ written for Stage 6 — the validator is the spec.
 """
 import pytest
 
+from infrastructure.acquisition.common.model_families import MODEL_WINDOWS, council_ceiling
 from infrastructure.acquisition.stage6_handoff import councils
 
 
@@ -168,6 +169,14 @@ def test_valid_image_council_passes():
     cfg = _img_cfg(["google/gemini-2.5-flash", "mistralai/mistral-large-2512"],
                    "qwen/qwen3-vl-235b-a22b-instruct")
     councils.validate(cfg)   # must not raise
+
+
+def test_validate_accepts_legacy_model_without_window():
+    legacy = "google/gemini-2.5-flash"
+    cfg = _img_cfg([legacy, "mistralai/mistral-large-2512"], "qwen/qwen3-vl-235b-a22b-instruct")
+    assert legacy not in MODEL_WINDOWS
+    councils.validate(cfg)
+    assert council_ceiling(cfg, 1000) is None
 
 
 def test_text_council_not_subject_to_vision_guard():
