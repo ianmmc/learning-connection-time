@@ -2739,6 +2739,36 @@ def _request_lineage(con, district_id: str, req: dict, ctx: dict) -> dict | None
     return None
 
 
+def _judge_summary(receipt_path):
+    """Only the latest receipt records skips; cumulative facts cannot distinguish an unmarked run."""
+    from collections import Counter
+
+    if not receipt_path:
+        return None
+    try:
+        district = json.loads((paths.DATA_ROOT / receipt_path).read_text())["district"]
+        n_judged = district["n_judged"]
+        if type(n_judged) is not int or n_judged < 0:
+            return None
+        skipped = []
+        for rep in district["reps"]:
+            if rep.get("judge_skipped") != R7.JUDGE_SKIPPED_NO_RESOLVABLE_ROWS:
+                continue
+            # #716 preserves the dispatch marker but rebuilds the rows it described.
+            rows = rep["unresolved"]
+            item = {"rec_key": rep["rec_key"], "file": rep["file"],
+                    "reasons": Counter(row.get("reason") or "disagree" for row in rows)}
+            if not rows:
+                item["current"] = "no unresolved rows"
+            elif any(AGG.judge_can_resolve(row) for row in rows):
+                item["current"] = "judge-resolvable disagreement"
+            skipped.append(item)
+        return {"n_judged": n_judged, "skipped": skipped} if skipped else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        # Missing or unreadable audit files must not hide the DB-backed facts.
+        return None
+
+
 @app.get("/api/extract/district/{district_id}")
 def extract_district(district_id: str):
     """gate@7 detail: the district's CUMULATIVE Stage-7 truth — accepted/unresolved per-school facts
@@ -2749,7 +2779,7 @@ def extract_district(district_id: str):
     with gdb.session_scope() as con:
         ext = con.execute(text(
             "SELECT extraction_id, handoff_hash, created_at, created_by, cost_usd, "
-            "n_accepted, n_unresolved, n_reps, n_reps_skipped, degraded_json FROM extraction "
+            "n_accepted, n_unresolved, n_reps, n_reps_skipped, degraded_json, receipt_path FROM extraction "
             "WHERE district_id = :d AND run_kind = 'production' "     # #148: exclude probe runs
             "ORDER BY extraction_id DESC LIMIT 1"), {"d": district_id}).mappings().first()
         if not ext:
@@ -2832,6 +2862,7 @@ def extract_district(district_id: str):
         # contradictory counts of the same thing (REQ-122 one field deeper: a barren scoped retry
         # would show n_accepted=0 beside a non-empty accepted[]).
         ext_out = dict(ext)
+        judge = _judge_summary(ext_out.pop("receipt_path", None))
         ext_out["n_accepted"], ext_out["n_unresolved"] = len(accepted), len(unresolved)
         # #822: the run's degradation rollup, so gate@7 can never show a structurally impossible
         # run as a clean zero. Written by every run since #822 ('{}' when undegraded); a pre-#822
@@ -2840,7 +2871,7 @@ def extract_district(district_id: str):
             degraded = json.loads(ext_out.get("degraded_json") or "{}")
         except (TypeError, ValueError):
             degraded = {}
-        return {"extraction": ext_out, "bands": bands, "accepted": accepted,
+        return {"extraction": ext_out, "judge": judge, "bands": bands, "accepted": accepted,
                 "unresolved": unresolved, "requests": req_dicts, "contamination": contamination,
                 "degenerate_school_facts": degenerate, "degraded": degraded}
 

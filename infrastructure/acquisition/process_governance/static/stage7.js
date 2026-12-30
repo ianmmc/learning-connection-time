@@ -187,6 +187,16 @@
       ${unass}</div>`;
   }
 
+  function judgeSummary(judge) {
+    if (!judge) return "";
+    const rows = judge.skipped.map((rep) => {
+      const reasons = Object.entries(rep.reasons).map(([reason, n]) => `${esc(reason)}: ${n}`).join(", ");
+      const status = rep.current ? `judge skipped on original run; now: ${esc(rep.current)}` : "judge skipped: nothing a judge could resolve";
+      return `<div>${esc(rep.rec_key)} / ${esc(rep.file)} — ${status}${reasons ? ` (${reasons})` : ""}</div>`;
+    });
+    return `<div data-feat="judge-skips">Judge: ${esc(judge.n_judged)} judged · ${rows.length} skipped${rows.join("")}</div>`;
+  }
+
   function renderDetail(x) {
     const e = x.extraction, reqs = x.requests || [];
     const pending = reqs.filter((r) => r.status === "pending").length;
@@ -209,6 +219,7 @@
       <div class="s7-head">
         <h3>${esc(e.district_id)}</h3>
         <div class="muted">${acc.length} accepted · ${unres.length} unresolved · ${usd(e.cost_usd)} · ${e.n_reps} rep${e.n_reps === 1 ? "" : "s"}${e.n_reps_skipped ? ` · <span class="s7-skip" data-feat="mode-stability-skip">${e.n_reps_skipped} rep${e.n_reps_skipped === 1 ? "" : "s"} skipped — mode stable (#120)</span>` : ""} · run ${esc(e.created_at)}</div>
+        ${judgeSummary(x.judge)}
       </div>
       ${degradedBanner(x.degraded)}
       ${contaminationBanner(x.contamination)}

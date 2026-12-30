@@ -254,6 +254,9 @@ def test_judge_skips_only_unchangeable_rows(monkeypatch, school, second_end):
     skipped = run()
     assert called == voters
     assert skipped["reps"][0]["judge_skipped"] == "no_judge_resolvable_rows"
+    with monkeypatch.context() as m:
+        m.setattr(R7, "JUDGE_SKIPPED_NO_RESOLVABLE_ROWS", "changed-marker")
+        assert run()["reps"][0]["judge_skipped"] == "changed-marker"
     assert skipped["n_judged"] == skipped["telemetry"]["judge_calls"] == 0
     assert skipped["telemetry"]["cost_usd"] == 0.02
     for key in ("accepted", "unresolved", "bands"):
