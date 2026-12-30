@@ -6,7 +6,7 @@ down. Asserts the behaviors the left pane relies on: attention-first sort, group
 filtering (district stays visible), the flag→attention jump, and saved-view CRUD.
 """
 import pytest
-from sqlalchemy import text
+from sqlalchemy import event, text
 
 from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.common import db as gdb
@@ -433,6 +433,60 @@ def _no_backup_side_effects(monkeypatch):
     from infrastructure.acquisition.process_governance import server
     monkeypatch.setattr(server.BS, "export_labels", lambda *a, **k: 0)
     monkeypatch.setattr(server, "_refresh_filtered", lambda *a, **k: None)
+
+
+@pytest.mark.parametrize("statement", ["SAVEPOINT", "RELEASE SAVEPOINT"])
+@pytest.mark.parametrize("reset", [False, True])
+def test_aborted_label_transaction_never_reports_success(client, monkeypatch, statement, reset):
+    from fastapi.testclient import TestClient
+
+    _no_backup_side_effects(monkeypatch)
+    rk = f"{DL if reset else DH}:r"
+    injected = False
+
+    def break_once(conn, cursor, sql, params, context, executemany):
+        nonlocal injected
+        if not injected and sql.startswith(statement + " "):
+            injected = True
+            # PostgreSQL itself must reject the statement; a Python exception wouldn't abort the transaction.
+            sql += " INVALID"
+        return sql, params
+
+    engine = gdb.get_engine()
+    event.listen(engine, "before_cursor_execute", break_once, retval=True)
+    try:
+        http = TestClient(client.app, raise_server_exceptions=False)
+        if reset:
+            response = http.post("/api/reset-labels", json={"scope": "record", "target_id": rk})
+        else:
+            response = http.post(f"/api/label/{rk}", json={"primary_label": "school_bell_table"})
+    finally:
+        event.remove(engine, "before_cursor_execute", break_once)
+    assert injected
+    with gdb.session_scope() as con:
+        row = con.execute(text("SELECT status, primary_label FROM label WHERE rec_key=:rk"), {"rk": rk}).one()
+    assert tuple(row) == (("labeled", "target") if reset else ("unlabeled", None))
+    assert response.status_code == 500, response.text
+
+
+def test_hook_sql_error_and_broken_diagnostic_preserve_label(client, monkeypatch):
+    from infrastructure.acquisition.process_governance import server
+
+    _no_backup_side_effects(monkeypatch)
+
+    def fail_inside(con):
+        con.execute(text("SELECT 1/0"))
+
+    def broken_pipe(message):
+        raise BrokenPipeError
+
+    monkeypatch.setattr(server.EAL, "resolve_gate5_mode", fail_inside)
+    monkeypatch.setattr(server, "print", broken_pipe, raising=False)
+    response = client.post(f"/api/label/{DH}:r", json={"primary_label": "school_bell_table"})
+    with gdb.session_scope() as con:
+        row = con.execute(text("SELECT status, primary_label FROM label WHERE rec_key=:rk"), {"rk": f"{DH}:r"}).one()
+    assert tuple(row) == ("labeled", "school_bell_table")
+    assert response.json() == {"ok": True, "cascaded": 0}
 
 
 def test_reset_record_returns_to_unlabeled(client, monkeypatch):

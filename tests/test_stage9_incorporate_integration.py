@@ -10,6 +10,7 @@ CA.fingerprint over the patched receipts and real DB writes on both sides.
 Skips cleanly if either DB is unreachable (mirrors the gov_session fixture).
 """
 import json
+from unittest.mock import Mock
 
 import pytest
 from sqlalchemy import text
@@ -79,10 +80,18 @@ def _require_dbs():
         pytest.skip("LCT production Postgres unavailable")
 
 
+_LINEAGE_WATERMARK = None
+
+
 def _cleanup():
     from infrastructure.database.connection import session_scope as lct_scope
+    global _LINEAGE_WATERMARK
     dids = (TEST_DID, MISSING_DID)
     with lct_scope() as s:
+        if _LINEAGE_WATERMARK is None:
+            _LINEAGE_WATERMARK = s.execute(text("SELECT COALESCE(MAX(id), 0) FROM data_lineage")).scalar()
+        s.execute(text("DELETE FROM data_lineage WHERE id > :w AND split_part(entity_id, '/', 1) = ANY(:d)"),
+                  {"w": _LINEAGE_WATERMARK, "d": list(dids)})
         s.execute(text("DELETE FROM bell_schedules WHERE district_id = ANY(:d)"), {"d": list(dids)})
         s.execute(text("DELETE FROM district_grade_minutes WHERE district_id = ANY(:d)"), {"d": list(dids)})
         s.execute(text("DELETE FROM lct_calculations WHERE district_id = ANY(:d)"), {"d": list(dids)})
@@ -209,6 +218,106 @@ def test_incorporate_writes_bands_and_stamps(env, monkeypatch):
         inc = LEDGER.latest_incorporation(gs, env)
     assert inc and inc["fingerprint"] == fp
     assert inc["bands"] == {"elementary": "council_extraction", "high": "council_extraction"}
+
+
+@pytest.fixture
+def frozen_approval(gov_session, monkeypatch):
+    """Keep the live picture intact and both approval reads on the rollback-only connection."""
+    gdb.init_precious_schema()
+    ca = _fake_ca(TEST_DID, council={"middle": {}})
+    aid = APV.record_decision(gov_session, ca, disposition="approved")
+    monkeypatch.setattr(CA, "load_closing_argument", lambda gs, did, **kw: ca)
+    latest = APV.latest_decision
+    monkeypatch.setattr(APV, "latest_decision", lambda gs, did, **kw: latest(gov_session, did, **kw))
+
+    def replace(raw):
+        gov_session.execute(text("UPDATE stage8_approval SET receipt_json=:raw WHERE approval_id=:a"),
+                            {"raw": raw, "a": aid})
+
+    return ca, replace
+
+
+@pytest.mark.parametrize("raw, error, phase", [
+    ("{bad", json.JSONDecodeError, "loads"),
+    ("[]", AttributeError, "collect_write_bearing_sources"),
+    ('{"bands":{"middle":[]}}', AttributeError, "decision_status"),
+])
+def test_damaged_receipt_failure_phase(frozen_approval, gov_session, raw, error, phase):
+    """#614: Pin CURRENT failure types and phases, not desired behaviour."""
+    ca, replace = frozen_approval
+    replace(raw)
+    fp = CA.fingerprint(ca)
+    if phase == "decision_status":
+        with pytest.raises(AttributeError) as decision:
+            APV.decision_status(gov_session, TEST_DID, current_fingerprint=fp)
+        assert decision.type is AttributeError
+    else:
+        assert APV.decision_status(gov_session, TEST_DID, current_fingerprint=fp)["is_approved"]
+
+    with pytest.raises(error) as exc:
+        INC.incorporate_district(TEST_DID)
+    assert exc.type is error
+    assert phase in [entry.name for entry in exc.traceback]
+
+
+@pytest.mark.parametrize("stamped", [False, True])
+def test_empty_object_unsatisfied_bands(env, frozen_approval, stamped):
+    """#614: Pin CURRENT writes and stamp handling for a damaged receipt, not desired behaviour."""
+    ca, replace = frozen_approval
+    if stamped:
+        assert INC.incorporate_district(env, actor="original", refresh_twin=False).status == "incorporated"
+    frozen = json.loads(json.dumps(ca))
+    frozen["negative_space"]["unsatisfied_bands"] = {}
+    replace(json.dumps(frozen))
+    if stamped:
+        assert INC.incorporate_district(env).status == "already_incorporated"
+        assert _bell_rows(env)[0]["raw_import"]["actor"] == "original"
+
+    res = INC.incorporate_district(env, force=stamped, actor="rewrite", refresh_twin=False)
+    assert res.status == "incorporated"
+    bell, = _bell_rows(env)
+    assert bell["grade_level"] == "middle" and bell["raw_import"]["actor"] == "rewrite"
+    assert set(_grade_rows(env)) == {"06", "07", "08"}
+    with gdb.session_scope() as gs:
+        assert LEDGER.latest_incorporation(gs, env)["fingerprint"] == CA.fingerprint(ca)
+
+
+def test_approved_write_order(env, monkeypatch):
+    """#614: Pin CURRENT approved write order, not desired behaviour."""
+    _patch_gov(monkeypatch, _fake_ca(env, council={"middle": {}}))
+    calls = Mock()
+    for module, name in [(INC.MAP, "plan_writes"), (INC, "_foreign_collisions"),
+                         (INC, "_reconcile_stage9_orphans"), (INC, "_verify_written"),
+                         (INC.PG, "project")]:
+        spy = Mock(wraps=getattr(module, name))
+        calls.attach_mock(spy, name)
+        monkeypatch.setattr(module, name, spy)
+
+    assert INC.incorporate_district(env, refresh_twin=False).status == "incorporated"
+    assert [call[0] for call in calls.mock_calls] == [
+        "plan_writes", "_foreign_collisions", "_reconcile_stage9_orphans", "_verify_written", "project"]
+
+
+@pytest.mark.parametrize("case", ["dry_run", "collision", "no_bands"])
+def test_no_projection_before_write(env, monkeypatch, case):
+    """#614: Pin CURRENT exits before projection, not desired behaviour."""
+    council = {} if case == "no_bands" else {"middle": {}}
+    _patch_gov(monkeypatch, _fake_ca(env, council=council))
+    project = Mock(side_effect=AssertionError("unexpected projection"))
+    monkeypatch.setattr(INC.PG, "project", project)
+    if case == "collision":
+        with INC.lct_session_scope() as s:
+            INC.Q.add_bell_schedule(s, env, "2024-25", "middle", 390, method="human_provided",
+                                    created_by="ian")
+        with pytest.raises(RuntimeError) as exc:
+            INC.incorporate_district(env)
+        assert exc.type is RuntimeError
+        bell, = _bell_rows(env)
+        assert bell["method"] == "human_provided"
+    else:
+        res = INC.incorporate_district(env, dry_run=case == "dry_run")
+        assert res.status == case
+    project.assert_not_called()
 
 
 def test_incorporate_writes_receipt_and_refreshes_twin(env, monkeypatch):

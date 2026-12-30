@@ -8,6 +8,8 @@ history (batch_store.followup_rounds), never a stored counter.
 domain-scoped (escalation = widened vocabulary; geo would blank its domain and #229-refuse every
 result); geo is only for domain-less districts. Tests stub Q1.usable_scoping_domains (the NCES
 LEA CSV is absent on CI) via _stub_domains."""
+from collections import Counter
+
 import pytest
 from sqlalchemy import text
 
@@ -116,9 +118,8 @@ def _stub_domains(monkeypatch, domains):
     Patches queue_batch.usable_scoping_domains (shared by EX.Q1 and S5F.Q1), which otherwise
     reads the on-disk NCES LEA CSV (absent on CI)."""
     monkeypatch.setattr(EX.Q1, "usable_scoping_domains",
-                        lambda year, dids, dd: {d: ((domains.get(d, ""), "nces")
-                                                    if domains.get(d) else ("", ""))
-                                                for d in dids})
+                        lambda year, dids, dd, *, inputs=None: {
+                            d: ((domains[d], "nces") if domains.get(d) else ("", "")) for d in dids})
 
 
 # ---------------------------------------------------------------- 7->1 scope split (#719: by diagnosis)
@@ -439,6 +440,85 @@ def _seed_source_batch(s, bid, dids, *, batch_type="first-run", approved=True):
 
 
 @govdb
+@pytest.mark.parametrize("stage", [5, 7])
+def test_split_compose_reuses_queue_inputs(stage, gov_session, monkeypatch, tmp_path, request):
+    s = gov_session
+    _ensure_compose_tables(s)
+    dids = ["0000741", "0000742"]
+    year_dir = tmp_path / "2024_25"
+    year_dir.mkdir()
+    lea = year_dir / "ccd_lea_029_test.csv"
+    lea_rows = (
+        "LEAID,LEA_NAME,ST,WEBSITE,GSLO,GSHI,LCITY,LZIP\n"
+        "0000741,Domain District,CA,https://district.example.org,09,12,Town,94401\n"
+        "0000742,Geo District,CA,,09,12,Town,94402\n"
+    )
+    lea.write_text(lea_rows)
+    school = year_dir / "ccd_sch_029_2425_w_1a_073025.csv"
+    school.write_text(
+        "LEAID,NCESSCH,SCH_NAME,SY_STATUS,SCH_TYPE_TEXT,LEVEL,GSLO,GSHI\n"
+        "0000741,000074100001,Domain High,1,Regular School,High,09,12\n"
+        "0000742,000074200001,Geo High,1,Regular School,High,09,12\n"
+    )
+    virtual = year_dir / "ccd_sch_129_2425_w_1a_073025.csv"
+    virtual.write_text("NCESSCH,VIRTUAL_TEXT\n")
+    monkeypatch.setattr(QB.S, "_NCES_DIR", tmp_path)
+    QB.S._district_schools.cache_clear()
+    request.addfinalizer(QB.S._district_schools.cache_clear)
+
+    reads = Counter()
+    real_reader = QB.S.csv.DictReader
+    csv_names = {str(lea): "lea", str(school): "school", str(virtual): "virtual"}
+
+    def count_csv(fh, *args, **kwargs):
+        if (kind := csv_names.get(getattr(fh, "name", None))) is not None:
+            reads[kind] += 1
+        return real_reader(fh, *args, **kwargs)
+
+    real_index = QB.S.school_index
+
+    def count_index(year):
+        reads["index"] += 1
+        return real_index(year)
+
+    def count_enrollment():
+        reads["enrollment"] += 1
+        return {}
+
+    monkeypatch.setattr(QB.S.csv, "DictReader", count_csv)
+    monkeypatch.setattr(QB.S, "school_index", count_index)
+    monkeypatch.setattr(QB, "load_enrollment", count_enrollment)
+
+    if stage == 5:
+        _seed_source_batch(s, "batch_zz744", dids)
+        monkeypatch.setattr(S5F, "zero_yield_reason", lambda sess, did: None)
+        compose = S5F.compose_zero_yield
+    else:
+        for did in dids:
+            _seed_req(s, "batch_zz744", did)
+        # Live slot projection is independent of the queue builder's CSV reads.
+        monkeypatch.setattr(EX, "_satisfied_bands_now", lambda *a, **kw: {})
+        monkeypatch.setattr(EX, "_unfilled_slots_now", lambda *a, **kw: {})
+        compose = EX.compose_followup_batch
+
+    def preview():
+        if stage == 5:
+            return compose("batch_zz744", session=s, dry_run=True)
+        return compose(handoff_hash="batch_zz744", session=s, dry_run=True)
+
+    out = preview()
+    assert [(b["scope"], b["n_districts"]) for b in out["batches"]] == [("domain", 1), ("geo", 1)]
+    # The cold school roster and level counts each need their own school/virtual CSV pass.
+    assert reads == {"lea": 1, "index": 1, "school": 2, "virtual": 2, "enrollment": 1}
+
+    lea.write_text(lea_rows.replace("CA,,09", "CA,https://other.example.org,09"))
+    reads.clear()
+    out = preview()
+    assert [(b["scope"], b["n_districts"]) for b in out["batches"]] == [("domain", 2)]
+    assert reads["lea"] == 1
+
+
+@govdb
 def test_compose_zero_yield_ladder_rungs(gov_session, monkeypatch):
     """Domain-less districts: 0 geo rounds -> geo+standard; 1 -> geo+widened; >=2 -> manual flag,
     no compose. One geo-scoped draft; ladder positions derived from history."""
@@ -564,3 +644,14 @@ def test_compose_zero_yield_refuses_benchmark_and_never_approved(gov_session):
     assert not out["ok"] and "never approved" in out["reason"]
     out = S5F.compose_zero_yield("batch_zz5y_missing", session=s)
     assert not out["ok"] and "no such batch" in out["reason"]
+
+
+def test_followup_inputs_refuse_another_vintage():
+    """#744 review: shared inputs built for one NCES year must not serve (or be stamped as) another."""
+    from infrastructure.acquisition.stage1_queue import queue_batch as QB
+    stale = QB.FollowupInputs("2023_24")
+    with pytest.raises(ValueError, match="does not match year"):
+        QB.usable_scoping_domains("2024_25", ["0009001"], {}, inputs=stale)
+    with pytest.raises(ValueError, match="does not match year"):
+        QB.build_followup_batch("2024_25", "batch_x", {"0009001": ["high"]}, inputs=stale)
+    assert QB.FollowupInputs.for_year("2024_25", None).year == "2024_25"

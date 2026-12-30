@@ -468,6 +468,15 @@ def test_refuses_duplicate_grade_or_total_rows(tmp_path):
         m.load_year(YEAR, tmp_path, build_year(tmp_path, membership=rows))
 
 
+def test_membership_reports_malformed_subtotal_id_before_duplicate_reference_total(tmp_path):
+    """Shape validation on Subtotal 4 NCESSCH runs before reference-total uniqueness so a duplicate
+    reference row cannot mask a shifted column or stripped leading zero."""
+    rows = _membership() + [_total(MID, "330", EUT_MINUS)]
+    rows[1][1] = "bad"                                    # ELEM's Pre-Kindergarten Subtotal 4 row
+    with pytest.raises(DataGuardError, match=r"052 NCESSCH: 1 id\(s\) are not \\d\{12\}.*'bad'"):
+        m.load_year(YEAR, tmp_path, build_year(tmp_path, membership=rows))
+
+
 def _many_schools(n: int, uncompared: int):
     """n Elementary/Middle/High schools in one LEA; the first `uncompared` carry a suppressed grade."""
     directory, staff, membership = [], [], []

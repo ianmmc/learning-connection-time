@@ -19,7 +19,6 @@ record->capture join that can dangle after a Stage-5 re-ingest (design note §2a
 from __future__ import annotations
 
 import json
-from collections import Counter
 
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import school_sampling as SS
@@ -45,17 +44,6 @@ def _models(f):
         return json.loads(m)
     except (TypeError, ValueError):
         return []
-
-
-def _plurality_share(schools):
-    """Share of a band's accepted schools whose gross equals the MODAL gross — how concentrated
-    the determination is. 1.0 = every sampled school agrees; a low value flags a scattered band
-    whose single mode is thin evidence (the in-sample sufficiency signal, design note §2b)."""
-    grosses = [s.get("gross") for s in schools if s.get("gross") is not None]
-    if not grosses:
-        return None
-    top = Counter(grosses).most_common(1)[0][1]
-    return round(top / len(grosses), 3)
 
 
 def _band_denominator(band, nces_by_level):
@@ -306,6 +294,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     satisfied = set(bands.keys())
 
     out_bands = {}
+    raw_plurality = {}
     for band, b in bands.items():
         schools = []
         for sc in b["schools"]:
@@ -402,6 +391,8 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
             pool_ids = SS.stage1_pool_ids(schools_by_band).get(band) or set()
             n_outside_pool = sum(1 for r in broster.get("slot_recs", [])
                                  if str(r.get("school_id")) not in pool_ids)
+        raw_plu = SP.plurality_share(b["schools"])
+        raw_plurality[band] = raw_plu
         out_bands[band] = {
             "gross_minutes": b["gross_minutes"], "start_time": b["start_time"],
             "end_time": b["end_time"], "method": b["method"],
@@ -410,7 +401,9 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                 "n_total_level_only": n_total_level,
                 "n_outside_pool": n_outside_pool,
                 "coverage": round(n_sampled / n_total, 3) if n_total else None,
-                "plurality_share": _plurality_share(b["schools"]),
+                # Rounded to 3 decimals for display and frozen-receipt stability; threshold
+                # comparisons below use the unrounded share in raw_plurality (#1341).
+                "plurality_share": round(raw_plu, 3) if raw_plu is not None else None,
                 "denominator": denom,
             },
             "schools": schools,
@@ -510,6 +503,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                             {"gross": d_gross, "school": s_["roster_school"],
                              "school_year": (w[0].get("school_year") if w else None)},
                             bf, out_bands[band]["sampling"] | {
+                                "plurality_share": raw_plurality[band],
                                 "gross_minutes": out_bands[band]["gross_minutes"]})
                         slot_conflicts.append({
                             "band": band, "school": mt.get("school_display"),
@@ -625,7 +619,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     for band, ob in out_bands.items():
         st = dict((slot_proj.get(band) or {}).get("stats") or {})
         st["n_sampled"] = ob["sampling"]["n_sampled"]
-        st["plurality_share"] = ob["sampling"]["plurality_share"]
+        st["plurality_share"] = raw_plurality[band]
         ob["satisfied"] = SP.band_satisfied(
             st, ob.get("band_fact"),
             [c for c in slot_conflicts if c.get("band") == band])
