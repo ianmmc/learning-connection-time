@@ -50,7 +50,7 @@ def _guard_no_postgres_in_dbfree_tests(request):
     # already-open cached connection (real_db_connection opens once for the whole session), so an
     # unmarked test requesting one would slip past the patch. Requesting a real-DB fixture at all is
     # the violation — fail on the request, not the (possibly absent) connect call.
-    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session"} \
+    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session", "_govdb_schema"} \
         .intersection(request.fixturenames)
     if real_db_fixtures:
         raise RuntimeError(
