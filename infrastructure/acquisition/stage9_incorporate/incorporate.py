@@ -27,8 +27,9 @@ Standing walls (PR #607 review):
 """
 from __future__ import annotations
 
+import hashlib
 import json
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from typing import Iterable, Optional
 
 from sqlalchemy import text
@@ -181,6 +182,73 @@ def _foreign_collisions(session, stored_did: str, writes: list) -> list:
     return out
 
 
+def shadowed_rows(session, stored_did: str, writes: list, *, for_update=False) -> list:
+    """Other-year human rows lost when the district switches to per-grade LCT."""
+    if not writes:
+        return []
+    years = {w.grade_level: w.year for w in writes}
+    rows = (session.query(BellSchedule)
+            .filter(BellSchedule.district_id == stored_did, BellSchedule.method == "human_provided")
+            .order_by(BellSchedule.id))
+    if for_update:
+        rows = rows.with_for_update()
+    out = []
+    for row in rows:
+        # An absent band has no year of its own; compare against the projection's years.
+        if (years.get(row.grade_level) == row.year
+                or (row.grade_level not in years and row.year in years.values())):
+            continue
+        # Bind even corrections to the source or clock times without copying raw_import to the UI.
+        data = {c.name: getattr(row, c.name) for c in BellSchedule.__table__.columns}
+        digest = hashlib.sha256(json.dumps(data, sort_keys=True, default=str).encode()).hexdigest()
+        out.append({"id": row.id, "grade_level": row.grade_level, "year": row.year,
+                    "minutes": row.instructional_minutes, "fingerprint": digest})
+    return out
+
+
+def _shadow_plan(session, district, writes, *, for_update=False):
+    rows = shadowed_rows(session, district.nces_id, writes, for_update=for_update)
+    if not rows:
+        return None
+    # Neither live grade spans nor the fallback year's rollover is signed by the facts fingerprint.
+    for w in writes:
+        if w.needs_statutory_minutes:
+            w.minutes = _statutory_minutes(session, district.state, w.grade_level)
+    grades = PG.project(writes)
+    if not grades:
+        return None
+    return {"rows": rows, "bands": [w.summary() for w in writes],
+            "grades": [asdict(g) for g in grades]}
+
+
+def _already_incorporated(inc, fingerprint):
+    # #631: a mapper fix can change the writes without changing the frozen facts.
+    return bool(inc and inc.get("fingerprint") == fingerprint and inc.get("mapper") == MAP.MAPPING_VERSION)
+
+
+def approval_shadow_plan(gs, ca):
+    """Preview only. The committed decision must still match at write time."""
+    did = _norm_did(ca["district_id"])
+    if _is_benchmark_receipt(gs, ca) or _already_incorporated(LEDGER.latest_incorporation(gs, did),
+                                                            CA.fingerprint(ca)):
+        return None
+    writes = MAP.plan_writes(ca, grade_span_source=ca)
+    if not writes:
+        return None
+    with lct_session_scope() as ls:
+        district = Q.get_district_by_id(ls, did)
+        if district and not _foreign_collisions(ls, district.nces_id, writes):
+            return _shadow_plan(ls, district, writes)
+
+
+def _shadow_refusal(plan, receipt, latest):
+    if plan and not (receipt.get("confirmed_shadow") == plan
+                     and all(isinstance(latest.get(k), str) and latest[k].strip()
+                             for k in ("actor", "created_at", "reason"))):
+        return (f"Stage 9 refuses to shadow human_provided schedules: {plan['rows']}. "
+                "Confirm these rows and explain the choice at gate@8.")
+
+
 def _verify_written(session, stored_did: str, writes: list) -> None:
     """Rule #6 — re-query each intended row IN THE SAME session and assert minutes/method/basis
     AND clock times before commit. Raises on any absence or mismatch (rolls the whole write back).
@@ -291,14 +359,8 @@ def incorporate_district(district_id, *, actor="auto:stage9", dry_run=False, for
         # slot_projection, and roster coverage is derived-live-never-frozen by design.
         grade_span_source = ca_live
         inc = LEDGER.latest_incorporation(gs, district_id)
-        # #631: idempotency key = (facts fingerprint, mapping version). A mapper/provenance/
-        # projection fix changes the WRITES without touching the frozen receipt; requiring the
-        # recorded MAPPING_VERSION to match makes a plain re-run apply the corrected writes
-        # (pre-#631 events carry mapper=None → treated as stale once, then re-stamped).
-        already = bool(inc and inc.get("fingerprint") == fp_live
-                       and inc.get("mapper") == MAP.MAPPING_VERSION)
 
-    if already and not force:
+    if _already_incorporated(inc, fp_live) and not force:
         return IncorporationResult(district_id, "already_incorporated", fingerprint=fp_live)
 
     # ---- Phase B: pure map ----
@@ -311,11 +373,12 @@ def incorporate_district(district_id, *, actor="auto:stage9", dry_run=False, for
         with lct_session_scope() as ls:
             district = Q.get_district_by_id(ls, district_id)
             conflicts = _foreign_collisions(ls, district.nces_id, writes) if district else []
+            plan = _shadow_plan(ls, district, writes) if district and not conflicts else None
             if district:
                 for w in writes:
                     if w.needs_statutory_minutes and w.minutes is None:
                         w.minutes = _statutory_minutes(ls, district.state, w.grade_level)
-        reason = None
+        reason = _shadow_refusal(plan, receipt, latest)
         if conflicts:
             reason = "conflict: " + ", ".join(f"{c['grade_level']}@{c['year']}[{c['existing_method']}]"
                                               for c in conflicts)
@@ -350,8 +413,12 @@ def incorporate_district(district_id, *, actor="auto:stage9", dry_run=False, for
                 f"Stage 9 refuses to overwrite non-Stage-9 bell rows for {district_id}: "
                 f"{conflicts}. Resolve the conflict (remove the manual row, or exclude the band at "
                 f"gate@8) then re-incorporate.")
+        plan = _shadow_plan(ls, district, writes, for_update=True)
+        refusal = _shadow_refusal(plan, receipt, latest)
+        if refusal:
+            raise RuntimeError(f"{district_id}: {refusal}")
         for w in writes:
-            if w.needs_statutory_minutes:
+            if w.needs_statutory_minutes and w.minutes is None:
                 w.minutes = _statutory_minutes(ls, state, w.grade_level)
             schedule = Q.add_bell_schedule(
                 ls, stored_did, w.year, w.grade_level, w.minutes,

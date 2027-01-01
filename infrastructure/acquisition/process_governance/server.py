@@ -24,6 +24,7 @@ from fastapi import FastAPI, HTTPException, Query
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, text
+from sqlalchemy.exc import SQLAlchemyError
 
 HERE = Path(__file__).resolve().parent
 from infrastructure.acquisition.stage5_filter import build_signals as BS    # noqa: E402  (export_labels lives here, shared with ingest)
@@ -3421,6 +3422,19 @@ async def aggregate_decision(district_id: str, payload: dict):
             raise HTTPException(409, "the district's facts changed after you loaded the page "
                                      f"(reviewed {expected_fp}, live {live_fp}) — reload and re-review "
                                      "before deciding")
+        if disposition == "approved":
+            try:
+                plan = INC9.approval_shadow_plan(con, ca)
+            except SQLAlchemyError as e:
+                raise HTTPException(503, "Cannot check human schedules in LCT; retry approval.") from e
+            if plan and "confirmed_shadow" not in payload:
+                return {"ok": False, "confirm_shadow": plan}
+            if payload.get("confirmed_shadow") != plan:
+                raise HTTPException(409, "Human schedules or projected minutes changed; review again.")
+            if plan:
+                if not all(isinstance(s, str) and s.strip() for s in (actor, reason)):
+                    raise HTTPException(400, "Confirming a shadow requires a reviewer and explanation.")
+                ca = {**ca, "confirmed_shadow": plan}
         meta = con.execute(text("SELECT name, state FROM district WHERE district_id = :d"),
                            {"d": district_id}).mappings().first() or {}
         try:

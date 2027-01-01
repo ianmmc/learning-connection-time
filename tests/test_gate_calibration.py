@@ -140,6 +140,7 @@ def _decide(monkeypatch, disposition, min_coverage=0.75):
     # #682: an approval now FIRES the Stage-9 write. Stub it — this test is about the calibration
     # wiring, and an unstubbed write would reach both real DBs from a DB-free test.
     monkeypatch.setattr(SRV, "_incorporate_after_approval", lambda did, **kw: {"status": "stubbed"})
+    monkeypatch.setattr(SRV.INC9, "approval_shadow_plan", lambda con, ca: None)
     calls = []
     monkeypatch.setattr(SRV.CAL, "record_calibration", lambda con, rec: calls.append(rec))
     _use(monkeypatch, _Con([_Result(rows=[{"name": "Test District", "state": "PA"}])]))

@@ -672,8 +672,19 @@
     // expected_fingerprint = the picture the reviewer actually read (PR #252 review round). The server
     // 409s if the live facts moved after page-load — reload, re-review, decide again.
     try {
-      const out = await api(`/api/aggregate/decision/${did}`,
-                            postJSON({ disposition, reason, actor: currentActor(), expected_fingerprint: REVIEWED_FP }));
+      const url = `/api/aggregate/decision/${did}`;
+      const decision = { disposition, reason, actor: currentActor(), expected_fingerprint: REVIEWED_FP };
+      let out = await api(url, postJSON(decision));
+      if (out.confirm_shadow) {
+        const plan = out.confirm_shadow;
+        const rows = plan.rows.map(r => `#${r.id} ${r.grade_level} ${r.year}: ${r.minutes} min`);
+        const bands = plan.bands.map(b => `${b.grade_level} ${b.year}: ${b.minutes} min (${b.method})`);
+        if (!window.confirm(`LCT will ignore these human schedules for ${did}:\n${rows.join("\n")}\n\n` +
+            `Stage 9 will use:\n${bands.join("\n")}\nMissing grades use statutory minutes. Proceed?`)) return;
+        const explanation = window.prompt("Why should LCT ignore these human schedules? (required for audit)");
+        if (!explanation?.trim()) return;
+        out = await api(url, postJSON({ ...decision, confirmed_shadow: plan, reason: explanation.trim() }));
+      }
       // #682: the approval now FIRES the Stage-9 write, so the click has a second outcome to report.
       // A blocked/failed write never invalidates the (committed, precious) approval — it is stated
       // plainly and the district is left showing "approved, not written" rather than looking done.

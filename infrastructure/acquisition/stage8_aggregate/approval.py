@@ -113,6 +113,8 @@ def gate8_receipt_payload(closing_argument, *, disposition, reason, approval_id,
         "stage": 8, "stage_name": "aggregate", "checkpoint": "gate@8",
         "district_id": closing_argument.get("district_id"),
         "disposition": disposition, "reason": reason, "approval_id": approval_id,
+        **({"confirmed_shadow": closing_argument["confirmed_shadow"]}
+           if "confirmed_shadow" in closing_argument else {}),
         "facts_fingerprint": fingerprint, "actor": actor,
         "authoritative": "gov_db:stage8_approval.receipt_json + status/stage8_approvals.json",
         "bands": {b: {"gross_minutes": (v or {}).get("gross_minutes"), "method": (v or {}).get("method")}

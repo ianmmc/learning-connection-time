@@ -187,8 +187,12 @@ def test_631_mapping_version_exists_and_rides_the_ledger():
     from infrastructure.acquisition.stage9_incorporate import ledger as LG
     assert '"mapper": mapper' in inspect.getsource(LG.record_incorporation)
     from infrastructure.acquisition.stage9_incorporate import incorporate as INC
-    src = inspect.getsource(INC.incorporate_district)
-    assert 'inc.get("mapper") == MAP.MAPPING_VERSION' in src
+    for caller in (INC.incorporate_district, INC.approval_shadow_plan):
+        assert "_already_incorporated(" in inspect.getsource(caller)
+    inc = {"fingerprint": "facts", "mapper": MAP.MAPPING_VERSION}
+    assert INC._already_incorporated(inc, "facts")
+    assert not INC._already_incorporated(inc, "changed")
+    assert not INC._already_incorporated({**inc, "mapper": MAP.MAPPING_VERSION - 1}, "facts")
 
 
 # ----------------------------- #638 shared HH:MM parser -----------------------------

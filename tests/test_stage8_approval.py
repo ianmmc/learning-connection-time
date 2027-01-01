@@ -20,6 +20,16 @@ def _ca(district_id="9999001", gross=420):
                                      nces_total=3, nces_by_level={"Elementary": 3}, schools_by_band={})
 
 
+def test_gate8_receipt_projects_only_confirmed_shadows():
+    ca = _ca()
+    kwargs = dict(disposition="approved", approval_id=42, actor="reviewer", fingerprint=CA.fingerprint(ca))
+    assert "confirmed_shadow" not in APV.gate8_receipt_payload(ca, reason=None, **kwargs)
+    plan = {"rows": [{"id": 7, "year": "2023-24"}]}
+    receipt = APV.gate8_receipt_payload({**ca, "confirmed_shadow": plan}, reason="Retired", **kwargs)
+    assert receipt["confirmed_shadow"] == plan
+    assert (receipt["reason"], receipt["actor"], receipt["approval_id"]) == ("Retired", "reviewer", 42)
+
+
 def test_record_approval_writes_row_and_state_event(gov_session):
     gdb.init_precious_schema()
     s = gov_session
