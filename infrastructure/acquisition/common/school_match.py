@@ -44,9 +44,13 @@ _GENERIC = re.compile(
 # marker follows). community/county are allowed INSIDE a marker-terminated run ("Franklin Community
 # School District") but never stripped bare (they distinguish schools: "Franklin County High" !=
 # "Franklin High").
+_DISTRICT_QUALIFIERS = ("unified", "consolidated", "independent", "community", "county")
+_DISTRICT_QUALIFIER_ALT = "|".join(_DISTRICT_QUALIFIERS)
 _DISTRICT_TAIL = re.compile(
-    r"(?:^|\s)(?:(?:unified|consolidated|independent|community|county)\s+)*(?:schools?\s+)?"
+    rf"(?:^|\s)(?:(?:{_DISTRICT_QUALIFIER_ALT})\s+)*(?:schools?\s+)?"
     r"(?:district|isd|usd|cisd|cusd|ccsd|ufsd|csd|psd|sd)$")
+_PUBLIC_QUALIFIERS = re.compile(rf"(?:^|\s)(?:{_DISTRICT_QUALIFIER_ALT})$")
+_CONNECTORS = frozenset({"the", "of", "at", "and"})
 
 # NCES SCH_NAME abbreviation TAILS (#499 PR-A, REQ-144) — the CCD directory abbreviates level/type
 # words the full-word list above never sees ("Liberty Bell El Sch", "Southern Lehigh SHS"), so a
@@ -109,6 +113,141 @@ def norm_document(text_: str) -> str:
     searched for inside RAW lowercased text, so a key like 'st marys' could never match "St. Mary's".
     The defect was the ASYMMETRY, not a missing normalization."""
     return _base(text_ or "")
+
+
+def _public_district_stems(district_name) -> set:
+    """District-name stems for '<Name> [qualifier] Public Schools' districts (#1426).
+
+    Checks the punctuation/case-normalized terminal tokens of `district_name` for literal
+    'public schools' BEFORE any school-type or district-marker stripping, so non-'Public Schools'
+    forms (e.g. 'Bangor Public School District', 'Bangor Public School', 'Bangor Public') return
+    an empty set and stay byte-identical to pre-#1426 behavior. Returns every stem formed by
+    stripping trailing 'public schools' and, progressively, trailing `_DISTRICT_QUALIFIERS`."""
+    if not district_name:
+        return set()
+    toks = _base(re.sub(r"\s+", " ", str(district_name))).split()
+    if len(toks) < 3 or toks[-2:] != ["public", "schools"]:
+        return set()
+    stem = norm_school(" ".join(toks[:-2]))
+    stems = set()
+    while stem:
+        stems.add(stem)
+        shorter = _PUBLIC_QUALIFIERS.sub("", stem).strip()
+        if shorter == stem:
+            break
+        stem = shorter
+    return stems
+
+
+def _has_token_span(haystack: list, needle: list) -> bool:
+    n = len(needle)
+    return bool(n) and any(haystack[i:i + n] == needle for i in range(len(haystack) - n + 1))
+
+
+def _qualify_stem_phrase(raw_name: str, stem: str, dtoks: list, other_keys: set | None = None) -> str:
+    """Build a multi-word qualifying phrase from `raw_name` when its key equals a '<Name> Public
+    Schools' district stem (#1426, #1312): 'Bangor High' counts, a bare 'Bangor' does not.
+    Returns "" when `raw_name` has no non-colliding second word."""
+    toks = _base(raw_name).split()
+    stoks = stem.split()
+    n = len(stoks)
+    blocked = other_keys or set()
+
+    def _collides(cand: list) -> bool:
+        return (bool(dtoks) and _has_token_span(dtoks, cand)) or (" ".join(cand) in blocked)
+
+    idx = next((i for i in range(len(toks) - n + 1) if toks[i:i + n] == stoks), None)
+    cand_toks = None
+    if idx is not None:
+        r = idx + n
+        while r < len(toks):
+            while r < len(toks) and toks[r] in _CONNECTORS:
+                r += 1
+            if r >= len(toks):
+                break
+            cand = toks[idx:r + 1]
+            if not _collides(cand):
+                cand_toks = cand
+                break
+            r += 1
+        if cand_toks is None:
+            l = idx - 1
+            while l >= 0:
+                while l >= 0 and toks[l] in _CONNECTORS:
+                    l -= 1
+                if l < 0:
+                    break
+                cand = toks[l:idx + n]
+                if not _collides(cand):
+                    cand_toks = cand
+                    break
+                l -= 1
+    elif len(toks) > n and not _collides(toks):
+        cand_toks = toks
+    if not cand_toks:
+        return ""
+    return " ".join(cand_toks)
+
+
+def roster_stem_qualifiers(school_names, district_name=None, min_len: int = 4) -> dict:
+    """For '<Name> [qualifier] Public Schools' districts (#1426, #1312), map each affected
+    district-stem roster key to the sorted tuple of qualifying multi-word phrases built from the
+    matching school names. Returns {} for all other districts.
+
+    Keeping the canonical key in `roster_match_keys` and qualifying only at hit time preserves
+    voting denominators, Stage 7 identity resolution, and measurement joins. An affected stem whose
+    school name(s) offer no qualifying second word maps to `()`, preventing bare-stem hits without
+    dropping the key or altering coverage basis."""
+    pub_stems = _public_district_stems(district_name)
+    if not pub_stems:
+        return {}
+    dkey = norm_school(district_name)
+    dtoks = _base(re.sub(r"\s+", " ", str(district_name))).split()
+    all_keys = set(roster_match_keys(school_names, district_name, min_len))
+    by_key: dict[str, set[str]] = {}
+    for nm in school_names or []:
+        k = norm_school(nm)
+        if len(k) < min_len or (dkey and k == dkey) or k not in pub_stems:
+            continue
+        phrases = by_key.setdefault(k, set())
+        phrase = _qualify_stem_phrase(nm, k, dtoks, all_keys - {k})
+        if phrase:
+            phrases.add(phrase)
+    return {k: tuple(sorted(phrases)) for k, phrases in sorted(by_key.items())}
+
+
+def roster_key_hits(text_: str, keys, qualifiers: dict | None = None, *, segments=None) -> list:
+    """Which keys in `keys` match `text_` under Stage 5's `roster_school_names_hit` rule
+    (#826, #1426) — the ONE matching function shared by `compute_signals` and measurement scripts.
+
+    Ordinary keys keep the historical substring test on `norm_document(text_)` (#1290/#1291).
+    Keys in `qualifiers` (district-name stems in '<Name> Public Schools' districts) require a
+    whole-token, whitespace-tolerant match on at least one qualifying phrase within a single
+    text segment (`segments` when provided, else `(text_,)`), so a file boundary cannot supply
+    the second word. Each key counts at most once regardless of how many phrases or segments
+    match."""
+    if not keys:
+        return []
+    basis = norm_document(text_)
+    if not qualifiers:
+        return [k for k in keys if k and k in basis]
+    cov_docs = None
+    hits = []
+    for k in keys:
+        if not k:
+            continue
+        if k in qualifiers:
+            phrases = qualifiers[k]
+            if phrases:
+                if cov_docs is None:
+                    seg_texts = (text_,) if segments is None else segments
+                    cov_docs = [coverage_document(s) for s in seg_texts if s]
+                pat = _coverage_pattern(tuple(phrases))
+                if any(pat.search(doc) for doc in cov_docs):
+                    hits.append(k)
+        elif k in basis:
+            hits.append(k)
+    return hits
 
 
 def roster_match_keys(school_names, district_name=None, min_len: int = 4) -> list:
@@ -324,14 +463,16 @@ def spine_key_identities(roster_recs, district_name=None) -> dict:
     id-less candidate as `{"candidates": [its name]}`). A key that resolves to NO candidate — a name
     of type words only, such as "The Academy" (#1296) — is not scanned for: it would match prose."""
     recs = [r for rs in (roster_recs or {}).values() for r in rs or []]
+    names = [r.get("name") or "" for r in recs]
+    qualifiers = roster_stem_qualifiers(names, district_name)
     out = {}
-    for k in roster_match_keys([r.get("name") or "" for r in recs], district_name):
+    for k in roster_match_keys(names, district_name):
         info = resolve_school_identity(k, None, roster_recs)[1]
         if info is None and norm_school_strict(k):
             noid = sorted({r.get("name") for r in recs if not r.get("school_id") and norm_school(r.get("name")) == k})
             info = {"rule": "no_id", "candidates": noid} if noid else None
         if info is not None:
-            out[k] = info
+            out[k] = {**info, "qualifiers": qualifiers[k]} if k in qualifiers else info
     return out
 
 
@@ -351,12 +492,30 @@ def _coverage_pattern(keys: tuple):
     return re.compile(rf"(?<![a-z0-9])(?:{alts})(?![a-z0-9])")
 
 
-def named_keys(text_: str, keys) -> set:
-    """The roster keys one text names under the coverage matching rule (whole tokens, longest first)."""
-    keys = tuple(sorted(k for k in keys if k))
-    if not keys:
+def named_keys(text_: str, keys, qualifiers: dict | None = None) -> set:
+    """The roster keys one text names under the coverage matching rule (whole tokens, longest first).
+    Keys in `qualifiers` (or `key_identities` entries carrying `"qualifiers"`) match only via their
+    qualifying multi-word phrases (#1426)."""
+    if qualifiers is None and isinstance(keys, dict):
+        qualifiers = {k: info["qualifiers"] for k, info in keys.items()
+                      if isinstance(info, dict) and "qualifiers" in info} or None
+    if not qualifiers:
+        clean = tuple(sorted(k for k in keys if k))
+        if not clean:
+            return set()
+        return set(_coverage_pattern(clean).findall(coverage_document(text_)))
+    ordinary = {k for k in keys if k and k not in qualifiers}
+    phrase_to_keys: dict[str, list[str]] = {k: [k] for k in ordinary}
+    for k in keys:
+        if not k or k not in qualifiers:
+            continue
+        for p in qualifiers[k]:
+            if p and p not in ordinary:
+                phrase_to_keys.setdefault(p, []).append(k)
+    if not phrase_to_keys:
         return set()
-    return set(_coverage_pattern(keys).findall(coverage_document(text_)))
+    matched = _coverage_pattern(tuple(sorted(phrase_to_keys))).findall(coverage_document(text_))
+    return {k for p in matched for k in phrase_to_keys[p]}
 
 
 def named_coverage(text_: str, key_identities: dict) -> dict:

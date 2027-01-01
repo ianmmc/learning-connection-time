@@ -210,3 +210,267 @@ class TestRosterMatchKeys826:
         a = roster_match_keys(["B School", "A Academy", "B School"], "D District")
         b = roster_match_keys(["A Academy", "B School"], "D District")
         assert a == b == sorted(set(a))
+
+
+class TestPublicSchoolsStem1426:
+    """#1426 / #1312: for '<Name> [qualifier] Public Schools' districts, keep the district-name
+    stem as a roster match key, and require a second word of the school's name to count a hit."""
+
+    def test_public_schools_stem_keeps_canonical_key_and_requires_second_word(self):
+        from infrastructure.acquisition.common.school_match import (
+            named_keys, roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        schools = ["Bangor High School", "Downeast School"]
+        dist = "Bangor Public Schools"
+        keys = roster_match_keys(schools, dist)
+        quals = roster_stem_qualifiers(schools, dist)
+        assert keys == ["bangor", "downeast"]
+        assert quals == {"bangor": ("bangor high",)}
+
+        for non_hit in (
+            "Welcome to Bangor Public Schools.",
+            "Welcome to Bangor.",
+            "Bangor Highway exit 4",
+            "Eastbangor High bell schedule",
+            "Bangor HS hours",
+        ):
+            assert roster_key_hits(non_hit, keys, quals) == [], non_hit
+            assert named_keys(non_hit, keys, quals) == set(), non_hit
+
+        for hit in (
+            "Bangor High bell schedule",
+            "Bangor High School hours",
+            "Bangor\nHigh bell schedule",
+            "Bangor\tHigh starts at 8",
+        ):
+            assert roster_key_hits(hit, keys, quals) == ["bangor"], hit
+            assert named_keys(hit, keys, quals) == {"bangor"}, hit
+
+    def test_county_and_qualifier_public_schools_siblings(self):
+        from infrastructure.acquisition.common.school_match import (
+            roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        # "<Name> County Public Schools" where school omits "County" (Fairfax)
+        ffx_schools = ["Fairfax High School", "Oakton High School"]
+        ffx_dist = "Fairfax County Public Schools"
+        ffx_keys = roster_match_keys(ffx_schools, ffx_dist)
+        ffx_quals = roster_stem_qualifiers(ffx_schools, ffx_dist)
+        assert ffx_keys == ["fairfax", "oakton"]
+        assert ffx_quals == {"fairfax": ("fairfax high",)}
+        assert roster_key_hits("Welcome to Fairfax County Public Schools.", ffx_keys, ffx_quals) == []
+        assert roster_key_hits("Fairfax High starts at 8:10", ffx_keys, ffx_quals) == ["fairfax"]
+
+        # "<Name> County Public Schools" where one school keeps "County" and one omits it (Prince Edward County)
+        pec_schools = ["Prince Edward County High School", "Prince Edward Elementary School"]
+        pec_dist = "Prince Edward County Public Schools"
+        pec_keys = roster_match_keys(pec_schools, pec_dist)
+        pec_quals = roster_stem_qualifiers(pec_schools, pec_dist)
+        assert pec_keys == ["prince edward", "prince edward county"]
+        assert pec_quals == {
+            "prince edward": ("prince edward elementary",),
+            "prince edward county": ("prince edward county high",),
+        }
+        assert roster_key_hits("Welcome to Prince Edward County Public Schools.", pec_keys, pec_quals) == []
+        assert roster_key_hits("Prince Edward County High bell times", pec_keys, pec_quals) == ["prince edward county"]
+
+        # All five shared _DISTRICT_QUALIFIERS before "Public Schools" (and stacked qualifiers)
+        for q in ("County", "Community", "Consolidated", "Unified", "Independent", "County Unified"):
+            dist = f"Springfield {q} Public Schools"
+            assert roster_stem_qualifiers(["Springfield High School"], dist) == {
+                "springfield": ("springfield high",),
+            }
+
+    def test_non_public_schools_districts_are_byte_identical(self):
+        from infrastructure.acquisition.common.school_match import (
+            norm_document, roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        non_public = (
+            "Schools", "County Schools", "School District", "Unified School District", "ISD",
+            "City Schools", "School Board", "Community School District", "Charter Academy", "USD",
+        )
+        public_other = (
+            "Public", "Public School", "Public Academy", "Public School District",
+            "Public High School", "Public Schools District",
+        )
+        schools = ["River High School", "Lincoln Elementary School"]
+        for suffix in non_public + public_other:
+            dist = f"River {suffix}"
+            quals = roster_stem_qualifiers(schools, dist)
+            assert quals == {}, dist
+            keys = roster_match_keys(schools, dist)
+            doc = f"Welcome to {dist}. River Highway."
+            assert roster_key_hits(doc, keys, quals) == [k for k in keys if k and k in norm_document(doc)], dist
+
+    def test_multiple_schools_and_aliases_on_one_stem_count_once(self):
+        from infrastructure.acquisition.common.school_match import (
+            roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        dist = "Bangor Public Schools"
+        levels = ["Bangor High School", "Bangor Middle School", "Bangor Elementary School"]
+        assert roster_match_keys(levels, dist) == ["bangor"]
+        assert roster_stem_qualifiers(levels, dist) == {
+            "bangor": ("bangor elementary", "bangor high", "bangor middle"),
+        }
+
+        aliases = ["Bangor High School", "Bangor HS", "Oakton School"]
+        keys = roster_match_keys(aliases, dist)
+        quals = roster_stem_qualifiers(aliases, dist)
+        assert keys == ["bangor", "oakton"]
+        assert quals == {"bangor": ("bangor high", "bangor hs")}
+        # Both aliases on one page still count as ONE vote for the 'bangor' stem
+        assert roster_key_hits("Bangor High (Bangor HS) Oakton", keys, quals) == ["bangor", "oakton"]
+
+    def test_edge_shapes_token_span_connectors_and_unqualifiable_stem(self):
+        from infrastructure.acquisition.common.school_match import (
+            roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        # Non-colliding school sharing a word with the district is not qualified
+        assert roster_stem_qualifiers(
+            ["Springfield High School", "Springfield Heights Academy"], "Springfield Public Schools"
+        ) == {"springfield": ("springfield high",)}
+        # Leading article before stem still pairs with the following word
+        assert roster_stem_qualifiers(["The Bangor High School"], "Bangor Public Schools") == {
+            "bangor": ("bangor high",),
+        }
+        # Stem at the end extends left past connectors
+        assert roster_stem_qualifiers(["Academy of Bangor"], "Bangor Public Schools") == {
+            "bangor": ("academy of bangor",),
+        }
+        # Extending right skips connectors rather than emitting weak "bangor of"
+        assert roster_stem_qualifiers(["Bangor of the Academy"], "Bangor Public Schools") == {
+            "bangor": ("bangor of the academy",),
+        }
+        # District-collision check is token-bounded, not substring ("bangor school" != "bangor schools")
+        assert roster_stem_qualifiers(["Bangor School"], "Bangor Schools Public Schools") == {
+            "bangor": ("bangor school",),
+        }
+        # Unqualifiable stem stays in roster_match_keys but has empty qualifiers and never hits bare
+        keys = roster_match_keys(["Bangor"], "Bangor Public Schools")
+        quals = roster_stem_qualifiers(["Bangor"], "Bangor Public Schools")
+        assert keys == ["bangor"] and quals == {"bangor": ()}
+        assert roster_key_hits("Welcome to Bangor.", keys, quals) == []
+        # Short stem still filtered by min_len
+        assert roster_match_keys(["Ada High School"], "Ada Public Schools") == []
+        assert roster_stem_qualifiers(["Ada High School"], "Ada Public Schools") == {}
+
+    def test_spine_key_identities_and_named_coverage_preserve_canonical_identities(self):
+        from infrastructure.acquisition.common.school_match import (
+            named_coverage, record_coverage, spine_key_identities,
+        )
+        # Unique school resolves cleanly under its canonical stem key
+        spine = {"high": [
+            {"school_id": "id0", "name": "Springfield High School"},
+            {"school_id": "id1", "name": "Lincoln Elementary School"},
+        ]}
+        keys = spine_key_identities(spine, "Springfield Public Schools")
+        assert sorted(keys) == ["lincoln", "springfield"]
+        assert named_coverage("Welcome to Springfield Public Schools.", keys) == {
+            "schools": {}, "unresolved": {}, "bands": []}
+        assert named_coverage("Springfield Highway", keys) == {
+            "schools": {}, "unresolved": {}, "bands": []}
+        assert named_coverage("Springfield\nHigh bell schedule", keys) == {
+            "schools": {"id0": ["high"]}, "unresolved": {}, "bands": ["high"]}
+
+        # Multi-row mixed-level same stem stays ambiguous under canonical 'bangor'
+        multi = {
+            "high": [{"school_id": "H1", "name": "Bangor High School"}],
+            "middle": [{"school_id": "M1", "name": "Bangor Middle School"}],
+        }
+        mkeys = spine_key_identities(multi, "Bangor Public Schools")
+        assert list(mkeys) == ["bangor"]
+        assert named_coverage("Bangor High bell schedule", mkeys) == {
+            "schools": {}, "unresolved": {"bangor": ["Bangor High School", "Bangor Middle School"]}, "bands": []}
+
+        # Shared qualified phrase also stays ambiguous under canonical 'bangor'
+        shared = {"high": [
+            {"school_id": "H1", "name": "Bangor High School"},
+            {"school_id": "H2", "name": "Bangor High Academy"},
+        ]}
+        skeys = spine_key_identities(shared, "Bangor Public Schools")
+        assert named_coverage("Bangor High bell schedule", skeys)["unresolved"] == {
+            "bangor": ["Bangor High Academy", "Bangor High School"]}
+
+        # Id-less school preserves its no_id candidate under canonical 'bangor'
+        noid_spine = {"high": [{"school_id": "", "name": "Bangor High School"}]}
+        noid_keys = spine_key_identities(noid_spine, "Bangor Public Schools")
+        assert named_coverage("Welcome to Bangor Public Schools.", noid_keys)["unresolved"] == {}
+        assert named_coverage("Bangor High bell times", noid_keys)["unresolved"] == {
+            "bangor": ["Bangor High School"]}
+
+        # Marker-tail row resolves cleanly without feeding truncated phrase back to resolver
+        mt_alone = {"high": [{"school_id": "D1", "name": "Bangor County School District"}]}
+        mt_keys = spine_key_identities(mt_alone, "Bangor Public Schools")
+        assert list(mt_keys) == ["bangor"] and mt_keys["bangor"]["school_id"] == "D1"
+        mt_cov = record_coverage(mt_alone, mt_keys, {"page.txt": "Welcome to Bangor Public Schools."}, "2024_25")
+        assert mt_cov["basis"] == "named" and mt_cov["by_file"]["page.txt"]["schools"] == {}
+        mt_pair = {"high": [
+            {"school_id": "D1", "name": "Bangor County School District"},
+            {"school_id": "C1", "name": "Bangor County High School"},
+        ]}
+        mt_pair_keys = spine_key_identities(mt_pair, "Bangor Public Schools")
+        assert sorted(mt_pair_keys) == ["bangor", "bangor county"]
+        assert mt_pair_keys["bangor"]["school_id"] == "D1"
+        assert mt_pair_keys["bangor county"]["school_id"] == "C1"
+        # Qualifier for 'bangor' must not duplicate canonical key 'bangor county' and misattribute D1 to C1's page
+        assert named_coverage("Bangor County High School", mt_pair_keys) == {
+            "schools": {"C1": ["high"]}, "unresolved": {}, "bands": ["high"]}
+        assert named_coverage("Bangor County School District", mt_pair_keys) == {
+            "schools": {"D1": ["high"]}, "unresolved": {}, "bands": ["high"]}
+        mt_pair_cov = record_coverage(
+            mt_pair, mt_pair_keys,
+            {"c1.txt": "Bangor County High School",
+             "d1.txt": "Bangor County School District",
+             "dist.txt": "Welcome to Bangor Public Schools."},
+            "2024_25",
+        )
+        assert mt_pair_cov["by_file"]["c1.txt"]["schools"] == {"C1": ["high"]}
+        assert mt_pair_cov["by_file"]["d1.txt"]["schools"] == {"D1": ["high"]}
+        assert mt_pair_cov["by_file"]["dist.txt"]["schools"] == {}
+
+        # Defensive guard in named_keys: even if a caller passes a qualifier equal to another canonical key,
+        # the canonical key keeps the match without also crediting the shorter stem
+        from infrastructure.acquisition.common.school_match import named_keys
+        assert named_keys(
+            "Bangor County High School", ["bangor", "bangor county"], {"bangor": ("bangor county",)}
+        ) == {"bangor county"}
+
+        # Unqualifiable literal 'Bangor' keeps basis='named' (never flips to whole_district)
+        bare_spine = {"high": [{"school_id": "B1", "name": "Bangor"}]}
+        bare_keys = spine_key_identities(bare_spine, "Bangor Public Schools")
+        assert list(bare_keys) == ["bangor"] and bare_keys["bangor"]["qualifiers"] == ()
+        bare_cov = record_coverage(bare_spine, bare_keys, {"page.txt": "Welcome to Bangor."}, "2024_25")
+        assert bare_cov["basis"] == "named" and bare_cov["by_file"]["page.txt"]["schools"] == {}
+
+    def test_roster_key_hits_segments_prevent_cross_file_phrases(self):
+        from infrastructure.acquisition.common.school_match import (
+            roster_key_hits, roster_match_keys, roster_stem_qualifiers,
+        )
+        schools = ["Bangor High School", "Lincoln School"]
+        dist = "Bangor Public Schools"
+        keys = roster_match_keys(schools, dist)
+        quals = roster_stem_qualifiers(schools, dist)
+        # File boundary between "Bangor" and "High" must not create a hit in either order
+        a, b = "Welcome to Bangor", "High priority notices"
+        assert roster_key_hits(f"{a}\n{b}", keys, quals, segments=[a, b]) == []
+        assert roster_key_hits(f"{b}\n{a}", keys, quals, segments=[b, a]) == []
+        # A real within-file newline still hits, and repeated hits across files still count once
+        assert roster_key_hits("Bangor\nHigh\nother", keys, quals, segments=["Bangor\nHigh", "other"]) == ["bangor"]
+        assert roster_key_hits("Bangor High\nBangor High", keys, quals,
+                               segments=["Bangor High", "Bangor High"]) == ["bangor"]
+
+    def test_district_whitespace_still_qualifies_public_schools_stem(self):
+        from infrastructure.acquisition.common.school_match import (
+            named_coverage, roster_key_hits, roster_match_keys, roster_stem_qualifiers, spine_key_identities,
+        )
+        schools = ["Bangor High School"]
+        spine = {"high": [{"school_id": "B1", "name": "Bangor High School"}]}
+        for dist in ("Bangor Public\nSchools", "Bangor\tPublic Schools", "Bangor County\tPublic\nSchools"):
+            keys = roster_match_keys(schools, dist)
+            quals = roster_stem_qualifiers(schools, dist)
+            skeys = spine_key_identities(spine, dist)
+            assert quals == {"bangor": ("bangor high",)}, repr(dist)
+            for non_hit in (dist, "Welcome to Bangor Public Schools.", "Welcome to Bangor."):
+                assert roster_key_hits(non_hit, keys, quals) == [], (dist, non_hit)
+                assert named_coverage(non_hit, skeys)["schools"] == {}, (dist, non_hit)
+            assert roster_key_hits("Bangor High bell schedule", keys, quals) == ["bangor"], repr(dist)
+            assert named_coverage("Bangor High bell schedule", skeys)["schools"] == {"B1": ["high"]}, repr(dist)

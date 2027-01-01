@@ -233,6 +233,15 @@ def roster_of(ddir):
     return keys, {k: kb.get(k, set()) for k in keys}
 
 
+def roster_qualifiers_of(ddir):
+    """District-stem qualifiers for `ddir`'s discovery.json (#1426)."""
+    dj = paths.RAW_CAPTURES / ddir / "discovery.json"
+    if not dj.exists():
+        return {}
+    disc = json.loads(dj.read_text())
+    return SM.roster_stem_qualifiers([sc.get("school", "") for sc in disc.get("schools", [])], disc.get("name"))
+
+
 def school_bands(ddir):
     dj = paths.RAW_CAPTURES / ddir / "discovery.json"
     if not dj.exists():
@@ -243,24 +252,30 @@ def school_bands(ddir):
     return out
 
 
-def rederive_hits(ddir, h, keys, processed):
-    """Which roster keys the record's roster basis contains — compute_signals' own construction."""
-    basis = roster_basis(ddir, h, processed)
-    if basis is None:
-        return None
-    return sorted(rn for rn in keys if rn and rn in basis)
-
-
-def roster_basis(ddir, h, processed):
-    """The normalised roster basis text (`all_text`) of one record — ONE construction, shared by the hit
-    re-derivation and by D5's 'is the intended school named on the page' test. None = no processed row."""
+def roster_bases(ddir, h, processed):
+    """`BS.text_bases` for one record, or None when no processed row exists."""
     prec = processed.get(h)
     if prec is None:
         return None
     rdir = paths.RAW_CAPTURES / ddir / "captures" / h
     mp = rdir / "page.main.txt"
     main_text = mp.read_text(errors="replace") if mp.exists() else None
-    return SM.norm_document(BS.text_bases(rdir, prec.get("texts", []), main_text)["all_text"])
+    return BS.text_bases(rdir, prec.get("texts", []), main_text)
+
+
+def rederive_hits(ddir, h, keys, processed, qualifiers=None):
+    """Which roster keys the record's roster basis contains — compute_signals' own construction."""
+    tb = roster_bases(ddir, h, processed)
+    if tb is None:
+        return None
+    return sorted(SM.roster_key_hits(tb["all_text"], keys, qualifiers, segments=tb["all_texts"]))
+
+
+def roster_basis(ddir, h, processed):
+    """The normalised roster basis text (`all_text`) of one record — ONE construction, shared by the hit
+    re-derivation and by D5's 'is the intended school named on the page' test. None = no processed row."""
+    tb = roster_bases(ddir, h, processed)
+    return None if tb is None else SM.norm_document(tb["all_text"])
 
 
 _PROCESSED, _BASIS = {}, {}
@@ -359,13 +374,14 @@ def load():
     for did in sorted(R):
         ddir = ddirs.get(did)
         keys, kb = roster_of(ddir) if ddir else (None, {})
+        quals = roster_qualifiers_of(ddir) if ddir else {}
         pj = paths.RAW_CAPTURES / ddir / "processed.json" if ddir else None
         processed = {r["hash"]: r for r in json.loads(pj.read_text())} if pj and pj.exists() else {}
         for r in R[did]:
             if r["tier"] not in ("A", "B"):
                 continue
             stored = (r["signals"] or {}).get("roster_school_names_hit")
-            hits = rederive_hits(ddir, r["rec_key"].split(":", 1)[1], keys, processed) if keys is not None else None
+            hits = rederive_hits(ddir, r["rec_key"].split(":", 1)[1], keys, processed, quals) if keys is not None else None
             ok = hits is not None and stored is not None and len(hits) == stored
             agree["agree" if ok else ("no basis" if hits is None else "disagree")] += 1
             RH[r["rec_key"]] = {"stored": stored, "roster_size": len(keys) if keys is not None else None,

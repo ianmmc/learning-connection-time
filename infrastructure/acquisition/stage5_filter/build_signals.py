@@ -971,20 +971,23 @@ def text_bases(record_dir: Path, texts: list, main_text: str = None) -> dict:
 
     best = max(usable, key=lambda t: t.get("n_times", 0), default=None)
     full_best = read(best) if best else ""
-    full_all = "\n".join(read(t) for t in usable)
+    full_texts = [read(t) for t in usable]
+    full_all = "\n".join(full_texts)
     max_chars = max((t.get("n_chars", 0) for t in texts), default=0)
     dechromed = bool(main_text and len(main_text.strip()) >= USABLE_MIN_CHARS)
     all_text = main_text if dechromed else full_all      # keyword/roster basis (de-chrome win preserved)
+    all_texts = [main_text] if dechromed else full_texts
     candidates = [full_best] + ([main_text] if dechromed else [])
     best_text = max(candidates, key=lambda t: len(in_window_positions(t)), default="")  # time-signal basis
     table_reps = [read(t) for t in usable if t.get("source", "") in
                   ("pdfplumber_lines", "camelot_stream", "camelot_hybrid") and "---" in read(t)]
-    return {"usable": usable, "full_best": full_best, "full_all": full_all, "max_chars": max_chars,
-            "dechromed": dechromed, "all_text": all_text, "best_text": best_text,
-            "table_reps": table_reps}
+    return {"usable": usable, "full_best": full_best, "full_all": full_all, "full_texts": full_texts,
+            "max_chars": max_chars, "dechromed": dechromed, "all_text": all_text, "all_texts": all_texts,
+            "best_text": best_text, "table_reps": table_reps}
 
 
-def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dict, main_text: str = None):
+def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dict, main_text: str = None,
+                    roster_qualifiers: dict = None):
     """All deterministic, no AI. `texts` = processed.json texts[]; `files` = captures.json files{}.
     `main_text` = the Stage-3 DE-CHROMED page (page.main.txt) when present (REQ-091): the time /
     keyword / roster signals are then computed over MAIN instead of the full page, so footer
@@ -1022,11 +1025,11 @@ def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dic
     table_period_rows = max((len(PERIOD_RE.findall(t)) for t in table_reps), default=0)
     has_table = bool(table_reps)
     period_hits = len(PERIOD_RE.findall(all_text))
-    # #826: match the (already-normalized) roster keys against a document put into the SAME
-    # character space. `all_lc` stays raw-lowercase for keyword scanning — those patterns expect
-    # real punctuation — so the roster basis is its own normalization, computed once per record.
-    roster_basis = SM.norm_document(all_text)
-    roster_hits = sum(1 for rn in roster_norm if rn and rn in roster_basis)
+    # #826 / #1426: match the (already-normalized) roster keys via the ONE shared matcher in
+    # `school_match.roster_key_hits` (substring on `norm_document` for ordinary keys; bounded,
+    # whitespace-tolerant phrase match per segment for '<Name> Public Schools' district stems).
+    roster_hits = len(SM.roster_key_hits(all_text, roster_norm, roster_qualifiers,
+                                         segments=tb["all_texts"]))
     nonstandard_day = any(k in all_lc for k in NONSTANDARD_DAY_KW)
     # positional non-regular-day evidence (#537): computed over the TIME basis (best_text) AND every
     # table rep — each against its OWN in-window offsets (offsets never cross texts). The table pass
@@ -1578,8 +1581,9 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
     # colliding with the DISTRICT's own normalized name (#826) — one shared construction in
     # `common/school_match.py` so a measurement script and the ingest cannot disagree about what a
     # roster key is.
-    roster_norm = SM.roster_match_keys([sc.get("school", "") for sc in disc.get("schools", [])],
-                                       disc.get("name"))
+    disc_school_names = [sc.get("school", "") for sc in disc.get("schools", [])]
+    roster_norm = SM.roster_match_keys(disc_school_names, disc.get("name"))
+    roster_qualifiers = SM.roster_stem_qualifiers(disc_school_names, disc.get("name"))
     roster_size = len(roster_norm)
     # #1274: record-grain coverage is matched against the SLOT SPINE (the roster Stage 7 resolves
     # against), not the discovery.json sample above, which keeps feeding roster_school_names_hit.
@@ -1611,7 +1615,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         mp = rdir / "page.main.txt"
         main_text = mp.read_text(errors="replace") if mp.exists() else None
         sig, best_text, page_texts = compute_signals(rdir, prec.get("texts", []), roster_norm,
-                                                     files, main_text)
+                                                     files, main_text, roster_qualifiers)
         # V2 (REQ-113): record-level signals the text scan can't see, then the labeling-function combiner.
         sig["cms_hint"] = cms_hint_of(cap)
         sig["url_feed_pattern"] = feed_url(prec["url"]) or feed_url(cap.get("final_url") or "")

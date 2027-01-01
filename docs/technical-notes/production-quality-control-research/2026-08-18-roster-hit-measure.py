@@ -60,10 +60,9 @@ def hits_normalized(roster_old, all_text):
     return sum(1 for rn in roster_old if rn and rn in SM.norm_document(all_text))
 
 
-def hits_fixed(roster_norm, all_text):
+def hits_fixed(roster_norm, all_text, qualifiers=None, segments=None):
     """Both halves — the LIVE functions. Imported, never re-expressed."""
-    doc = SM.norm_document(all_text)
-    return sum(1 for rn in roster_norm if rn and rn in doc)
+    return len(SM.roster_key_hits(all_text, roster_norm, qualifiers, segments=segments))
 
 
 with session_scope() as s:
@@ -97,6 +96,7 @@ for i, (did, ddir_name) in enumerate(districts):
     names = [sc.get("school", "") for sc in disc.get("schools", [])]
     roster_old = sorted({rn for sc in names if len(rn := norm_school(sc)) >= 4})   # pre-#826
     roster_norm = SM.roster_match_keys(names, disc.get("name"))                    # LIVE
+    roster_quals = SM.roster_stem_qualifiers(names, disc.get("name"))              # LIVE
     # R3: which roster entries collapse onto the DISTRICT's own normalized name?
     dnorm = norm_school(disc.get("name") or dmeta.get(did) or "")
     collide = [rn for rn in roster_old if rn and rn == dnorm]
@@ -119,7 +119,7 @@ for i, (did, ddir_name) in enumerate(districts):
             continue
         b = hits_today(roster_old, at)
         m = hits_normalized(roster_old, at)          # normalization only
-        a = hits_fixed(roster_norm, at)              # normalization + collision guard
+        a = hits_fixed(roster_norm, at, roster_quals, tb["all_texts"])  # normalization + collision guard
         n_records += 1
         total_before += b
         total_mid += m
