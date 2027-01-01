@@ -158,7 +158,7 @@ def collect_schools_sampled(band: dict) -> list:
              "start_time": s.get("start_time"), "end_time": s.get("end_time"),
              "gross": s.get("gross"), "models": s.get("models"),
              "school_year": s.get("school_year")}
-            for s in band.get("schools", [])]
+            for s in band.get("schools", []) if not s.get("excluded")]
 
 
 def band_confidence(sampling: dict) -> str:

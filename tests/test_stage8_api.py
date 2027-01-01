@@ -3,7 +3,9 @@
 and exercised end-to-end by the Playwright self-verify against the live DB."""
 import contextlib
 
+import pytest
 from fastapi.testclient import TestClient
+from sqlalchemy import text
 
 from infrastructure.acquisition.process_governance import server as SRV
 from tests.test_stage7_api import _Con, _Result, _use   # reuse the fake session harness
@@ -176,6 +178,34 @@ def test_restore_deletes_and_backs_up(monkeypatch):
     assert r.status_code == 200 and r.json()["ok"]
 
 
+def test_stage8_console_renders_supersession():
+    import subprocess
+    from pathlib import Path
+
+    # Expose the private renderers only inside the test VM.
+    script = r"""
+    const assert = require("node:assert/strict");
+    const js = require("node:fs").readFileSync("stage8.js", "utf8");
+    const window = {LCT: {esc: String}};
+    require("node:vm").runInNewContext(js.replace(/\}\s*\)\s*\(\s*\);?\s*$/,
+        "Object.assign(window, {renderSchool, renderNegativeSpace, renderRereviewDelta});})();"), {window});
+    const fact = {school: "All Elementary", band: "elementary", superseded_by: "All Elementary Schools"};
+    const row = window.renderSchool({school: fact.school, excluded: fact, combined_scope: fact}, fact.band);
+    assert.match(row, /Superseded by human-added All Elementary Schools/);
+    assert.doesNotMatch(row, /restore-exclusion|data-feat="combined-scope"/);
+    assert.match(window.renderSchool({excluded: {reason: "duplicate"}}, fact.band), /restore-exclusion/);
+    const flags = window.renderNegativeSpace({combined_scope_facts: [fact]}, []);
+    assert.match(flags, /superseded by human-added All Elementary Schools/);
+    assert.doesNotMatch(flags, /already excluded/);
+    const band = {moved: true, approved_gross: 360, live_gross: 360, n_approved_schools: 1,
+                  n_live_schools: 1, schools_added: [], schools_removed: [], supersession_changed: true};
+    const decision = {decided: true, disposition: "approved", is_stale: true};
+    assert.match(window.renderRereviewDelta(decision, {bands: {elementary: band}}),
+                 /superseded council evidence changed/);
+    """
+    subprocess.run(["node", "-e", script], cwd=Path(SRV.__file__).parent / "static", check=True)
+
+
 def test_stage8_console_carries_the_exclusion_ui_markers():
     """UI-visibility regression (the console-features rule): the #257 exclude-from-band affordances
     must not silently disappear from the gate@8 console. Source-presence check on the data-feat
@@ -186,6 +216,7 @@ def test_stage8_console_carries_the_exclusion_ui_markers():
     from pathlib import Path
     js = (Path(SRV.__file__).parent / "static" / "stage8.js").read_text()
     for marker in ('data-feat="exclude"', 'data-feat="restore-exclusion"',
+                   'data-feat="superseded-by-human"',
                    'data-feat="excluded-reason"', 'data-feat="excluded-row"',
                    "/api/aggregate/exclude",
                    'data-feat="human-add"', 'data-feat="human-added"',
@@ -250,7 +281,7 @@ def test_human_add_enforces_the_plausibility_gate():
 
 def test_human_add_refused_when_school_is_excluded(monkeypatch):
     # #257 and #474 must never fight silently: an excluded (band, school) refuses a hand-add
-    _use(monkeypatch, _Con([_Result(rows=[{"reason": "reconfigured"}])]))
+    _use(monkeypatch, _Con([_Result(rows=[{"school": "Kinston", "reason": "reconfigured"}])]))
     r = client.post("/api/aggregate/human-add", json={
         "district_id": "D1", "band": "elementary", "school": "Kinston",
         "start_time": "08:45", "end_time": "15:10",
@@ -259,7 +290,7 @@ def test_human_add_refused_when_school_is_excluded(monkeypatch):
 
 
 def test_human_add_upserts_and_backs_up(monkeypatch):
-    # exclusion check (none) -> accepted-fact dup check (none) -> DELETE -> INSERT -> backup -> commit
+    # No exclusion, accepted fact or existing hand-add.
     _use(monkeypatch, _Con([_Result(rows=[]), _Result(rows=[]), _Result(), _Result(),
                             _Result(rows=[])]))
     r = client.post("/api/aggregate/human-add", json={
@@ -279,6 +310,37 @@ def test_human_add_refused_when_school_already_has_an_accepted_fact(monkeypatch)
         "start_time": "08:45", "end_time": "15:10",
         "source_url": "https://tusd.org/hub.pdf", "reason": "r"})
     assert r.status_code == 409 and "override" in r.json()["detail"]
+
+
+@pytest.mark.govdb
+@pytest.mark.parametrize("existing", ["council", "exclusion", "hand-add"])
+def test_human_add_alias(monkeypatch, gov_session, existing):
+    name = "John F Kennedy Elementary School"
+    roster = {"elementary": {"slot_recs": [{"name": name, "school_id": "001"}]}}
+    monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district", lambda d: roster)
+    _use(monkeypatch, gov_session)
+    monkeypatch.setattr(gov_session, "commit", lambda: None)
+    monkeypatch.setattr(SRV, "_backup_human_added", lambda con: None)
+    gov_session.execute(text("""
+        CREATE TEMP TABLE extraction (extraction_id int, run_kind text);
+        CREATE TEMP TABLE school_fact (district_id text, band text, school text, status text, extraction_id int);
+        CREATE TEMP TABLE band_exclusion (district_id text, band text, school text, norm_school text, reason text);
+        CREATE TEMP TABLE human_added_fact (district_id text, band text, school text, norm_school text,
+            start_time text, end_time text, source_url text, reason text, actor text, created_at text)
+    """))
+    payload = {"district_id": "D", "band": "elementary", "school": name, "start_time": "08:00",
+               "end_time": "14:00", "source_url": "artifact-1", "reason": "schedule"}
+    if existing == "council":
+        gov_session.execute(text("INSERT INTO extraction VALUES (1, 'production')"))
+        gov_session.execute(text("INSERT INTO school_fact VALUES ('D','elementary','Kennedy','accepted',1)"))
+    elif existing == "exclusion":
+        gov_session.execute(text("INSERT INTO band_exclusion VALUES ('D','elementary','Kennedy','kennedy','closed')"))
+    else:
+        assert client.post("/api/aggregate/human-add", json=dict(payload, school="Kennedy")).status_code == 200
+    response = client.post("/api/aggregate/human-add", json=payload)
+    assert response.status_code == (200 if existing == "hand-add" else 409)
+    schools = gov_session.execute(text("SELECT school FROM human_added_fact")).scalars().all()
+    assert schools == ([name] if existing == "hand-add" else [])
 
 
 def test_human_add_remove_404s_when_absent(monkeypatch):
