@@ -174,6 +174,8 @@ async def _lifespan(app):
     except Exception as e:
         print(f"[warn] could not init batch schema at startup ({type(e).__name__}: {e}); "
               f"start Docker (lct_postgres) — queue endpoints will error until then")
+    else:
+        BS.migrate_release_inputs()
     yield
     with _SUBPROC_GUARD:
         live = list(_SUBPROCESSES)
@@ -243,7 +245,7 @@ def record(rec_key: str):
                        WHERE r.cluster_id=:cid ORDER BY r.is_cluster_rep DESC, {REL.record_order()}"""),
                     {"cid": r["cluster_id"]}).mappings():
                 members.append(dict(m))
-        signals = json.loads(r["signals_json"])
+        signals = REL.release_object(r["signals_json"])
         # category_hypothesis is returned but the FRONTEND keeps it hidden until labeled, to avoid
         # anchoring the human's judgment (methodological choice — see the design note).
         return {
@@ -251,6 +253,8 @@ def record(rec_key: str):
             "final_url": r["final_url"], "district_dir": r["district_dir"], "tier": r["tier"],
             "category_hypothesis": r["category_hypothesis"], "duplicate_of": r["duplicate_of"],
             "content_hash": r["content_hash"], "signals": signals, "representations": reps,
+            "below_floor": REL.pre_validity_floor(signals.get("content_school_year")),
+            "validity_floor": SY.BELL_VALIDITY_FLOOR_YEAR,
             "label": label, "cluster_id": r["cluster_id"], "is_cluster_rep": r["is_cluster_rep"],
             "cluster_size": r["cluster_size"], "cluster_members": members,
             "intended_schools": json.loads(r["intended_schools_json"] or "[]"),
@@ -263,10 +267,13 @@ def record(rec_key: str):
 # column is an inert archive — never written here (a save must not touch it; the v2.1 UI has no
 # flags controls, and writing payload.get("flags", []) wiped historical values on every save).
 UPSERT_LABEL = text(
-    """INSERT INTO label (rec_key, primary_label, facets_json, note, status, updated_at)
-       VALUES (:rec_key, :primary_label, :facets_json, :note, :status, :updated_at)
+    """INSERT INTO label (rec_key, primary_label, facets_json, note, status, updated_at,
+                          has_primary, out_of_window)
+       VALUES (:rec_key, :primary_label, :facets_json, :note, :status, :updated_at,
+               :has_primary, :out_of_window)
        ON CONFLICT (rec_key) DO UPDATE SET
          primary_label=excluded.primary_label,
+         has_primary=excluded.has_primary, out_of_window=excluded.out_of_window,
          facets_json=excluded.facets_json, note=excluded.note, status=excluded.status,
          updated_at=excluded.updated_at""")
 
@@ -314,7 +321,7 @@ async def save_label(rec_key: str, payload: dict):
     with gdb.session_scope() as con:
         rec = con.execute(text(
             """SELECT r.district_id, r.cluster_id, r.is_cluster_rep, r.tier, r.sort_score, d.state,
-                      r.signals_json::jsonb->>'content_school_year' AS content_school_year
+                      r.signals_json
                FROM record r LEFT JOIN district d ON d.district_id = r.district_id
                WHERE r.rec_key = :rk"""), {"rk": rec_key}).mappings().first()
         if not rec:
@@ -323,23 +330,27 @@ async def save_label(rec_key: str, payload: dict):
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         # facets (REQ-114): the V2 questionnaire — a dict of detector-mirroring tri-state answers +
         # structured where + harvest_pages_labeled. Stored as JSON; cascades to cluster members like the label.
-        vals = {"primary_label": payload.get("primary_label"),
-                "facets_json": json.dumps(payload.get("facets")) if payload.get("facets") is not None else None,
-                "note": payload.get("note", ""),
-                "status": payload.get("status", "labeled"), "updated_at": ts}
-        con.execute(UPSERT_LABEL, {"rec_key": rec_key, **vals})
+        def label_values(facets):
+            primary = payload.get("primary_label")
+            raw = json.dumps(facets) if facets is not None else None
+            return {"primary_label": primary, "facets_json": raw, **REL.label_inputs(primary, raw),
+                    "note": payload.get("note", ""), "status": payload.get("status", "labeled"), "updated_at": ts}
+
+        vals = label_values(payload.get("facets"))
         # Cluster cascade: labeling the REPRESENTATIVE applies the same label to its (unsplit)
         # members, so a near-dup cluster is labeled once. Split members already have cluster_id
         # cleared, so they're naturally excluded. Member facets drop the rep-specific page-range
         # keys (issue #64) — the representative keeps them.
-        cascaded = 0
+        keys = [rec_key]
         if rec["cluster_id"] and rec["is_cluster_rep"]:
-            mf = cascade_facets(payload.get("facets"))
-            member_vals = {**vals, "facets_json": json.dumps(mf) if mf is not None else None}
-            for (m,) in con.execute(text("SELECT rec_key FROM record WHERE cluster_id=:cid AND rec_key!=:rk"),
-                                    {"cid": rec["cluster_id"], "rk": rec_key}).fetchall():
-                con.execute(UPSERT_LABEL, {"rec_key": m, **member_vals})
-                cascaded += 1
+            member_vals = label_values(cascade_facets(payload.get("facets")))
+            # Lock in backfill_label_inputs order, including the representative.
+            keys = con.execute(text("SELECT rec_key FROM record WHERE cluster_id=:cid AND rec_key!=:rk "
+                                    "UNION ALL SELECT :rk ORDER BY rec_key"),
+                               {"cid": rec["cluster_id"], "rk": rec_key}).scalars().all()
+        for key in keys:
+            con.execute(UPSERT_LABEL, {"rec_key": key, **(vals if key == rec_key else member_vals)})
+        cascaded = len(keys) - 1
         BS.recompute_labeled_topology(con, rec["district_id"])
         BS.recompute_attention(con, rec["district_id"])   # label/split changed canonical/resolved state -> refresh attention
         # gate@5 calibration (REQ-121/#210): log the shadow-mode record for this human label — the
@@ -348,7 +359,7 @@ async def save_label(rec_key: str, payload: dict):
         cal = GCAL.gate5_label_record(
             rec_key=rec_key, district_id=rec["district_id"], tier=rec["tier"], sort_score=rec["sort_score"],
             primary_label=vals["primary_label"], status=vals["status"], state=rec["state"], created_at=ts,
-            content_school_year=rec["content_school_year"])
+            content_school_year=REL.release_object(rec["signals_json"]).get("content_school_year"))
         if cal:
             CAL.record_calibration(con, cal)
         # gate@5 exploration-audit demote-hook (#211/REQ-120): labeling a reject re-evaluates the revocable
@@ -2051,7 +2062,7 @@ def handoff_candidates():
     pre-2017-18 validity-floor holds),
     `n_verified` (the human-labeled-target subset of n_send — what a `verified_only` dispatch sends), and
     `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records). Mirrors
-    decide()'s tier gate + #241 floor (the `:floor` bind is SY.BELL_VALIDITY_FLOOR_YEAR — the single source
+    decide()'s tier gate + #241 floor (the `:floor` bind is REL.VALIDITY_FLOOR_START — the single source
     of truth), so the badge reflects what dispatch actually sends, not the whole recall-biased funnel. It is
     a per-record UPPER BOUND: #107 prefer-recent may HOLD a further stale same-school sibling at dispatch
     time (a cross-record decision this per-record count can't show). Reuses release.CANONICAL_RECORD_WHERE.
@@ -2077,6 +2088,17 @@ def handoff_candidates():
     # _TARGET_IN froze the vocabulary at import time AND string-interpolated it into the SQL.
     targets = sorted(BS.TARGET_LABELS)
     with gdb.session_scope() as con:
+        # A raw insert can arrive after startup. Read pending inputs and counts
+        # from one snapshot, without turning a GET into a writer of human data.
+        if not con.in_transaction():
+            con.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        pending_holds = [rk for rk, raw in con.execute(text(
+            "SELECT rec_key, facets_json FROM label WHERE has_primary IS NULL"))
+            if REL.human_held_out_of_window(REL.release_object(raw))]
+        # NULL can mean undated or not backfilled yet, including after schema-only setup.
+        pending_below_floor = [rk for rk, raw in con.execute(text(
+            "SELECT rec_key, signals_json FROM record WHERE year_start IS NULL AND signals_json IS NOT NULL"))
+            if REL.pre_validity_floor(REL.release_object(raw).get("content_school_year"))]
         rows = con.execute(text(
             f"""SELECT d.district_id, d.name, d.state, d.labeled_topology, d.batch_id,
                        COALESCE(t.n_send, 0) AS n_send, COALESCE(t.n_verified, 0) AS n_verified,
@@ -2099,9 +2121,7 @@ def handoff_candidates():
                     -- and only REFERENCED by the five FILTERs below — the query used to hand-copy
                     -- the out-of-window expression five times and the floor test four. They mirror
                     -- release.decide(): `oow` (#674, its FIRST branch — a human out-of-window
-                    -- judgment HOLDS the record even when target-labeled; the SQL spelling lives
-                    -- in release.OUT_OF_WINDOW_WHERE beside its Python twin, and is GUARDED
-                    -- against malformed facets_json, #857), `is_target`, and the #241 pre-2017-18
+                    -- judgment HOLDS the record even when target-labeled), `is_target`, and the #241 pre-2017-18
                     -- validity floor. This SQL and decide() are two expressions of one rule and a
                     -- review already caught them drifting once (#755), so they change together or
                     -- the badge lies about what a dispatch would actually send — pinned by the
@@ -2137,18 +2157,18 @@ def handoff_candidates():
                              (NOT x.oow AND (x.is_target OR (x.unlabeled AND x.tier = 'A'
                                                              AND x.has_rep
                                                              AND NOT x.below_floor))) AS sendable,
-                             (x.oow OR (x.unlabeled AND (x.tier IN ('B', 'C')
+                             (x.oow OR (NOT x.is_target AND x.unlabeled AND (x.tier IN ('B', 'C')
                                                          OR (x.tier = 'A' AND x.has_rep
                                                              AND x.below_floor)))) AS held
                       FROM (
                         SELECT r.district_id, r.tier,
                                (r.url LIKE :gt) AS is_gt,
-                               ({REL.OUT_OF_WINDOW_WHERE}) AS oow,
+                               CASE WHEN l.has_primary IS NULL THEN r.rec_key = ANY(:pending_holds)
+                                    ELSE l.out_of_window END AS oow,
                                COALESCE(l.primary_label = ANY(:targets), false) AS is_target,
-                               (l.primary_label IS NULL) AS unlabeled,
+                               NOT COALESCE(l.has_primary, l.primary_label <> '', false) AS unlabeled,
                                ({REL.HAS_SENDABLE_REP_WHERE}) AS has_rep,
-                               (COALESCE(r.signals_json::jsonb->>'content_school_year', '9999-99')
-                                  < :floor) AS below_floor
+                               COALESCE(r.year_start < :floor, r.rec_key = ANY(:pending_below_floor)) AS below_floor
                         FROM record r LEFT JOIN label l ON l.rec_key = r.rec_key
                         WHERE {REL.CANONICAL_RECORD_WHERE}
                       ) x
@@ -2169,7 +2189,8 @@ def handoff_candidates():
                 ) ext ON ext.district_id = d.district_id
                 ORDER BY n_send DESC, n_hold DESC, d.district_id"""),
             {"targets": targets, "nonswap": sorted(REL.NON_SWAPPABLE_SOURCES),
-             "floor": SY.BELL_VALIDITY_FLOOR_YEAR,
+             "floor": REL.VALIDITY_FLOOR_START, "pending_holds": pending_holds,
+             "pending_below_floor": pending_below_floor,
              "gt": f"{BM.BENCHMARK_URL_SCHEME}%"}).mappings().all()
         return [dict(r) for r in rows]
 

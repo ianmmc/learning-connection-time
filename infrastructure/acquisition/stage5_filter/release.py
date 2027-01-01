@@ -294,7 +294,7 @@ def alternates(reps: list, exclude: set) -> list:
 # ≤3-year span no matter how good its times look. Semantics = HOLD (suppress-to-review), never reject:
 # reversible, preserves a district whose ONLY evidence is old (Brashear's 2012-13 Timetracker). Applies
 # to the AUTO path only — an explicit human target label is the override.
-_VALIDITY_FLOOR_START = SY.start_year(SY.BELL_VALIDITY_FLOOR_YEAR)   # 2017 — its own constant since #1003 moved the SPED baseline
+VALIDITY_FLOOR_START = SY.start_year(SY.BELL_VALIDITY_FLOOR_YEAR)
 
 
 # #674: the human's HOLD override — the converse of #241's send override. The floor gave a reviewer
@@ -318,15 +318,29 @@ def human_held_out_of_window(facets) -> bool:
     return (facets or {}).get(OUT_OF_WINDOW_FACET) == "yes"
 
 
-# The SQL twin of `human_held_out_of_window`, defined ONCE next to it (like CANONICAL_RECORD_WHERE)
-# so the gate@6 candidate counts (server.handoff_candidates) mirror decide()'s first branch from one
-# spelling — the query used to hand-copy this expression five times (#855). `l` = the LEFT-JOINed
-# label row. GUARDED (#857): `::jsonb` on malformed text raises and would fail the whole aggregate
-# query, not one row; `pg_input_is_valid` (PG16) reads such a row as NOT held, the same "survive a
-# bad shape" posture as the Python-side `harness.parse_facets` (#199). NULL facets → NULL → ''.
-OUT_OF_WINDOW_WHERE = (
-    "COALESCE(CASE WHEN pg_input_is_valid(l.facets_json, 'jsonb') "
-    f"THEN l.facets_json::jsonb->>'{OUT_OF_WINDOW_FACET}' END, '') = 'yes'")
+def release_object(raw) -> dict:
+    """Unreadable or non-object signals/facets supply no release evidence (#857, #1144)."""
+    try:
+        obj = json.loads(raw or "{}")
+    except (ValueError, TypeError, RecursionError):
+        return {}
+    return obj if isinstance(obj, dict) else {}
+
+
+def has_primary(label) -> bool:
+    return bool(label)
+
+
+def label_inputs(primary, facets_json) -> dict:
+    return {"has_primary": has_primary(primary),
+            "out_of_window": human_held_out_of_window(release_object(facets_json))}
+
+
+def year_start(content_school_year) -> int | None:
+    try:
+        return SY.start_year(content_school_year)
+    except (ValueError, TypeError):
+        return None
 
 
 def pre_validity_floor(content_school_year) -> bool:
@@ -336,10 +350,8 @@ def pre_validity_floor(content_school_year) -> bool:
     (gate_calibration) must mirror this same auto-HOLD to stay consistent with decide() — the SINGLE
     source of truth for the floor (a code review flagged those two call sites reading tier as a stale
     proxy for decide())."""
-    try:
-        return SY.start_year(content_school_year) < _VALIDITY_FLOOR_START
-    except (ValueError, TypeError):
-        return False
+    start = year_start(content_school_year)
+    return start is not None and start < VALIDITY_FLOOR_START
 
 
 def release_core(label, out_of_window: bool, tier, content_school_year, has_sendable_rep: bool,
@@ -370,7 +382,7 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
         return "hold", "human:out-of-window"
     if label in TARGET_LABELS:
         return "send", f"target-label:{label}" + ("" if has_sendable_rep else ";no-usable-rep")
-    if label:                                   # labeled, non-target
+    if has_primary(label):                       # labeled, non-target
         return "reject", f"non-target:{label}"
     # unlabeled → TIER-GATED auto-dispatch (Ian, 2026-06-30): only tier **A** auto-sends to the paid
     # council. **B/C are HELD pending a human label at gate@5** — the uncertain middle isn't spent on
@@ -506,10 +518,10 @@ def _shape_record(r, reps) -> dict:
     """One record row + its rep rows → the release dict (the ONE shaping used by both loaders; #148)."""
     return {
         "rec_key": r["rec_key"], "url": r["url"], "tier": r["tier"], "sort_score": r["sort_score"],
-        "category": r["category_hypothesis"], "signals": json.loads(r["signals_json"] or "{}"),
+        "category": r["category_hypothesis"], "signals": release_object(r["signals_json"]),
         "is_emergent": r["is_emergent"],
         "intended_schools": json.loads(r["intended_schools_json"] or "[]"),
-        "label": r["primary_label"], "facets": json.loads(r["facets_json"] or "{}"),
+        "label": r["primary_label"], "facets": release_object(r["facets_json"]),
         "reps": [{k: x[k] for k in _REP_COLS} for x in reps]}
 
 

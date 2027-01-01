@@ -7,7 +7,7 @@ that script caught, so they cannot silently return between console verifications
 The bug being pinned (found 2026-08-23, the render check #673 was left open for): PR #850's client
 read a top-level vintage field off the /api/record payload, but that endpoint has never projected
 one — the vintage's one home is the SIGNALS dict (`build_signals` writes it into `signals_json`;
-the #241 floor SQL reads it there). The phantom read was always undefined, so every record —
+the #241 floor now uses its parsed start year). The phantom read was always undefined, so every record —
 the 2014-15 TAOS handbook included — rendered "unknown" with no floor warning and no facet hint.
 The #846 shape: a payload contract and its consumer drifting apart with nothing connecting them.
 
@@ -30,7 +30,8 @@ def test_client_reads_vintage_from_the_signals_dict_not_a_phantom_payload_field(
         "the field path must be spelled exactly once (the `vintage` binding) — a second spelling "
         "is the #850/#895 drift vector re-opening")
     assert "const vintage = s.content_school_year" in app_js
-    assert "belowFloor(vintage)" in app_js, "the facet hint must consume the binding"
+    assert "const belowFloor = d.below_floor;" in app_js
+    assert "? (belowFloor" in app_js
 
 
 def test_vintage_surface_dom_hooks_present(app_js):
@@ -38,7 +39,7 @@ def test_vintage_surface_dom_hooks_present(app_js):
     future Playwright pass key on these hooks; losing one silently blinds the render check."""
     assert 'data-feat="vintage-readout"' in app_js
     assert 'data-feat="vintage-facets"' in app_js
-    assert "BELOW the ${VALIDITY_FLOOR} validity floor" in app_js, (
+    assert "BELOW the ${d.validity_floor} validity floor" in app_js, (
         "the held-reason must be stated at the point of review (acceptance box 2)")
     assert "#642" in app_js, "the unknown case must explain the URL-only derivation limit"
 
@@ -47,6 +48,6 @@ def test_vintage_hint_is_a_flag_never_an_auto_tick(app_js):
     """#241 measured the automatic recency veto actively harmful (1 false-send removed, 17 real
     targets vetoed): the below-floor hint must flow into `check(...)`'s FLAGGED argument (an
     <em class="det-hint">), never into the checkbox's checked state."""
-    assert "check(id, t, belowFloor(vintage))" in app_js
+    assert "check(id, t, belowFloor)" in app_js
     # the only paths to a pre-checked facet box are the human's own saved facets
     assert app_js.count('savedFacets[id] === "yes" ? "checked"') == 1

@@ -346,7 +346,7 @@
         "file": "infrastructure/utilities/school_year.py",
         "literal": "2017-18",
         "count": 1,
-        "why": "BELL_VALIDITY_FLOOR_YEAR — the #241 Stage-5 hold floor for bell documents (release.py, server.py and app.js's mirror). Set at the old CRDC 2017-18 baseline and deliberately not moved when #1003 flipped SPED_BASELINE_YEAR."
+        "why": "BELL_VALIDITY_FLOOR_YEAR — the #241 Stage-5 hold floor for bell documents (app.js consumes the server-computed flag from release.py). Set at the old CRDC 2017-18 baseline and deliberately not moved when #1003 flipped SPED_BASELINE_YEAR."
       },
       {
         "file": "infrastructure/utilities/school_year.py",
