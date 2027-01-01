@@ -39,6 +39,7 @@ from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import discovered_domain as DDOM
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import extraction_delta as XD
+from infrastructure.acquisition.common import extraction_requests as ERQ
 from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common import school_sampling as SS
 from infrastructure.acquisition.process_governance import stage6_dispatch as H6
@@ -644,7 +645,7 @@ def _reject_dead_76(session, dead: list) -> int:
     """#720 shape 1, the RESOLVE half — the same auditable, human-reversible treatment the other
     buckets get, from either open status in one call (#766)."""
     return _auto_resolve(session, dead, note_prefix="depth-dead 7->6",
-                         from_statuses=("pending", "approved"))
+                         from_statuses=RQ.OPEN_STATUSES)
 
 
 def _aged_out_76(session, now=None) -> list:
@@ -1130,6 +1131,8 @@ def _run_bundle_or_own(work_fn, session):
     gdb.init_precious_schema()
     with gdb.session_scope() as s:
         out = work_fn(s, catalog)
+        if not out.get("ok"):
+            s.rollback()
     if out.get("ok"):
         try:
             with gdb.session_scope() as s2:
@@ -1189,15 +1192,6 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     if kind != "text" and not CONTENT.is_image_kind(kind):
         return {"ok": False, "reason": f"rep {file!r} has kind {kind!r} — not dispatchable (#140)"}
 
-    req = M7.ExtractionRequest(
-        district_id=district_id, handoff_hash=rec.get("handoff_hash") or "", altitude="representation",
-        route=RQ.ROUTE_ALT_REP, target=rec_key, band=band,
-        params_json=json.dumps({"file": file, "origin": "gate8_recover_band"}),
-        reason=f"gate@8 recover-band (#473): {band} empty; sibling bands extracted from this rep",
-        status="approved", reviewed_by=actor)
-    s.add(req)
-    s.flush()
-
     councils = C6.load_configs()
     cost_model = COST6.load_cost_model()
     districts_input, overrides = build_alternate_input(meta, rec, {"file": file, "kind": kind})
@@ -1211,6 +1205,18 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     catalog_check = HND.check_liveness(package, councils, catalog)     # #1120/#1160
     doc = HND.freeze(package, councils, fps, created_by=actor, catalog_check=catalog_check)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
+    # Acquire the per-district request lock before writing the lineage ExtractionRequest so
+    # recover-band cannot interleave an open request with a concurrent gate@8 approval (#1420),
+    # and only mint the row after every non-exception refusal check has passed.
+    ERQ.lock_district_requests(s, district_id)
+    req = M7.ExtractionRequest(
+        district_id=district_id, handoff_hash=rec.get("handoff_hash") or "", altitude="representation",
+        route=RQ.ROUTE_ALT_REP, target=rec_key, band=band,
+        params_json=json.dumps({"file": file, "origin": "gate8_recover_band"}),
+        reason=f"gate@8 recover-band (#473): {band} empty; sibling bands extracted from this rep",
+        status="approved", reviewed_by=actor)
+    s.add(req)
+    s.flush()
     # Commit-order (#143): every DB statement first, the immutable file last.
     H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
     _flip(s, [req.request_id], doc["handoff_hash"])

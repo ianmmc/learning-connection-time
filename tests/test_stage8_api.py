@@ -451,7 +451,8 @@ def _approve(monkeypatch, *, result=None, raises=None, disposition="approved"):
     monkeypatch.setattr(SRV.INC9, "incorporate_district", _inc)
     monkeypatch.setattr(SRV.LEDGER9, "record_incorporation_blocked",
                         lambda con, did, **kw: seen["blocked"].append((did, kw)))
-    _use(monkeypatch, _Con([_Result(rows=[{"name": "Test District", "state": "PA"}])]))
+    # #1420: approval acquires the per-district xact lock before loading facts / reading district meta.
+    _use(monkeypatch, _Con(([_Result()] if disposition == "approved" else []) + [_Result(rows=[{"name": "Test District", "state": "PA"}])]))
     r = client.post("/api/aggregate/decision/D1",
                     json={"disposition": disposition, "expected_fingerprint": SRV.CA8.fingerprint(ca),
                           "reason": "thin" if disposition == "sent_back" else None, "actor": "ian"})
@@ -564,3 +565,259 @@ def test_stage8_js_shows_the_write_beside_the_decision_682():
     assert 'data-feat="incorporation"' in js
     assert "approved, not written" in js and "written — from earlier facts" in js
     assert "reportIncorporation(did, out.incorporation)" in js
+
+
+# ===================== #1420: refuse approval while gate@7 has open requests =====================
+class _SqlCon:
+    """SQL-aware fake connection for #1420 HTTP tests: dispatches on query text instead of brittle
+    positional queues, so an unexpected extraction_request guard on sent_back would actually see the
+    open row and fail with 409."""
+    def __init__(self, *, open_rows=None, approval_id=99):
+        self.open_rows = list(open_rows or [])
+        self.approval_id = approval_id
+        self.sqls = []
+        self.committed = False
+
+    def execute(self, stmt, params=None):
+        sql = str(stmt)
+        self.sqls.append((sql, params))
+        if "pg_advisory_xact_lock" in sql:
+            return _Result()
+        if "FROM district" in sql:
+            return _Result(rows=[{"name": "Test District", "state": "PA"}])
+        if "FROM extraction_request" in sql:
+            return _Result(rows=self.open_rows)
+        if "INSERT INTO stage8_approval" in sql:
+            return _Result(scalar=self.approval_id)
+        return _Result()
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        pass
+
+
+def test_decision_409_when_open_evidence_request_exists(monkeypatch):
+    """#1420: HTTP decision endpoint refuses approval with 409 naming open request(s), writing nothing."""
+    ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
+          "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
+    monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    seen = {"cal": 0, "backup": 0, "inc": 0}
+    monkeypatch.setattr(SRV.CAL, "record_calibration",
+                        lambda con, rec: seen.__setitem__("cal", seen["cal"] + 1))
+    monkeypatch.setattr(SRV, "_backup_stage8_approvals",
+                        lambda con: seen.__setitem__("backup", seen["backup"] + 1) or 0)
+    monkeypatch.setattr(SRV.INC9, "incorporate_district",
+                        lambda *a, **k: seen.__setitem__("inc", seen["inc"] + 1))
+    con = _SqlCon(open_rows=[{
+        "request_id": 17, "route": "7->1", "altitude": "district",
+        "target": "D1", "band": "elementary", "status": "pending",
+        "reason": "Missing band",
+    }])
+    _use(monkeypatch, con)
+    r = client.post("/api/aggregate/decision/D1",
+                    json={"disposition": "approved", "expected_fingerprint": SRV.CA8.fingerprint(ca),
+                          "actor": "ian"})
+    assert r.status_code == 409
+    detail = r.json()["detail"]
+    assert "#17" in detail and "7->1" in detail and "pending" in detail and "elementary" in detail
+    assert seen == {"cal": 0, "backup": 0, "inc": 0}
+    assert not con.committed
+    # Lock must be acquired BEFORE the open_requests SELECT
+    lock_idx = next(i for i, (s, _) in enumerate(con.sqls) if "pg_advisory_xact_lock" in s)
+    sel_idx = next(i for i, (s, _) in enumerate(con.sqls) if "FROM extraction_request" in s)
+    assert lock_idx < sel_idx
+
+
+def test_decision_allows_send_back_while_open_request_exists_http(monkeypatch):
+    """#1420: send-back stays allowed at the HTTP endpoint even when open requests exist."""
+    ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
+          "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
+    monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    monkeypatch.setattr(SRV, "_backup_stage8_approvals", lambda con: 0)
+    monkeypatch.setattr(SRV, "_gate8_refresh_twin_and_receipt", lambda *a, **k: None)
+    monkeypatch.setattr(SRV.CAL, "record_calibration", lambda con, rec: None)
+    inc_calls = []
+    monkeypatch.setattr(SRV.INC9, "incorporate_district", lambda *a, **k: inc_calls.append(a))
+    # Supply a real open row via the SQL-aware fake so extending the guard to sent_back fails with 409.
+    con = _SqlCon(open_rows=[{
+        "request_id": 17, "route": "7->1", "altitude": "district",
+        "target": "D1", "band": "elementary", "status": "pending",
+        "reason": "Missing band",
+    }], approval_id=99)
+    _use(monkeypatch, con)
+    r = client.post("/api/aggregate/decision/D1",
+                    json={"disposition": "sent_back", "reason": "unresolved band",
+                          "expected_fingerprint": SRV.CA8.fingerprint(ca), "actor": "ian"})
+    assert r.status_code == 200 and r.json()["approval_id"] == 99
+    assert inc_calls == []
+
+
+def test_detail_returns_server_open_requests_1420(monkeypatch):
+    """#1420: detail endpoint ships server-computed open_requests so the console never duplicates the rule."""
+    ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
+          "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
+    monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    monkeypatch.setattr(SRV.APV8, "decision_status", lambda con, did, current_fingerprint=None: {})
+    monkeypatch.setattr(SRV.LEDGER9, "latest_attempt", lambda con, did: None)
+    open_row = {"request_id": 23, "route": "7->6", "altitude": "representation",
+                "target": "D1:oak", "band": None, "status": "approved", "reason": "Retry rep"}
+    _use(monkeypatch, _Con([_Result(rows=[open_row])]))
+    r = client.get("/api/aggregate/district/D1")
+    assert r.status_code == 200
+    assert r.json()["open_requests"] == [open_row]
+
+
+def test_open_statuses_single_home_behavior_1420(monkeypatch):
+    """#1420: consumers follow the ONE OPEN_STATUSES definition — extending it in-memory flows through
+    server._request_lineage and stage7_execute._reject_dead_76 without literal drift."""
+    from infrastructure.acquisition.common import extraction_requests as ERQ
+    from infrastructure.acquisition.stage7_extract import requests as RQ
+    from infrastructure.acquisition.process_governance import stage7_execute as EX
+
+    assert RQ.OPEN_STATUSES is ERQ.OPEN_STATUSES
+    assert RQ.OPEN_STATUSES_SQL is ERQ.OPEN_STATUSES_SQL
+
+    extended = (*ERQ.OPEN_STATUSES, "queued")
+    monkeypatch.setattr(ERQ, "OPEN_STATUSES", extended)
+    monkeypatch.setattr(RQ, "OPEN_STATUSES", extended)
+
+    ctx = {"maxr": 2, "rounds_76": 2, "defers": True, "n_unexec_76": 1}
+    blocked = SRV._request_lineage(None, "D1", {"route": RQ.ROUTE_ALT_REP, "status": "queued"}, ctx)
+    assert blocked and blocked.get("blocked") is True
+    deferred = SRV._request_lineage(None, "D1", {"route": RQ.ROUTE_REDISCOVER, "status": "queued"}, ctx)
+    assert deferred and deferred.get("deferred") is True
+
+    captured = {}
+    monkeypatch.setattr(EX, "_auto_resolve",
+                        lambda sess, rows, *, note_prefix, from_statuses: captured.setdefault("from", from_statuses) or 0)
+    EX._reject_dead_76(None, [{"request_id": 1, "district_id": "D1", "reason": "depth"}])
+    assert captured["from"] == extended
+
+
+def test_stage8_js_verdict_renders_open_requests_and_prior_approval_1420():
+    """#1420: execute the real common.js + stage8.js verdict renderer in Node for zero requests,
+    multiple requests (with HTML escaping), and previously-approved-with-open-request wording."""
+    import json
+    import subprocess
+    from pathlib import Path
+
+    static = Path(__file__).resolve().parents[1] / "infrastructure/acquisition/process_governance/static"
+    common_js = (static / "common.js").read_text()
+    stage8_js = (static / "stage8.js").read_text()
+
+    driver = r"""
+const vm = require("vm");
+const payload = JSON.parse(process.argv[1]);
+const results = {};
+
+async function runCase(name, detail) {
+  let detailHtml = "";
+  const detEl = {
+    set innerHTML(v) { detailHtml = v; },
+    get innerHTML() { return detailHtml; },
+    querySelectorAll() { return []; },
+    querySelector() { return null; },
+  };
+  const listEl = { innerHTML: "", appendChild(el) { this._children.push(el); }, _children: [] };
+  const doc = {
+    querySelector(sel) {
+      if (sel === "#stage8view") return { innerHTML: "" };
+      if (sel === "#s8-detail") return detEl;
+      if (sel === "#s8-list") return listEl;
+      return null;
+    },
+    querySelectorAll() { return []; },
+    createElement() { return { className: "", dataset: {}, innerHTML: "", onclick: null }; },
+  };
+  const sandbox = {
+    window: { prompt: () => null },
+    document: doc,
+    alert: () => {},
+    console,
+    setTimeout, clearTimeout,
+  };
+  sandbox.window.window = sandbox.window;
+  vm.createContext(sandbox);
+  vm.runInContext(payload.common_js, sandbox);
+  sandbox.window.LCT.api = async (url) => {
+    if (url === "/api/aggregate/districts") return [{ district_id: "D1", bands: ["elementary"], decision: detail.decision }];
+    if (url === "/api/aggregate/withheld") return [];
+    if (url === "/api/aggregate/district/D1") return detail;
+    throw new Error("unexpected url " + url);
+  };
+  vm.runInContext(payload.stage8_js, sandbox);
+  sandbox.window.initStage8();
+  await new Promise((r) => setTimeout(r, 15));
+  await listEl._children[0].onclick();
+  results[name] = detailHtml;
+}
+
+(async () => {
+  const baseCa = { district_id: "D1", bands: { elementary: { gross_minutes: 400, sampling: { coverage: 0.9 }, schools: [] } } };
+  await runCase("zero", {
+    closing_argument: baseCa, fingerprint: "fp1",
+    decision: { decided: false, is_approved: false, is_stale: false },
+    open_requests: [],
+  });
+  await runCase("multi", {
+    closing_argument: baseCa, fingerprint: "fp1",
+    decision: { decided: false, is_approved: false, is_stale: false },
+    open_requests: [
+      { request_id: 17, route: "7->1", altitude: "district", target: "D1", band: "elementary", status: "pending", reason: "Missing <script>alert(1)</script>" },
+      { request_id: 23, route: "7->6", altitude: "representation", target: "D1:oak", band: null, status: "approved", reason: "Retry & check" },
+    ],
+  });
+  await runCase("prev_approved_blocked", {
+    closing_argument: baseCa, fingerprint: "fp1",
+    decision: { decided: true, disposition: "approved", is_approved: true, is_stale: false },
+    open_requests: [
+      { request_id: 31, route: "7->1", altitude: "district", target: "D1", band: "middle", status: "pending", reason: "Late gap" },
+    ],
+  });
+  await runCase("prev_approved_clear", {
+    closing_argument: baseCa, fingerprint: "fp1",
+    decision: { decided: true, disposition: "approved", is_approved: true, is_stale: false },
+    open_requests: [],
+  });
+  process.stdout.write(JSON.stringify(results));
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+    proc = subprocess.run(
+        ["node", "-e", driver, json.dumps({"common_js": common_js, "stage8_js": stage8_js})],
+        capture_output=True, text=True, check=True,
+    )
+    out = json.loads(proc.stdout)
+
+    # Zero open requests: no block, Approve enabled, Send back enabled
+    assert 'data-feat="open-requests-block"' not in out["zero"]
+    assert 'data-decide="approved">' in out["zero"]
+    assert 'data-decide="sent_back">' in out["zero"]
+
+    # Multiple open requests: block shown, details escaped, Approve disabled, Send back enabled
+    multi = out["multi"]
+    assert 'data-feat="open-requests-block"' in multi
+    assert "approval blocked — 2 open gate@7 requests" in multi
+    assert "#17" in multi and "7-&gt;1" in multi or "#17" in multi and "7->1" in multi
+    assert "elementary" in multi and "D1:oak" in multi
+    assert "&lt;script&gt;alert(1)&lt;/script&gt;" in multi or "&lt;script>alert(1)&lt;/script>" in multi
+    assert "<script>" not in multi
+    assert "Retry &amp; check" in multi
+    assert 'data-decide="approved" disabled' in multi
+    assert 'data-decide="sent_back">' in multi
+
+    # Previously approved + open request: plain distinction without unverified chronology
+    pab = out["prev_approved_blocked"]
+    assert "new approval blocked — 1 open gate@7 request" in pab
+    assert "Previously approved. New approval is blocked until these requests are resolved." in pab
+    assert "before these open" not in pab
+    assert "Approved — Stage 9 writes all bands" not in pab
+    assert 'data-decide="approved" disabled' in pab
+    assert 'data-decide="sent_back">' in pab
+
+    # Previously approved + no open requests: normal Approved note, Approve enabled
+    pac = out["prev_approved_clear"]
+    assert 'data-feat="open-requests-block"' not in pac
+    assert "Approved — Stage 9 writes all bands" in pac
+    assert 'data-decide="approved">' in pac

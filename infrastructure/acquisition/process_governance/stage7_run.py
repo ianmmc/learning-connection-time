@@ -30,6 +30,7 @@ from infrastructure.acquisition.common import budget as BUD
 from infrastructure.acquisition.common import config_loader as CFG
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import district_status as DS
+from infrastructure.acquisition.common import extraction_requests as ERQ
 from infrastructure.acquisition.common import model_families as MF
 from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
 from infrastructure.acquisition.common import paths
@@ -1409,13 +1410,10 @@ def detect_and_persist_requests(session, result: dict, handoff_hash: str,
         print(f"  [requests] {did}: " + "; ".join(bits), flush=True)
     n = 0
     if reqs:
-        # Serialize concurrent detects for this district (PR #240 review): the check-then-insert
-        # below has no DB unique constraint behind it, so two overlapping writers (live streaming +
-        # a backfill sweep, or two autoflow threads) could both pass the SELECT before either
-        # INSERTs. The xact-scoped advisory lock releases at commit, and READ COMMITTED means the
-        # second writer's SELECT then sees the first's committed rows.
-        session.execute(text("SELECT pg_advisory_xact_lock(hashtext('extreq:' || :d))"),
-                        {"d": result.get("district_id", "")})
+        # Serialize concurrent detects and gate@8 approvals for this district (PR #240, #1420):
+        # the check-then-insert below has no DB unique constraint behind it, and gate@8 approval
+        # takes the same xact lock so a request cannot commit between approval's guard and INSERT.
+        ERQ.lock_district_requests(session, result.get("district_id", ""))
     for r in reqs:
         exists = session.execute(
             text("SELECT 1 FROM extraction_request WHERE district_id = :d AND target = :t "
