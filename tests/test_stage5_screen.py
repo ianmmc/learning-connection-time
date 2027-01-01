@@ -702,7 +702,7 @@ def _label_snapshot(sess):
 
 
 @pytest.fixture
-def govdb_env(gov_session, monkeypatch, tmp_path):
+def govdb_env(gov_session, price_session, monkeypatch, tmp_path):
     """The REAL runner against the governance engine, with every table it touches shadowed by TEMP tables
     on one connection: `run_screen` -> gdb.session_scope yields that session."""
     @contextlib.contextmanager
@@ -717,6 +717,31 @@ def govdb_env(gov_session, monkeypatch, tmp_path):
     monkeypatch.setattr(S5S.OR, "has_key", lambda: True)
     yield gov_session
     gov_session.rollback()
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_screen_price_warning_survives_halt(govdb_env, monkeypatch, tmp_path, capsys):
+    s = govdb_env
+    _seed_record(s, "SV01", "SV01:a", "A")
+    S5S.CP.record_prices(s, {DSK: {"pricing": {"prompt": "0", "completion": "0.0000004"}}},
+                         [DSK], "2026-01-01T00:00:00Z")
+
+    def run(call):
+        return S5S.run_screen(["SV01"], spend=True, fetcher=lambda: CATALOG, receipt_dir=tmp_path, call=call)
+
+    def fail(*args):
+        raise OR.BillingAuthError("refused")
+
+    with pytest.raises(OR.BillingAuthError):
+        run(fail)
+    assert s.scalar(text("SELECT count(*) FROM catalog_price_observation")) == 1
+    capsys.readouterr()
+    serve(monkeypatch, [ans(True), ans(True)])
+    result = run(S5S.call_voter)
+    flag, = json.loads(Path(result["receipt"]).read_text())["price_flags"]
+    assert DSK in flag and flag in capsys.readouterr().out
+    assert s.scalar(text("SELECT count(*) FROM catalog_price_observation")) == 3
 
 
 @pytest.mark.govdb
