@@ -297,7 +297,7 @@
     // stored override renders a loud warning and the council values stand.
     const applied = !!sc.override_applied;
     const ovErr = sc.override_error
-      ? `<div class="s8-override-error" data-feat="override-error">⚠ override invalid (${esc(sc.override_error.replace("override_", ""))}) — council reading shown; re-enter valid HH:MM times</div>` : "";
+      ? `<div class="s8-override-error" data-feat="override-error">⚠ override invalid (${esc(sc.override_error.replace("override_", ""))}) — council reading shown; re-enter 24-hour H:MM or H:MM:SS times</div>` : "";
     const overrideMark = ov
       ? `<div class="s8-override" data-feat="override-applied">✎ human override${applied
           ? ` (council read ${esc(sc.council_start_time)}–${esc(sc.council_end_time)}, ${esc(sc.council_gross)} min)` : ""} — ${esc(ov.reason || ov.note || "")}</div>` : "";
@@ -354,6 +354,11 @@
       if ((items || []).length)
         rows.push(`<li data-feat="${feat}"><strong>${label}</strong> ${items.map(itemFn).join("; ")}${trailing}</li>`);
     };
+    pushFlag("invalid-clocks", "Invalid clocks — re-enter before approval:", ns.invalid_clocks, (r) => {
+      const target = r.kind === "hand-add" ? "data-ha-add" : `data-override="${esc(r.fact_id)}"`;
+      return `${esc(r.kind)} for ${esc(r.school)} (${esc(r.band)}): ${esc(r.start_time ?? "—")}–${esc(r.end_time ?? "—")}
+        <button class="btn btn-small" ${target} data-band="${esc(r.band)}" data-school="${esc(r.school)}">Re-enter</button>`;
+    });
     pushFlag("band-exclusions", "Human band-exclusions (#257):", ns.band_exclusions,
       (e) => `${esc(e.school)} ⊘ ${esc(e.band)} — ${esc(e.reason)}`);
     if ((ns.recoverable_bands || []).length)
@@ -467,7 +472,7 @@
     det.querySelectorAll("[data-restore-excl]").forEach((btn) =>
       (btn.onclick = () => restoreExclusion(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-ha-add]").forEach((btn) =>
-      (btn.onclick = () => humanAdd(did, btn.dataset.band)));
+      (btn.onclick = () => humanAdd(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-ha-remove]").forEach((btn) =>
       (btn.onclick = () => humanAddRemove(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-recover]").forEach((btn) =>
@@ -580,13 +585,13 @@
   }
 
   // #474: hand-enter a school (LAST RESORT — #473 re-extraction first). Citation is REQUIRED; the
-  // server enforces HH:MM + the REQ-055 plausibility gate on the pair, same as extracted values.
-  async function humanAdd(did, band) {
-    const school = window.prompt(`Hand-add a school to the ${band} band — school name (as the source states it):`);
+  // The server enforces clock syntax and REQ-055 plausibility, as for extracted values.
+  async function humanAdd(did, band, existingSchool) {
+    const school = existingSchool ?? window.prompt(`Hand-add a school to the ${band} band — school name (as the source states it):`);
     if (school == null || !school.trim()) return;
-    const start = window.prompt(`START time for ${school} (HH:MM, required):`);
+    const start = window.prompt(`START time for ${school} (24-hour H:MM or H:MM:SS, required):`);
     if (start == null || !start.trim()) return;
-    const end = window.prompt(`END time for ${school} (HH:MM, required):`);
+    const end = window.prompt(`END time for ${school} (24-hour H:MM or H:MM:SS, required):`);
     if (end == null || !end.trim()) return;
     const source = window.prompt("CITED SOURCE (required — the URL/artifact where you read these times):");
     if (source == null || !source.trim()) { alert("A hand-entered value requires a cited source (#474)."); return; }
@@ -692,16 +697,11 @@
     // fail loudly on a malformed data-override attribute rather than posting NaN (PR #252 review round)
     const fid = Number(factId);
     if (!Number.isInteger(fid)) { alert(`Can't override ${school}: no usable fact id (${factId}).`); return; }
-    // HH:MM format check at entry time (15c67c4 review: a typo like "3pm" used to be stored verbatim
-    // and silently fail three layers downstream). The server independently re-validates format AND the
-    // REQ-055 plausibility of the effective pair — this is just the fastest feedback.
-    const HHMM = /^\d{1,2}:\d{2}$/;
-    const start = window.prompt(`Override START time for ${school} (HH:MM), or leave blank to keep:`);
+    // The server checks both clock syntax and the effective pair's plausibility.
+    const start = window.prompt(`Override START time for ${school} (24-hour H:MM or H:MM:SS), or leave blank for council:`);
     if (start == null) return;
-    if (start.trim() && !HHMM.test(start.trim())) { alert(`"${start}" isn't HH:MM (e.g. 15:00) — override not saved.`); return; }
-    const end = window.prompt(`Override END time for ${school} (HH:MM), or leave blank to keep:`);
+    const end = window.prompt(`Override END time for ${school} (24-hour H:MM or H:MM:SS), or leave blank for council:`);
     if (end == null) return;
-    if (end.trim() && !HHMM.test(end.trim())) { alert(`"${end}" isn't HH:MM (e.g. 15:00) — override not saved.`); return; }
     const reason = window.prompt("Reason for the override (required):");
     if (reason == null || !reason.trim()) { alert("An override requires a reason."); return; }
     try {

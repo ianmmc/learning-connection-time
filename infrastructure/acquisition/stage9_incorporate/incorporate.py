@@ -302,6 +302,7 @@ def incorporate_district(district_id, *, actor="auto:stage9", dry_run=False, for
         return IncorporationResult(district_id, "already_incorporated", fingerprint=fp_live)
 
     # ---- Phase B: pure map ----
+    MAP.validate_clocks(ca_live)
     writes = MAP.plan_writes(receipt, fingerprint=fp_live, approval_id=approval_id, actor=actor,
                              grade_span_source=grade_span_source)
     if dry_run:

@@ -39,6 +39,8 @@ def record_decision(con, closing_argument, *, disposition, actor="ian", reason=N
         raise ValueError(f"disposition must be one of {DISPOSITIONS} (got {disposition!r})")
     if disposition == "sent_back" and not (reason or "").strip():
         raise ValueError("a 'sent_back' decision requires a reason (why the district isn't publishable)")
+    if disposition == "approved" and closing_argument.get("negative_space", {}).get("invalid_clocks"):
+        raise ValueError("Re-enter invalid clocks before approving this district")
 
     did = closing_argument["district_id"]
     fp = CA.fingerprint(closing_argument)

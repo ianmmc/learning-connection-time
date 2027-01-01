@@ -116,6 +116,15 @@ def test_override_rejects_implausible_gross(monkeypatch):
     assert r.status_code == 400 and "implausible" in r.json()["detail"]
 
 
+def test_override_accepts_seconds_but_not_meridiem(monkeypatch):
+    for value, expected in [("8:00:59", 200), ("8:00 AM", 400), ("8:00:60", 400), ("", 400), (0, 400)]:
+        _use(monkeypatch, _Con([_Result(rows=[{"start_time": "08:00", "end_time": "15:00"}]),
+                                _Result(rowcount=1)]))
+        r = client.post("/api/aggregate/override",
+                        json={"fact_id": 7, "start_time": value, "reason": "verified"})
+        assert r.status_code == expected
+
+
 def test_override_accepts_valid_single_endpoint(monkeypatch):
     # one endpoint overridden, the council's other endpoint completes the pair: 08:00-15:25 = 445, ok
     _use(monkeypatch, _Con([_Result(rows=[{"start_time": "08:00", "end_time": "15:20"}]),
@@ -199,6 +208,8 @@ def test_stage8_console_carries_the_exclusion_ui_markers():
                    'data-feat="school-year"',
                    # the pushFlag-rendered negative-space lists (call-site feat literals)
                    'pushFlag("band-exclusions"', 'pushFlag("name-level-mismatch"',
+                   'pushFlag("invalid-clocks"', 'Re-enter</button>',
+                   'humanAdd(did, btn.dataset.band, btn.dataset.school)',
                    'pushFlag("combined-scope-facts"', 'pushFlag("level-override"',
                    'pushFlag("stale-roster-band"',
                    'pushFlag("superseded-facts"', 'pushFlag("year-conflicts"',
