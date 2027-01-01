@@ -205,6 +205,7 @@ def _stub_main_env(monkeypatch, *, domain_current, called):
     monkeypatch.setattr(R, "execute", lambda con, m: called.__setitem__("execute", True) or {})
     monkeypatch.setattr(R, "_disk_dir", lambda did: None)      # never touch the real filesystem
     monkeypatch.setattr(R.BS, "export_labels", lambda con: 0)  # post-commit exporters stubbed
+    monkeypatch.setattr(R.BS, "label_backup_conflict", lambda con, backup: None)
     monkeypatch.setattr(R.BSTORE, "write_receipt", lambda con, b: None)
 
 

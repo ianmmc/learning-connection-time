@@ -49,13 +49,14 @@ def _cleanup(con):
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
     try:
         gdb.get_engine().connect().close()
     except Exception as e:
         pytest.skip(f"governance Postgres unavailable: {type(e).__name__}: {e}")
     from fastapi.testclient import TestClient
     from infrastructure.acquisition.process_governance import server
+    monkeypatch.setattr(server, "LABELS_JSON", tmp_path / "labels.json")
     gdb.init_precious_schema()                 # precious model tables (label/followup_flag/saved_view/…)
     with gdb.session_scope() as con:
         BS.ensure_signal_schema(con)           # district/record/… signal tables (not models) — fresh-DB safe
@@ -573,6 +574,13 @@ def test_reset_district_with_no_records_is_404(client, monkeypatch):
 
 def test_reset_bad_scope_is_400(client):
     assert client.post("/api/reset-labels", json={"scope": "bogus", "target_id": "x"}).status_code == 400
+
+
+def test_label_conflict_stops_save_and_reset(app_js):
+    for name, next_step in (("save", "DATA.label ="), ("resetLabels", "if (!resp.ok)")):
+        body = app_js.split(f"async function {name}(", 1)[1].split("\n}", 1)[0]
+        assert body.index("if (resp.status === 409) return showLabelConflict(resp);") < body.index(next_step)
+    assert "async function showLabelConflict(resp)" in app_js
 
 
 def test_reset_labels_button_present_in_console(app_js):

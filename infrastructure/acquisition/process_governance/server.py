@@ -327,6 +327,9 @@ async def save_label(rec_key: str, payload: dict):
                 "facets_json": json.dumps(payload.get("facets")) if payload.get("facets") is not None else None,
                 "note": payload.get("note", ""),
                 "status": payload.get("status", "labeled"), "updated_at": ts}
+        # Either upsert (representative or member) could mask a missing backup row.
+        if conflict := BS.label_backup_conflict(con, paths.guard_tracked_backup(LABELS_JSON)):
+            raise HTTPException(409, conflict)
         con.execute(UPSERT_LABEL, {"rec_key": rec_key, **vals})
         # Cluster cascade: labeling the REPRESENTATIVE applies the same label to its (unsplit)
         # members, so a near-dup cluster is labeled once. Split members already have cluster_id
@@ -404,6 +407,8 @@ async def reset_labels(payload: dict):
                 keys = [target_id]
         # ONE bulk statement (PR #242 review: was a per-key loop + a separate COUNT round-trip);
         # rowcount = the meaningful resets (rows that actually carried a label).
+        if conflict := BS.label_backup_conflict(con, paths.guard_tracked_backup(LABELS_JSON)):
+            raise HTTPException(409, conflict)
         n_meaningful = BS.reset_labels_bulk(con, keys, ts)
         BS.recompute_labeled_topology(con, did)
         BS.recompute_attention(con, did)

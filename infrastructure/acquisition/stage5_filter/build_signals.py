@@ -1296,10 +1296,31 @@ def reset_labels_bulk(s, rec_keys: list, ts: str) -> int:
         {"ts": ts, "ks": list(rec_keys)}).rowcount
 
 
+def label_backup_conflict(s, backup: Path) -> str | None:
+    """Report human work with no DB row. An existing unlabeled row can be an intentional reset."""
+    if not backup.exists():
+        return None
+    missing = s.execute(text(f"""
+        SELECT l.rec_key, count(*) OVER ()
+        FROM json_to_recordset(CAST(:backup AS json)) AS l(rec_key text, status text)
+        WHERE {HAS_HUMAN_WORK}
+          AND NOT EXISTS (SELECT 1 FROM label WHERE rec_key = l.rec_key)
+        ORDER BY l.rec_key LIMIT 3"""), {"backup": backup.read_text()}).all()
+    if not missing:
+        return None
+    examples = ", ".join(key for key, _ in missing)
+    return ("Refusing to overwrite labels.json. Human labels without a database row: "
+            f"{missing[0][1]} (examples: {examples}). "
+            "Run the full Stage 5 ingest to restore labels from the backup.")
+
+
 def export_labels(s, out: Path = LABELS_JSON) -> int:
     """Dump all non-unlabeled rows to a tracked JSON (atomic write). The label backup.
     Under pytest the tracked file is quarantine-redirected (issue #178)."""
     out = paths.guard_tracked_backup(out)
+    # Both ingests reach this point after seeding and restoring, still inside their transaction.
+    if conflict := label_backup_conflict(s, out):
+        raise RuntimeError(conflict)
     rows = s.execute(text(
         f"SELECT {','.join(LABEL_COLS)} FROM label l WHERE {HAS_HUMAN_WORK} ORDER BY rec_key")).fetchall()
     data = [dict(zip(LABEL_COLS, r)) for r in rows]
@@ -1904,9 +1925,7 @@ def ingest_batch(district_ids: Iterable[str], root: Path = RAW_DIR, *, regenerat
             for ddir in sorted(p for p in root.glob(f"{did}_*") if p.is_dir()):
                 if ingest_district(sess, ddir, splits=splits, batches=batches, nces=nces):
                     ingested.append(did)
-        # Restore-before-export, mirroring ingest(): after the loop has seeded label rows, restore
-        # any labels from the JSON backup (no-op on a healthy DB) — so the export_labels below can
-        # never truncate the precious backup after a DB wipe (fable review 2026-07-01, finding 2.3).
+        # Restore seeded rows first; export_labels refuses if other batches still lack rows.
         import_labels(sess)
         att_cfg = AT.load_config()
         for did in set(ingested):

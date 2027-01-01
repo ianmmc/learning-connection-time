@@ -362,6 +362,7 @@ async function resetLabels(scope, target_id, label) {
     resp = await fetch("/api/reset-labels", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ scope, target_id, actor: currentActor() }) });
   } catch (e) { alert("Couldn't reset labels: " + e.message); return; }
+  if (resp.status === 409) return showLabelConflict(resp);
   if (!resp.ok) { alert(`Couldn't reset labels: HTTP ${resp.status}`); return; }   // destructive — don't fake success
   await loadTree();                                   // labels/topology/attention changed -> rebuild the tree
   // Re-render the open panel in its cleared state. For a record reset, re-select it (with its
@@ -1212,10 +1213,11 @@ async function save(status) {
   const note = $("#panel .note").value;
   const facets = collectFacets();
   const finalStatus = status === "unsure" ? "unsure" : (primary ? "labeled" : "unlabeled");
-  await fetch(`/api/label/${CURRENT}`, {
+  const resp = await fetch(`/api/label/${CURRENT}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ primary_label: primary, facets, note, status: finalStatus }),
   });
+  if (resp.status === 409) return showLabelConflict(resp);
   DATA.label = { primary_label: primary, facets_json: JSON.stringify(facets), note, status: finalStatus };
   flash();
   renderGuess(DATA, finalStatus);
@@ -1226,6 +1228,12 @@ async function save(status) {
 }
 
 let flashT;
+async function showLabelConflict(resp) {
+  const f = $("#savedFlash");
+  if (f) f.textContent = "";
+  alert((await resp.json()).detail);
+}
+
 function flash() { const f = $("#savedFlash"); if (!f) return; f.textContent = "saved"; clearTimeout(flashT); flashT = setTimeout(() => (f.textContent = ""), 1200); }
 
 async function refreshProgress() {
