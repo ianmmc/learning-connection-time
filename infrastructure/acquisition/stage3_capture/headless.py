@@ -467,7 +467,16 @@ def _retryable_failures(ddir: Path) -> int:
     RAISES on an unreadable/malformed manifest (review): swallowing it as `return 0` made a corrupt
     captures.json indistinguishable from "nothing to retry" — the silent-wedge state the #267
     corrupt-manifest convention exists to prevent. retry_partial catches per district and reports."""
-    caps = json.loads((ddir / "captures.json").read_text())
+    # Node cannot safely dispatch without the host bars from every prior version.
+    def read_manifest(prior: Path) -> list:
+        history = json.loads(prior.read_text())
+        if not isinstance(history, list) or not all(isinstance(r, dict) for r in history):
+            raise ValueError(f"invalid manifest: {prior.name}")
+        return history
+
+    caps = read_manifest(ddir / "captures.json")
+    for prior in ddir.glob("captures.*.json"):
+        read_manifest(prior)
     cand_urls = {C3._strip_fragment(c["url"])
                  for c in json.loads((ddir / "candidates.json").read_text()).get("candidates", [])
                  if isinstance(c, dict) and isinstance(c.get("url"), str)}
