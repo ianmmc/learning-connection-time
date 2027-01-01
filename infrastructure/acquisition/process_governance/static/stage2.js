@@ -8,7 +8,6 @@
   const { esc, postJSON, api, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   let CURRENT = null;   // batch_id
-  let POLL = null;      // poll timer while a run is in flight
   let inited = false;
 
 
@@ -16,6 +15,7 @@
   window.leaveStage2 = function () { stopPoll(); };   // a hidden pane does not poll; initStage2 resumes it
 
   window.initStage2 = function () {
+    resume();
     if (!inited) { inited = true; renderShell(); }
     loadBatches();   // re-fetch on every show, so a batch approved later in Stage 1 appears here
   };
@@ -61,16 +61,7 @@
   async function loadStatus(id) {
     CURRENT = id;
     document.querySelectorAll("#s2-list .q-batch").forEach((x) => x.classList.toggle("active", x.dataset.id === id));
-    let s;
-    try { s = await api(`/api/discover/${id}`); }
-    catch (e) {
-      if (CURRENT === id) { stopPoll(); $g("#s2-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`; }
-      return;
-    }
-    if (CURRENT !== id) return;   // ignore stale status response if selection changed
-    renderDetail(s);
-    // keep polling while a run is in flight; otherwise stop
-    if (s.run_in_flight) startPoll(); else stopPoll();
+    return status(id, `/api/discover/${id}`);
   }
 
   // Per-district badge via the shared label map (outcomes.js) — `done` shows the discovery outcome,
@@ -140,7 +131,7 @@
     }).join("");
 
     $g("#s2-detail").innerHTML = html;
-    const run = $g("#s2-run"); if (run && canRun) run.onclick = runDiscovery;
+    const run = $g("#s2-run"); if (run && canRun) run.onclick = () => { if (!run.disabled && CURRENT === s.batch_id) return runDiscovery(); };
     $g("#s2-detail").querySelectorAll("[data-feat='s2-confirm-domain'],[data-feat='s2-reject-domain']").forEach((b) => {
       b.onclick = async () => {
         const reject = b.getAttribute("data-feat") === "s2-reject-domain";
@@ -196,15 +187,12 @@
 
   async function runDiscovery() {
     if (!confirm("Run Stage 2 discovery for this batch?\n\nWave 1 = Bright Data SERP (real Google, recurring-free tier), with Serper as failover if Bright Data is unavailable. Any school Google has no page for falls back to a Claude WebSearch pass. Runs in the background — progress streams here.")) return;
-    try { await api(`/api/discover/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
+    try { await start(CURRENT, `/api/discover/${CURRENT}/run`, postJSON({ actor: currentActor() })); }
     catch (e) { alert("Couldn't start discovery: " + e.message); return; }
-    startPoll();
-    loadStatus(CURRENT);
   }
 
   // ----------------------------- polling -----------------------------
-  function startPoll() { if (!POLL) POLL = setInterval(() => { if (CURRENT) loadStatus(CURRENT); }, 3500); }
-  function stopPoll() { if (POLL) { clearInterval(POLL); POLL = null; } }
+  const { status, start, stopPoll, resume } = window.LCT.runPane("#s2-", loadStatus, renderDetail);
 
   // if this module loads while Stage 2 is already the selected view, show it
   if ($g("#stageSelect") && $g("#stageSelect").value === "stage2") {

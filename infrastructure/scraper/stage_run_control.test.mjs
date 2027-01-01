@@ -30,10 +30,14 @@ for (const [stage, label] of [[2, "Discovery runningâ€¦"], [3, "Capture runningâ
       querySelectorAll: () => [],
       createElement: () => ({ dataset: {} }),
     };
-    const globals = { document, window, CSS: { escape: String }, setInterval: (fn) => (poll = fn),
-      clearInterval: () => { poll = null; } };
+    const globals = { document, window, CSS: { escape: String },
+      setTimeout(fn, ms) { if (ms === 3500) poll = fn; return fn; },
+      clearTimeout(fn) { if (fn === poll) poll = null; } };
     const load = (name) => runInNewContext(readFileSync(new URL(
       `../acquisition/process_governance/static/${name}.js`, import.meta.url), "utf8"), globals);
+    const { api } = window.LCT;
+    load("common");
+    window.LCT.api = api;
     load("outcomes");
     const progressBadge = window.progressBadge;
     const badgeFlags = [];
@@ -118,10 +122,14 @@ for (const [stage, label] of [[2, "Discovery runningâ€¦"], [3, "Capture runningâ
       querySelectorAll: () => [],
       createElement: () => ({ dataset: {} }),
     };
-    const globals = { document, window, CSS: { escape: String }, setInterval: (fn) => (poll = fn),
-      clearInterval: () => { poll = null; } };
+    const globals = { document, window, CSS: { escape: String },
+      setTimeout(fn, ms) { if (ms === 3500) poll = fn; return fn; },
+      clearTimeout(fn) { if (fn === poll) poll = null; } };
     const load = (name) => runInNewContext(readFileSync(new URL(
       `../acquisition/process_governance/static/${name}.js`, import.meta.url), "utf8"), globals);
+    const { api } = window.LCT;
+    load("common");
+    window.LCT.api = api;
     load("outcomes");
     window.attributionPanel = window.fidelityTriagePanel = () => {};
     load(`stage${stage}`);
