@@ -13,7 +13,7 @@ The st_leaid and crosswalk steps are critical for SEA state data imports.
 Without them, state-specific imports will fail to match districts.
 
 Usage:
-    python import_all_data.py [--dry-run] [--skip-districts] [--skip-schedules] [--skip-crosswalk]
+    python import_all_data.py [--year YYYY-YY] [--dry-run] [--skip-districts] [--skip-schedules] [--skip-crosswalk]
 
 Author: Claude (AI Assistant)
 Date: December 25, 2025
@@ -36,8 +36,9 @@ import yaml
 PROJECT_ROOT = Path(__file__).parent.parent.parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-from infrastructure.utilities.school_year import NCES_PRIMARY_YEAR  # noqa: E402 — after the shim (#987)
-from infrastructure.utilities.source_manifest import ccd_year_folder  # noqa: E402
+from infrastructure.scripts.import_district_urls import nces_ccd_lea_file  # noqa: E402
+from infrastructure.utilities.school_year import NCES_PRIMARY_YEAR, is_acceptable_data_year, start_year  # noqa: E402
+from infrastructure.utilities.source_manifest import base_dir  # noqa: E402
 from infrastructure.database.connection import get_engine, session_scope, get_table_counts
 from infrastructure.database.models import (
     District,
@@ -47,15 +48,6 @@ from infrastructure.database.models import (
 )
 from sqlalchemy import text
 
-# Configure logging
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s - %(levelname)s - %(message)s",
-    handlers=[
-        logging.StreamHandler(),
-        logging.FileHandler(PROJECT_ROOT / "logs" / "migration.log", mode="a"),
-    ],
-)
 logger = logging.getLogger(__name__)
 
 # File paths
@@ -63,18 +55,69 @@ CONFIG_DIR = PROJECT_ROOT / "config"
 DATA_DIR = PROJECT_ROOT / "data"
 MIGRATIONS_DIR = Path(__file__).parent
 STATE_REQUIREMENTS_FILE = CONFIG_DIR / "state-requirements.yaml"
-DISTRICTS_FILE = DATA_DIR / "processed" / "normalized" / "districts_2023_24_nces.csv"
+DEFAULT_DISTRICT_YEAR = "2023-24"
 BELL_SCHEDULES_FILE = DATA_DIR / "enriched" / "bell-schedules" / "bell_schedules_manual_collection_2024_25.json"
 
-# Raw NCES CCD file for ST_LEAID population
-NCES_RAW_DIR = ccd_year_folder("2023-24")    # one resolver (#1099); the hard-coded year is #1045
 CROSSWALK_MIGRATION_FILE = MIGRATIONS_DIR / "007_add_state_crosswalk.sql"
 
 
-def ensure_log_directory():
-    """Ensure logs directory exists."""
+def district_inputs(year: str) -> tuple[Path, Path]:
+    """Refuse mixed vintages before rebuild can reset the DB: crosswalk years come from districts."""
+    if not is_acceptable_data_year(year):
+        raise SystemExit(f"Invalid or excluded district year {year!r} (expected YYYY-YY)")
+    try:
+        directory = nces_ccd_lea_file(year)
+    except FileNotFoundError as exc:
+        raise SystemExit(f"{exc} Use --year YYYY-YY for a vintage with both files.") from exc
+
+    districts = base_dir("data/processed/normalized") / f"districts_{directory.parent.name}_nces.csv"
+    try:
+        with districts.open(newline="", encoding="utf-8") as f:
+            reader = csv.DictReader(f, strict=True)
+            if "year" not in (reader.fieldnames or []):
+                raise SystemExit(f"{districts}: missing year column (expected {year})")
+            count = 0
+            for count, row in enumerate(reader, 1):
+                if row.get("year") != year:
+                    raise SystemExit(
+                        f"{districts}:{reader.line_num}: expected year {year}, got {row.get('year')!r}"
+                    )
+            if not count:
+                raise SystemExit(f"{districts}: no district rows for {year}")
+    except FileNotFoundError as exc:
+        raise SystemExit(
+            f"Missing normalized districts for {year}: {districts}. Generate with "
+            f"python infrastructure/scripts/transform/merge_nces_files.py DIRECTORY MEMBERSHIP STAFF "
+            f"--year {year} --output {districts}"
+        ) from exc
+    except (OSError, ValueError, csv.Error) as exc:
+        raise SystemExit(f"Cannot read {districts}: {exc}") from exc
+
+    start = start_year(year)
+    expected = f"{start}-{start + 1}"
+    try:
+        with directory.open(newline="", encoding="utf-8-sig") as f:
+            reader = csv.DictReader(f, strict=True)
+            if "SCHOOL_YEAR" in (reader.fieldnames or []):
+                for row in reader:
+                    if row.get("SCHOOL_YEAR") != expected:
+                        raise SystemExit(
+                            f"{directory}:{reader.line_num}: expected SCHOOL_YEAR {expected}, "
+                            f"got {row.get('SCHOOL_YEAR')!r}"
+                        )
+    except (OSError, ValueError, csv.Error) as exc:
+        raise SystemExit(f"Cannot read {directory}: {exc}") from exc
+    return districts, directory
+
+
+def configure_logging():
     log_dir = PROJECT_ROOT / "logs"
     log_dir.mkdir(exist_ok=True)
+    logging.basicConfig(
+        level=logging.INFO,
+        format="%(asctime)s - %(levelname)s - %(message)s",
+        handlers=[logging.StreamHandler(), logging.FileHandler(log_dir / "migration.log")],
+    )
 
 
 def import_state_requirements(session, dry_run: bool = False) -> int:
@@ -140,7 +183,7 @@ def import_state_requirements(session, dry_run: bool = False) -> int:
     return count
 
 
-def import_districts(session, dry_run: bool = False) -> int:
+def import_districts(session, districts_file: Path, dry_run: bool = False) -> int:
     """
     Import districts from NCES CCD CSV.
 
@@ -151,11 +194,7 @@ def import_districts(session, dry_run: bool = False) -> int:
     Returns:
         Number of records imported
     """
-    logger.info(f"Importing districts from {DISTRICTS_FILE}")
-
-    if not DISTRICTS_FILE.exists():
-        logger.error(f"Districts file not found: {DISTRICTS_FILE}")
-        return 0
+    logger.info(f"Importing districts from {districts_file}")
 
     count = 0
     batch_size = 1000
@@ -170,7 +209,7 @@ def import_districts(session, dry_run: bool = False) -> int:
         existing_urls[nces_id] = url
     logger.info(f"Preserving {len(existing_urls)} existing website URLs during import")
 
-    with open(DISTRICTS_FILE, "r", newline="", encoding="utf-8") as f:
+    with open(districts_file, "r", newline="", encoding="utf-8") as f:
         reader = csv.DictReader(f)
 
         batch = []
@@ -200,7 +239,7 @@ def import_districts(session, dry_run: bool = False) -> int:
                 state=row["state"].strip(),
                 enrollment=enrollment,
                 instructional_staff=instructional_staff,
-                year=row.get("year", NCES_PRIMARY_YEAR),
+                year=row["year"],
                 data_source=row.get("data_source", "nces_ccd"),
                 # Preserve existing website_url if present
                 website_url=existing_urls.get(nces_id),
@@ -231,7 +270,7 @@ def import_districts(session, dry_run: bool = False) -> int:
             entity_type="district",
             entity_id="*",
             operation="bulk_import",
-            source_file=str(DISTRICTS_FILE),
+            source_file=str(districts_file),
             details={"count": count},
             created_by="migration",
         )
@@ -240,7 +279,7 @@ def import_districts(session, dry_run: bool = False) -> int:
     return count
 
 
-def populate_st_leaid(session, dry_run: bool = False) -> int:
+def populate_st_leaid(session, directory_file: Path, dry_run: bool = False) -> int:
     """
     Populate st_leaid column from raw NCES CCD directory file.
 
@@ -256,14 +295,6 @@ def populate_st_leaid(session, dry_run: bool = False) -> int:
     """
     logger.info("Populating st_leaid from raw NCES CCD data...")
 
-    # Find the raw NCES directory file
-    directory_files = list(NCES_RAW_DIR.glob("ccd_lea_029_*.csv"))
-
-    if not directory_files:
-        logger.error(f"No NCES directory file found in {NCES_RAW_DIR}")
-        return 0
-
-    directory_file = directory_files[0]
     logger.info(f"  Reading: {directory_file.name}")
 
     # Read ST_LEAID from directory file
@@ -522,6 +553,7 @@ def verify_data(session) -> dict:
 def main():
     """Main migration entry point."""
     parser = argparse.ArgumentParser(description="Import data into PostgreSQL database")
+    parser.add_argument("--year", default=DEFAULT_DISTRICT_YEAR, help="District and CCD year (default: %(default)s)")
     parser.add_argument("--dry-run", action="store_true", help="Preview without committing")
     parser.add_argument("--skip-districts", action="store_true", help="Skip district import")
     parser.add_argument("--skip-crosswalk", action="store_true", help="Skip st_leaid and crosswalk steps")
@@ -530,11 +562,12 @@ def main():
     parser.add_argument("-v", "--verbose", action="store_true", help="Verbose output")
 
     args = parser.parse_args()
+    if not args.skip_districts:
+        districts_file, directory_file = district_inputs(args.year)
+    configure_logging()
 
     if args.verbose:
         logging.getLogger().setLevel(logging.DEBUG)
-
-    ensure_log_directory()
 
     logger.info("=" * 60)
     logger.info("Starting data migration to PostgreSQL")
@@ -555,7 +588,7 @@ def main():
 
             # 2. Import districts
             if not args.skip_districts:
-                import_districts(session, dry_run=args.dry_run)
+                import_districts(session, districts_file, dry_run=args.dry_run)
 
             if args.dry_run:
                 logger.info("DRY RUN - Rolling back all changes")
@@ -569,7 +602,7 @@ def main():
         # These run outside the main session to ensure districts are committed first
         if not args.skip_crosswalk and not args.skip_districts and not args.dry_run:
             with session_scope() as session:
-                populate_st_leaid(session, dry_run=args.dry_run)
+                populate_st_leaid(session, directory_file, dry_run=args.dry_run)
 
             # Build crosswalk (runs its own SQL transaction)
             with session_scope() as session:

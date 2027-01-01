@@ -550,7 +550,7 @@
         "file": "infrastructure/database/migrations/import_all_data.py",
         "literal": "2023-24",
         "count": 1,
-        "why": "NCES_RAW_DIR's ST_LEAID source folder. It was spelled '2023_24' before #1099 routed it through ccd_year_folder, which is why this scanner could not see it; whether it should follow NCES_PRIMARY_YEAR is #1045, open."
+        "why": "Preserve the standalone importer's historical default for both normalized districts and CCD ST_LEAID unless --year is supplied (#1045)."
       },
       {
         "file": "infrastructure/database/migrations/apply_st_leaid_migration.py",

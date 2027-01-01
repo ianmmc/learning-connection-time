@@ -42,6 +42,7 @@ project_root = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(project_root))
 
 from infrastructure.database.connection import session_scope, get_engine
+from infrastructure.database.migrations.import_all_data import district_inputs
 from infrastructure.database.school_year import NCES_PRIMARY_YEAR
 from sqlalchemy import text
 
@@ -151,14 +152,14 @@ def phase_1_reset(dry_run: bool = False, *, discard_schedules: bool = False) -> 
     return run_script(SCRIPTS["reset"], args)
 
 
-def phase_2_foundation(dry_run: bool = False) -> bool:
+def phase_2_foundation(dry_run: bool = False, year: str = NCES_PRIMARY_YEAR) -> bool:
     """Phase 2: Load foundation tables (state requirements, districts)."""
     print("\n" + "=" * 60)
     print("PHASE 2: LOAD FOUNDATION DATA")
     print("=" * 60)
 
     # import_all_data handles state requirements, districts, crosswalk
-    args = []
+    args = ["--year", year]
     if dry_run:
         args.append("--dry-run")
 
@@ -343,12 +344,14 @@ def main():
         # NCES_PRIMARY_YEAR, not a hardcoded vintage (#567): the phase functions already default to
         # it, but this CLI default OVERRODE them — a bare run silently rebuilt against the old CCD.
         default=NCES_PRIMARY_YEAR,
-        help=f"School year for staff/enrollment data (default: {NCES_PRIMARY_YEAR}, the primary NCES vintage)"
+        help=f"School year for districts and staff/enrollment data (default: {NCES_PRIMARY_YEAR}, the primary NCES vintage)"
     )
 
     args = parser.parse_args()
 
     start_phase = args.phase or 1
+    if start_phase <= 2:
+        district_inputs(args.year)
 
     print("=" * 60)
     print("DATABASE REBUILD ORCHESTRATOR")
@@ -377,7 +380,7 @@ def main():
 
     # Phase 2: Foundation
     if success and start_phase <= 2:
-        if not phase_2_foundation(args.dry_run):
+        if not phase_2_foundation(args.dry_run, args.year):
             print("\nERROR: Phase 2 (Foundation) failed")
             success = False
         else:
