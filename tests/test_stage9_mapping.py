@@ -257,6 +257,15 @@ def test_source_urls_dedup():
     assert urls == ["https://d.org/bell", "https://d.org/other"]   # deduped, order-stable
 
 
+def test_unfiltered_receipt_keeps_rounded_confidence():
+    # Before #1222 every included fact was sampled; 241/402 rounded up to 0.600.
+    schools = [{"gross": g} for g in [400] * 241 + [390] * 161]
+    schools.append({"gross": 390, "excluded": True})
+    band = {"gross_minutes": 400, "schools": schools,
+            "sampling": {"coverage": 0.5, "plurality_share": 0.6, "n_sampled": 402}}
+    assert MAP.plan_writes({"bands": {"middle": band}})[0].confidence == "high"
+
+
 def test_band_confidence_buckets():
     assert P.band_confidence({"coverage": 0.8, "plurality_share": 0.9}) == "high"
     assert P.band_confidence({"coverage": 0.3, "plurality_share": 0.5}) == "medium"

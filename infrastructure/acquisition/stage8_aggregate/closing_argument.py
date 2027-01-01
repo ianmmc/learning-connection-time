@@ -153,10 +153,10 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
       capture_events   : district-grain state_event stage-3 capture rows (list of {created_at, outcome}).
       roster_names     : flattened roster names for the contamination detector's keeper hint.
       band_rosters     : #253 — SS.band_rosters_for_district's live ccd_sch fillability roster
-          ({band: {total, by_source, schools}, "_unattributed": [...], "_year": ...}), or None when
+          ({band: {total, by_source, schools, slot_recs}, "_unattributed": [...], "_year": ...}), or None when
           the CCD files aren't on disk. When present it is the band DENOMINATOR (a KG-08
           'Elementary' K-8 counts toward middle — the Santa Fe 200%-coverage fix); when None the
-          old clean-LEVEL denominator stands, marked as such in the sampling provenance.
+          old clean-LEVEL denominator and all-fact sampling stand (matches unknown).
       exclusions       : #257 — the district's standing human band-exclusions, list of
           {band, school, reason, actor, created_at}. An excluded (band, school) is a fact whose
           OBSERVATION is correct but whose band membership is stale (the temporal grade-reconfiguration
@@ -294,7 +294,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     satisfied = set(bands.keys())
 
     out_bands = {}
-    raw_plurality = {}
     for band, b in bands.items():
         schools = []
         for sc in b["schools"]:
@@ -357,7 +356,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
         # clean-LEVEL count kept alongside for continuity and as the fallback when the CCD files
         # aren't on disk. The receipt carries the denominator's own provenance (design note §2c:
         # "if the denominator is wrong, every sufficiency statistic lies").
-        n_sampled = b["n_schools"]
         n_total_level = _band_denominator(band, nces_by_level)
         broster = (band_rosters or {}).get(band)
         if broster:
@@ -391,19 +389,13 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
             pool_ids = SS.stage1_pool_ids(schools_by_band).get(band) or set()
             n_outside_pool = sum(1 for r in broster.get("slot_recs", [])
                                  if str(r.get("school_id")) not in pool_ids)
-        raw_plu = SP.plurality_share(b["schools"])
-        raw_plurality[band] = raw_plu
         out_bands[band] = {
             "gross_minutes": b["gross_minutes"], "start_time": b["start_time"],
             "end_time": b["end_time"], "method": b["method"],
             "sampling": {
-                "n_sampled": n_sampled, "n_total": n_total,
+                "n_total": n_total,
                 "n_total_level_only": n_total_level,
                 "n_outside_pool": n_outside_pool,
-                "coverage": round(n_sampled / n_total, 3) if n_total else None,
-                # Rounded to 3 decimals for display and frozen-receipt stability; threshold
-                # comparisons below use the unrounded share in raw_plurality (#1341).
-                "plurality_share": round(raw_plu, 3) if raw_plu is not None else None,
                 "denominator": denom,
             },
             "schools": schools,
@@ -458,6 +450,32 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                                   intent_by_reckey=intent_by_reckey,
                                   band_facts=band_facts_in)
                  if band_rosters else {})
+    mode_stats = {}
+    for band, b in bands.items():
+        sample = b["schools"]
+        if band_rosters is not None:
+            # #1222: confirm_extra extends slot coverage, not the CCD sampling denominator.
+            matched = {s["match"]["norm_school_fact"]
+                       for s in slot_proj.get(band, {}).get("slots", [])
+                       if s["slot_state"] == "filled" and s["roster_source"] != "human_confirmed"}
+            sample = []
+            for sc in b["schools"]:
+                key = _norm(sc["school"])
+                if key in matched:
+                    # A conjunction or duplicate hand-add gets only one vote.
+                    matched.remove(key)
+                    sample.append(sc)
+        raw_plu = SP.plurality_share(sample, target_gross=b["gross_minutes"])
+        sampling = out_bands[band]["sampling"]
+        n_total = sampling["n_total"]
+        # #1341: both decisions use the same unrounded support; only the receipt rounds.
+        mode_stats[band] = SP.with_all_votes(
+            {"n_sampled": len(sample), "plurality_share": raw_plu,
+             "gross_minutes": b["gross_minutes"]}, b["schools"])
+        sampling.update(n_sampled=len(sample),
+                        coverage=round(len(sample) / n_total, 3) if n_total else None,
+                        plurality_share=round(raw_plu, 3) if raw_plu is not None else None)
+
     slot_conflicts = []
     for band, p in slot_proj.items():
         if band in out_bands:
@@ -502,9 +520,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                         verdict = SP.resolve_slot_conflict(
                             {"gross": d_gross, "school": s_["roster_school"],
                              "school_year": (w[0].get("school_year") if w else None)},
-                            bf, out_bands[band]["sampling"] | {
-                                "plurality_share": raw_plurality[band],
-                                "gross_minutes": out_bands[band]["gross_minutes"]})
+                            bf, mode_stats[band])
                         slot_conflicts.append({
                             "band": band, "school": mt.get("school_display"),
                             "roster_school": s_["roster_school"],
@@ -618,8 +634,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # additional suppressor beside covered_bands (spend stops chasing a confident band).
     for band, ob in out_bands.items():
         st = dict((slot_proj.get(band) or {}).get("stats") or {})
-        st["n_sampled"] = ob["sampling"]["n_sampled"]
-        st["plurality_share"] = raw_plurality[band]
+        st.update(mode_stats[band])
         ob["satisfied"] = SP.band_satisfied(
             st, ob.get("band_fact"),
             [c for c in slot_conflicts if c.get("band") == band])

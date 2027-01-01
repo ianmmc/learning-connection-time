@@ -10,6 +10,7 @@ import json
 from collections import Counter
 from typing import Optional
 
+from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.common.timeutil import hhmm_to_min, utcnow
 from infrastructure.utilities.school_year import (
     content_school_year,
@@ -161,11 +162,19 @@ def collect_schools_sampled(band: dict) -> list:
             for s in band.get("schools", [])]
 
 
-def band_confidence(sampling: dict) -> str:
+def band_confidence(sampling: dict, *, schools=None) -> str:
     """Bucket a band's confidence from its sampling sufficiency (coverage + plurality)."""
     cov = sampling.get("coverage")
     plur = sampling.get("plurality_share")
-    if cov is not None and cov >= 0.5 and (plur is None or plur >= 0.6):
+    # Only filtering can remove dissent. Preserve legacy receipts' rounded comparison
+    # when every included fact was sampled (#631).
+    n = sampling.get("n_sampled")
+    if n is not None and schools and n < sum(not sc.get("excluded") for sc in schools):
+        sampling = SP.with_all_votes(sampling, schools)
+    all_votes = sampling.get("all_votes_share")
+    if (cov is not None and cov >= 0.5
+            and (plur is None or SP.meets_plurality_threshold(plur))
+            and (all_votes is None or SP.meets_plurality_threshold(all_votes))):
         return "high"
     if cov is not None and cov >= 0.25:
         return "medium"

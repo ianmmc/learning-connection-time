@@ -215,6 +215,7 @@
       <div class="s8-sampling" data-feat="sampling">
         Sampled <strong>${s.n_sampled}</strong> of <strong>${s.n_total == null ? "?" : s.n_total}</strong> schools${denomDetail} ·
         coverage ${pct(s.coverage)} · school agreement (plurality) ${pct(s.plurality_share)}
+        ${s.all_votes_share != null && b.satisfied && !b.satisfied.satisfied ? `<span class="s8-muted">All votes: ${pct(s.all_votes_share)} agreement. Both shares must reach ${pct(b.satisfied.thresholds.min_plurality)} for plurality.</span>` : ""}
       </div>
       ${s.n_outside_pool > 0 && s.n_total != null ? `<p class="s8-note" data-feat="pool-gap">⚠ <strong>${s.n_outside_pool}</strong> of the ${s.n_total} schools in this denominator sit outside this band's Stage-1 sampling pool (queue-time snapshot) — placed in another band by anti-dilution (a K-8 serving middle sits in elementary's pool) and/or dropped by the ≤12/band cap — so discovery and follow-up never target them for this band. Indirect evidence (a district-wide hub page, a human add) can still fill them; any left unfilled inherit this band's modal minutes via the Stage-9 tie rule (#696).</p>` : ""}
       ${renderSlots(band, b)}
@@ -267,6 +268,7 @@
       ? `<div class="s8-slot-row">Covered by the statement (not individually observed): ${projected.map((s) => `<span class="s8-slot s8-slot-projected" data-feat="slot-projected" title="no direct fact — the band-level statement claims this school">${esc(s.roster_school)}</span>`).join(" ")}</div>` : "";
     return `<div class="s8-slots" data-feat="slot-view">
       <div data-feat="slot-stats"><span data-feat="slot-filled">${st.n_filled}</span> of ${st.n_slots} roster slots filled${st.n_projected ? ` · ${st.n_projected} projected` : ""}${st.n_ambiguous ? ` · ${st.n_ambiguous} ambiguous` : ""}${extras.length ? ` · ${extras.length} extra` : ""} <span class="s8-muted">(slot coverage ${pct(st.slot_coverage)})</span></div>
+      ${slots.some((s) => s.roster_source === "human_confirmed") ? '<div class="s8-muted">Confirmed extras count toward slot coverage, not the NCES sample or plurality.</div>' : ""}
       ${bfRow}${unfilledRow}${ambRow}${projRow}${extraRow}
     </div>`;
   }
