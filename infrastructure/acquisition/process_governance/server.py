@@ -314,7 +314,7 @@ async def save_label(rec_key: str, payload: dict):
     with gdb.session_scope() as con:
         rec = con.execute(text(
             """SELECT r.district_id, r.cluster_id, r.is_cluster_rep, r.tier, r.sort_score, d.state,
-                      r.signals_json::jsonb->>'content_school_year' AS content_school_year
+                      r.signals_json
                FROM record r LEFT JOIN district d ON d.district_id = r.district_id
                WHERE r.rec_key = :rk"""), {"rk": rec_key}).mappings().first()
         if not rec:
@@ -345,10 +345,20 @@ async def save_label(rec_key: str, payload: dict):
         # gate@5 calibration (REQ-121/#210): log the shadow-mode record for this human label — the
         # combiner sort_score proxy vs. the tier-derived auto recommendation — on the SAME transaction.
         # None when there's no terminal decision (unlabeled / off-axis label). The corpus accrues forward.
-        cal = GCAL.gate5_label_record(
-            rec_key=rec_key, district_id=rec["district_id"], tier=rec["tier"], sort_score=rec["sort_score"],
-            primary_label=vals["primary_label"], status=vals["status"], state=rec["state"], created_at=ts,
-            content_school_year=rec["content_school_year"])
+        # Contain pure decoding/building failures only (#1149): never discard a human label, never
+        # swallow a DB exception from record_calibration, and never add a savepoint.
+        cal = None
+        try:
+            content_school_year, has_sendable_rep = GCAL.decode_gate5_signals(rec["signals_json"])
+            cal = GCAL.gate5_label_record(
+                rec_key=rec_key, district_id=rec["district_id"], tier=rec["tier"], sort_score=rec["sort_score"],
+                primary_label=vals["primary_label"], status=vals["status"], state=rec["state"], created_at=ts,
+                content_school_year=content_school_year, has_sendable_rep=has_sendable_rep)
+        except Exception as exc:   # noqa: BLE001 — pure calibration failure must never discard a human label
+            try:
+                print(f"[gate5-cal] calibration skipped for {rec_key} (label save unaffected): {exc}")
+            except Exception:   # noqa: BLE001 — neither formatting nor printing may abort the write
+                pass
         if cal:
             CAL.record_calibration(con, cal)
         # gate@5 exploration-audit demote-hook (#211/REQ-120): labeling a reject re-evaluates the revocable
