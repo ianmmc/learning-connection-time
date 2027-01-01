@@ -746,7 +746,12 @@ def fingerprint(ca):
 
     def _ha(s):
         h = s.get("human_added")
-        return (h.get("source_url"), h.get("reason")) if h else None
+        if not h:
+            return None
+        citation = (h.get("source_url"), h.get("reason"))
+        # Equal-duration shifts change the hand-entered schedule. Preserve untimed receipts (REQ-147).
+        times = (s.get("start_time"), s.get("end_time"))
+        return citation + times if any(times) else citation
 
     basis = []
     for band in sorted(ca.get("bands", {})):
