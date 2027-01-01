@@ -2649,16 +2649,47 @@ WHERE fe.run_kind = 'production'
 GROUP BY f.district_id"""
 
 
+def _cumulative_fact_counts(con, district_ids: list[str]) -> dict[str, tuple[int, int]]:
+    """#1220: cumulative (n_accepted, n_unresolved) per district via the SAME production-facts ->
+    merge_fact_runs -> drop_already_accepted_unresolved projection used by the gate@7 and gate@8
+    detail views, so queue badges and ordering never disagree with the opened district."""
+    if not district_ids:
+        return {}
+    rows = con.execute(text(
+        "SELECT f.district_id, f.fact_id, f.extraction_id, f.band, f.school, f.status, "
+        "f.method, f.detail_json, f.identity_json, f.school_year "
+        "FROM school_fact f "
+        "JOIN extraction e ON e.extraction_id = f.extraction_id "
+        "WHERE f.district_id = ANY(:dids) AND e.run_kind = 'production' "
+        "ORDER BY f.district_id, f.extraction_id, f.fact_id"),
+        {"dids": list(district_ids)}).mappings().all()
+    by_did: dict[str, list[dict]] = {}
+    for r in rows:
+        by_did.setdefault(r["district_id"], []).append(dict(r))
+    out: dict[str, tuple[int, int]] = {}
+    for did, dfacts in by_did.items():
+        accepted, unresolved = AGG.merge_fact_runs(AGG.order_unresolved_facts(dfacts))
+        try:
+            br = SS_SAMPLING.band_rosters_for_district(did)
+        except Exception:
+            br = None
+        kept_unresolved, _ = AGG.drop_already_accepted_unresolved(
+            accepted, unresolved, SS_SAMPLING.roster_recs_of(br))
+        out[did] = (len(accepted), len(kept_unresolved))
+    return out
+
+
 @app.get("/api/extract/districts")
 def extract_districts():
     """gate@7 left pane: districts with a Stage-7 extraction. `handoff_hash`/`cost_usd`/`created_at`
     are the LATEST run's header; `n_accepted`/`n_unresolved` are CUMULATIVE distinct (band, school)
     counts across ALL production runs (REQ-122/#232 — the latest-run rollup columns made a district
     whose scoped retry yielded 0 read as a total failure). A pair counts unresolved only if NO run
-    ever accepted it — the same rule as AGG.merge_fact_runs. Attention-first (most pending requests,
-    then most unresolved). Excludes PROBE runs (`run_kind='probe'` — the vision-council A/B from
-    image_handoff_variant, not a production dispatch), which are experiments, not a review surface
-    (#148)."""
+    ever accepted it — the same rule as AGG.merge_fact_runs, plus the #1220 V1 roster-identity
+    unresolved drop so queue counts and ordering agree with the detail view. Attention-first (most
+    pending requests, then most unresolved). Excludes PROBE runs (`run_kind='probe'` — the
+    vision-council A/B from image_handoff_variant, not a production dispatch), which are experiments,
+    not a review surface (#148)."""
     with gdb.session_scope() as con:
         rows = con.execute(text(
             f"""SELECT e.district_id, e.handoff_hash,
@@ -2678,7 +2709,13 @@ def extract_districts():
                           FROM extraction_request GROUP BY district_id) rq
                  ON rq.district_id = e.district_id
                ORDER BY n_pending DESC, n_unresolved DESC, e.district_id""")).mappings().all()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        out.sort(key=lambda r: (-r["n_pending"], -r["n_unresolved"], r["district_id"]))
+        return out
 
 
 def _district_loop_ctx(con, district_id: str) -> dict:
@@ -2783,14 +2820,18 @@ def extract_district(district_id: str):
         facts = con.execute(text(
             # every production run's facts, each carrying its run id + handoff (per-fact provenance
             # a reviewer can trace); the pure merge picks the per-(band,school) winner (REQ-122).
-            "SELECT f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.start_time, "
-            "f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, f.rec_key, "
-            "f.source_file FROM school_fact f "
+            # f.fact_id and f.identity_json feed the #1220 unresolved-tie order + audit trail and
+            # are projected out of the public accepted/unresolved lists below to keep row shapes
+            # stable. f.school_year is deliberately omitted to preserve gate@7's accepted merge inputs.
+            "SELECT f.fact_id, f.extraction_id, e.handoff_hash, f.band, f.school, f.status, "
+            "f.start_time, f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, "
+            "f.identity_json, f.rec_key, f.source_file FROM school_fact f "
             "JOIN extraction e ON e.extraction_id = f.extraction_id "
             "WHERE f.district_id = :d AND e.run_kind = 'production' "
             "ORDER BY f.status, f.band, f.school"),
             {"d": district_id}).mappings().all()
-        accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts])
+        accepted, unresolved = AGG.merge_fact_runs(
+            AGG.order_unresolved_facts([dict(f) for f in facts]))
         agg = [{"band": a["band"], "school": a["school"], "gross": a["gross_minutes"],
                 "start": a["start_time"], "end": a["end_time"],
                 "models": json.loads(a["models_json"] or "[]"), "method": a["method"]}
@@ -2828,6 +2869,13 @@ def extract_district(district_id: str):
             _br = SS_SAMPLING.band_rosters_for_district(district_id)
         except Exception:
             _br = None
+        # #1220 (V1 drop-only): drop stale unresolved rows whose roster identity is already accepted
+        # in the same band, using the same pure helper as gate@8's closing argument.
+        unresolved, dropped_unresolved = AGG.drop_already_accepted_unresolved(
+            accepted, unresolved, SS_SAMPLING.roster_recs_of(_br))
+        _internal_fact_cols = ("fact_id", "identity_json")
+        accepted = [{k: v for k, v in a.items() if k not in _internal_fact_cols} for a in accepted]
+        unresolved = [{k: v for k, v in u.items() if k not in _internal_fact_cols} for u in unresolved]
         for _b, _m in (_br or {}).items():
             if isinstance(_m, dict) and _m.get("schools"):
                 roster += _m["schools"]
@@ -2868,8 +2916,10 @@ def extract_district(district_id: str):
         except (TypeError, ValueError):
             degraded = {}
         return {"extraction": ext_out, "judge": judge, "bands": bands, "accepted": accepted,
-                "unresolved": unresolved, "requests": req_dicts, "contamination": contamination,
-                "degenerate_school_facts": degenerate, "degraded": degraded}
+                "unresolved": unresolved, "dropped_unresolved_count": len(dropped_unresolved),
+                "dropped_unresolved": dropped_unresolved, "requests": req_dicts,
+                "contamination": contamination, "degenerate_school_facts": degenerate,
+                "degraded": degraded}
 
 
 # ==================== Stage 8 / gate@8 — Aggregate (the closing argument) ====================
@@ -2921,9 +2971,14 @@ def aggregate_districts():
         flagged = RRV8.needs_rereview(con)
         out = [dict(r, needs_rereview=r["district_id"] in flagged,
                     rereview=flagged.get(r["district_id"])) for r in rows]
-        # Stable: re-review to the top (it is the most actionable state in this list — a district
-        # production already holds, on facts nobody has signed off), everything else unmoved.
-        out.sort(key=lambda r: not r["needs_rereview"])
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        # Re-review to the top (most actionable state), then undecided before decided, then most
+        # unresolved (using the #1220 roster-filtered count), then district_id.
+        out.sort(key=lambda r: (not r["needs_rereview"], r["disposition"] is not None,
+                                -r["n_unresolved"], r["district_id"]))
         return out
 
 
@@ -2958,7 +3013,12 @@ def aggregate_withheld():
                                    AND r.status IN {EX.RQ.OPEN_STATUSES_SQL})
                  AND {IS_BENCHMARK_PROVENANCE_SQL.format(alias='p')}
                ORDER BY p.district_id""")).mappings().all()
-        return [dict(r, reason="benchmark provenance") for r in rows]
+        out = [dict(r, reason="benchmark provenance") for r in rows]
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        return out
 
 
 def _gate8_decision_extras(con, district_id: str, status: dict, fp: str, ca: dict) -> tuple:
