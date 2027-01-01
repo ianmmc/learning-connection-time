@@ -1374,12 +1374,15 @@ def detect_and_persist_requests(session, result: dict, handoff_hash: str,
     if any(explain.get(k) for k in ("suppressed_barren_reps", "phantom_bands",
                                     "suppressed_degraded_reps", "suppressed_truncated_reps",
                                     "suppressed_looped_reps", "suppressed_nameless_reps",
-                                    "suppressed_unavailable_reps")):
+                                    "suppressed_unavailable_reps", "suppressed_ambiguous_reps")):
         did = result.get("district_id")
         bits = []
         if explain.get("suppressed_barren_reps"):
             bits.append(f"{explain['suppressed_barren_reps']} barren-rep remedy(ies) suppressed — "
                         f"no fillable band gap remains")
+        if explain.get("suppressed_ambiguous_reps"):
+            bits.append(f"{explain['suppressed_ambiguous_reps']} rep(s) suppressed — "
+                        "a reread cannot resolve a roster name collision")
         if explain.get("suppressed_nameless_reps"):
             bits.append(f"{explain['suppressed_nameless_reps']} NAMELESS-YIELD rep(s) — real "
                         f"schedules read but not one names a school, on a SECOND representation: "

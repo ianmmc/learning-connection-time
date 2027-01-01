@@ -19,6 +19,7 @@ is specified in (exercised by `tests/test_aggregate.py`), while `aggregate_band`
 live per-band mode primitive `district_bands_from_facts` calls. New callers want
 `consensus_school_facts` + `district_bands_from_facts`.
 """
+import json
 from collections import Counter
 from statistics import mean
 
@@ -296,6 +297,7 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             _rcache[(b, raw_key)] = resolve_school_identity(raw_key, b, roster_recs)
         return _rcache[(b, raw_key)]
 
+    collisions = {}
     groups = {}   # (band, nschool) -> {model: [(start_min, end_min, start_raw, end_raw)]}
     ident = {}    # (band, nschool) -> {"school_id","roster_school","rostered_bands",
                   #                     "rules":{raw_key: rule}} | {"rule":"ambiguous",...} | None
@@ -306,6 +308,17 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             b, s, e = nr
             rkey, rinfo = _resolve(b, r.get("school_name"))
             key = (b, rkey)
+            # #1346: unlike an ambiguous abbreviation, a shared roster stem loses the
+            # distinction between full names before even one voter's rows are grouped.
+            if rinfo and rinfo.get("stem_collision"):
+                raw = str(r["school_name"]).strip()
+                pending = collisions.setdefault((b, _base_name(raw)), {
+                    "band": b, "school": rkey, "reason": "ambiguous_school_name",
+                    "identity": {"rule": rinfo["rule"], "candidates": rinfo["candidates"],
+                                 "raw_name": raw}, "starts": {}, "ends": {}})
+                pending["starts"].setdefault(model, r.get("start_time"))
+                pending["ends"].setdefault(model, r.get("end_time"))
+                continue
             if rinfo and rinfo.get("school_id"):
                 gi = ident.get(key)
                 if not (gi and gi.get("school_id")):   # a None/ambiguous placeholder never wins
@@ -324,10 +337,12 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 nr = normalize_row(r)            # #716: uniform — judge rows too
                 if nr is None: continue
                 b, s, e = nr
-                jkey, _ = _resolve(b, r.get("school_name"))   # judge rows group by the SAME
+                jkey, jinfo = _resolve(b, r.get("school_name"))
+                if jinfo and jinfo.get("stem_collision"):
+                    continue  # A unique acronym can still have this same roster key.
                 jgroups.setdefault((b, jkey), []).append((s, e, r.get("start_time"), r.get("end_time"), r))
 
-    accepted, unresolved = [], []
+    accepted, unresolved = [], list(collisions.values())
 
     # ---- #721: band adjudication by roster placement, BEFORE consensus ----------------------
     # Same resolved school_id claimed under 2+ bands — or unanimously under ONE band the roster
@@ -566,7 +581,8 @@ def merge_fact_runs(facts, *, with_superseded=False):
         is never evidence of staleness); ties and unknown cases fall through unchanged to
       - the EARLIEST run wins (fill-gaps-not-overwrite; correcting a solid fact is a gate@8 human
         determination, never a silent later-run override);
-      - among UNRESOLVED only: the LATEST run wins (the freshest disagreement diagnostic).
+      - among UNRESOLVED only: the LATEST run wins, retaining split collision diagnostics
+        by spelling within that run (#1346).
     Year-superseded facts are KEPT, not dropped — the third return list — so the closing argument
     can surface WHY the stale rows left the mode (no-silent-caps). The never-regress rule is
     untouched: year precedence only ever compares accepted vs accepted.
@@ -583,8 +599,8 @@ def merge_fact_runs(facts, *, with_superseded=False):
     groups = {}
     for f in facts:
         groups.setdefault((f["band"], _norm_school(f["school"])), []).append(f)
-    best, superseded = {}, []
-    for key, rows in groups.items():
+    accepted, pending, superseded = [], [], []
+    for rows in groups.values():
         acc = [f for f in rows if f["status"] == "accepted"]
         if acc:
             # #662, and it runs BEFORE the year axis on purpose: an injected `gt://` artifact carries
@@ -604,12 +620,22 @@ def merge_fact_runs(facts, *, with_superseded=False):
             superseded.extend(losers)
             # earliest accepted stands among the survivors; min() is stable, so two rows from the
             # SAME run keep the first row seen (the strict-< behavior the PR #221 mutants pinned)
-            best[key] = min(survivors, key=lambda f: f["extraction_id"])
+            accepted.append(min(survivors, key=lambda f: f["extraction_id"]))
         else:
-            best[key] = max(rows, key=lambda f: f["extraction_id"])   # freshest diagnostic
+            latest = max(f["extraction_id"] for f in rows)
+            diagnostics = {}
+            for f in rows:
+                if f["extraction_id"] != latest:
+                    continue
+                name = ""
+                if f.get("method") == "ambiguous_school_name":
+                    # Match the SQL count's single unnamed group for nullable identities.
+                    info = json.loads(f.get("identity_json") or "{}")
+                    name = (info or {}).get("raw_name") or ""
+                diagnostics.setdefault(name, f)
+            pending.extend(diagnostics[name] for name in sorted(diagnostics))
     key_fn = lambda f: (f["band"], f["school"])  # noqa: E731
-    out = (sorted((f for f in best.values() if f["status"] == "accepted"), key=key_fn),
-           sorted((f for f in best.values() if f["status"] != "accepted"), key=key_fn))
+    out = (sorted(accepted, key=key_fn), sorted(pending, key=key_fn))
     if with_superseded:
         return out + (sorted(superseded, key=lambda f: (f["band"], f["school"], f["extraction_id"])),)
     return out
