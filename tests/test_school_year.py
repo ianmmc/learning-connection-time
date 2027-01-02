@@ -71,7 +71,7 @@ class TestContentSchoolYear:
                                       "https://x.org/files/Handbook-2024-2025.pdf") == "2024-25"
 
     def test_sees_old_years_the_241_floor_needs(self):
-        # UNLIKE the bell-year floor, the content read must SEE pre-2017-18 years so #241 can flag them
+        # UNLIKE the bell-year floor, the content read must SEE older years so #241 can flag them
         assert SY.content_school_year("https://x.org/bell-2001-2002.pdf") == "2001-02"
 
     def test_brashear_month_word_dates_are_read(self):
@@ -165,10 +165,10 @@ class TestBlendWindow:
     def test_applied_sped_baseline_fits_the_primary_year(self):
         assert SY.within_blend_window([SY.SPED_BASELINE_YEAR, SY.NCES_PRIMARY_YEAR])
 
-    def test_bell_validity_floor_did_not_move_with_the_sped_baseline(self):
-        # #241's Stage-5 hold floor keeps its 2017-18 value; it has its own constant since #1003
-        from infrastructure.utilities.school_year import BELL_VALIDITY_FLOOR_YEAR
-        assert BELL_VALIDITY_FLOOR_YEAR == "2017-18"
+    def test_bell_validity_floor_is_the_oldest_acceptable_bell_year(self):
+        # #1006: the Stage-5 hold floor and the bell-year search order stop at the same year
+        from infrastructure.utilities.school_year import ACCEPTABLE_BELL_YEARS, BELL_VALIDITY_FLOOR_YEAR
+        assert BELL_VALIDITY_FLOOR_YEAR == "2023-24" == ACCEPTABLE_BELL_YEARS[-1]
 
     def test_empty_and_none_years_ok(self):
         assert SY.within_blend_window([])

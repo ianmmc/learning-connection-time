@@ -366,20 +366,19 @@ def test_a_non_target_label_beats_tier_A_auto_send(label):
     assert R.decide(_rec(**{**rec, "label": None}))["decision"] == "send"
 
 
-def test_stale_pre_2017_tier_a_is_held_by_validity_floor():
-    # #241: a doc whose content school year predates the CRDC 2017-18 federal baseline breaks REQ-026's
-    # blend window against it — HOLD (suppress-to-review) on the auto path; never sent, never lost.
-    # ~0 money (obs. 6: 4 tier-A pre-floor records, all real targets). Human re-affirms via a label.
-    d = R.decide(_rec(label=None, tier="A", reps=[_text_rep("p.txt", n_times=5)],
-                      signals={"content_school_year": "2012-13"}))
-    assert d["decision"] == "hold"
-    assert "stale" in d["reason"] and "2012-13" in d["reason"]
-    assert d["send"] == []
+def test_tier_a_below_the_validity_floor_is_held():
+    # #241/#1006: a doc older than 2023-24, the first post-COVID year — HOLD (suppress-to-review) on the
+    # auto path; never sent, never lost. Human re-affirms via a label.
+    for csy in ("2012-13", "2017-18", "2019-20", "2022-23"):
+        d = R.decide(_rec(label=None, tier="A", reps=[_text_rep("p.txt", n_times=5)],
+                          signals={"content_school_year": csy}))
+        assert d["decision"] == "hold", csy
+        assert d["reason"] == f"stale:pre-2023-24-validity-floor:{csy}"
+        assert d["send"] == []
 
 
-def test_validity_floor_admits_the_2017_18_baseline_and_newer():
-    # the floor is PRE-2017-18; the 2017-18 baseline itself (and anything newer) is acceptable
-    for csy in ("2017-18", "2018-19", "2025-26"):
+def test_validity_floor_admits_the_floor_year_and_newer():
+    for csy in ("2023-24", "2024-25", "2025-26"):
         d = R.decide(_rec(tier="A", reps=[_text_rep("p.txt", n_times=5)],
                           signals={"content_school_year": csy}))
         assert d["decision"] == "send" and d["reason"] == "auto:tier-A", csy
@@ -636,7 +635,7 @@ class TestOutOfWindowHold674:
         records a stale veto at the bell-year floor removed 1 false-send while vetoing 17 real
         targets and RAISED the false-send rate. Only the explicit mark holds."""
         rec = self._taos()
-        rec["signals"] = {"content_school_year": "2019-20"}    # old, but above the 2017-18 floor
+        rec["signals"] = {"content_school_year": "2023-24"}    # the oldest year the floor admits
         assert R.decide(rec)["decision"] == "send"
         rec["label"] = None
         assert R.decide(rec)["decision"] == "send"             # unlabeled tier A: still sends

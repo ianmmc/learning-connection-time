@@ -37,8 +37,8 @@ NCES_PRIMARY_YEAR = "2024-25"       # primary NCES CCD enrollment/staffing datas
 SPED_BASELINE_YEAR = "2024-25"      # the IDEA 618 / CRDC baseline vintage APPLIED by apply_sped_estimates
                                     # (#1003: the 2024-25 set — personnel 2023-24, child count 2024-25,
                                     # CRDC + CCD 2023-24; its component years enter the blend window)
-BELL_VALIDITY_FLOOR_YEAR = "2017-18"  # #241 Stage-5 hold floor for bell documents; set at the old CRDC
-                                    # 2017-18 baseline and deliberately NOT moved with it (#1003)
+BELL_VALIDITY_FLOOR_YEAR = "2023-24"  # #241 Stage-5 hold floor for bell documents: the first post-COVID
+                                    # year, the oldest bell schedule we accept (#1006)
 PRE_COVID_FALLBACK_YEAR = "2018-19" # preferred over any COVID year when nothing recent exists
 
 # Rule #2: never use COVID-era data (abnormal schedules).
@@ -127,7 +127,7 @@ def plausible_gross_minutes(minutes) -> bool:
 # --- Content school-year extraction from URLs/filenames (REQ-044 / #107 / #241) ----------------
 # A DETERMINISTIC read of a document's school year from its URL / filename — never today's date,
 # never inferred (REQ-054). Feeds the Stage-5 `content_school_year` signal that #107's prefer-recent
-# dispatch ranking and #241's pre-2017-18 validity floor consume. Caveats measured the hard way
+# dispatch ranking and #241's validity floor consume. Caveats measured the hard way
 # (STAGE5_FILTER_DESIGN §3a obs. 6): URL-DECODE first; require a CONSECUTIVE pair (a bare YYYY is an
 # upload path, not a vintage; a plan span 2020-2023 is not a year); guard GUID/asset-id digit runs and
 # M-DD-YY dates. The range is DELIBERATELY WIDE (unlike ACCEPTABLE_BELL_YEARS) — #241 must SEE old

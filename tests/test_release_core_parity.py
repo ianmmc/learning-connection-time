@@ -33,7 +33,7 @@ NO_ROW = "no-row"
 LABEL_STATES = [NO_ROW, (None, "unsure"), ("school_bell_table", "labeled"), ("school_bell_table", "unsure"),
                 ("target_absent", "labeled"), ("target_absent", "unsure")]
 TIERS = ["A", "B", "C", "D", None]
-SCHOOL_YEARS = [None, "2016-17", "2025-26"]          # unknown, below the #241 floor, in window
+SCHOOL_YEARS = [None, "2022-23", "2023-24"]          # unknown, just below the #241 floor, at it
 # rep shape -> (rows, extra signals, has_sendable_rep): one usable text, image only, pdf only, sub-usable
 # text only, usable chrome only (barred by NON_SWAPPABLE_SOURCES), no reps at all, and the two slice-only
 # shapes WITH the signals that make select_slice choose them (the #1150 gap)
@@ -192,7 +192,7 @@ def test_migrated_release_inputs_preserve_rows_and_match_python(gov_session, mon
     extras = ["NaN", "Infinity", r'"\ud800"', r'"\u0000"', json.dumps("[" * 2000),
               "9" * 5000, "[" * 2000 + "]" * 2000]
     signals = [json.dumps({"content_school_year": y}) for y in
-               ("2016-17", "2017-18", "", "12-13", "2016-18", None)] + ["{", "[]"]
+               ("2016-17", "2023-24", "", "12-13", "2016-18", None)] + ["{", "[]"]
     signals += ['{"content_school_year":"2016-17","extra":' + x + '}' for x in extras]
     facets = [None, "{"] + ['{"out_of_window":"yes","extra":' + x + '}' for x in extras]
     expected = {}

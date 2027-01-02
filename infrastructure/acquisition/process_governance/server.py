@@ -2076,7 +2076,7 @@ def _ingest_stage5_if_complete(batch: dict, on_event) -> None:
 def handoff_candidates():
     """Stage-5 districts available to dispatch, each with `n_send` (canonical records `release.decide`
     will SEND — labeled targets + unlabeled tier-A with a sendable rep (#1123), MINUS the #241
-    pre-2017-18 validity-floor holds),
+    validity-floor holds),
     `n_verified` (the human-labeled-target subset of n_send — what a `verified_only` dispatch sends), and
     `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records and every
     record a human marked unsure (#1124) or out of window (#674)). Mirrors
@@ -2140,7 +2140,7 @@ def handoff_candidates():
                     -- the out-of-window expression five times and the floor test four. They mirror
                     -- release.decide(): `human_hold` (its first two branches — a label marked unsure, #1124,
                     -- or a human out-of-window judgment, #674, HOLDS the record whatever its primary
-                    -- label), `is_target`, and the #241 pre-2017-18
+                    -- label), `is_target`, and the #241
                     -- validity floor. This SQL and decide() are two expressions of one rule and a
                     -- review already caught them drifting once (#755), so they change together or
                     -- the badge lies about what a dispatch would actually send — pinned by the

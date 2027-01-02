@@ -51,8 +51,8 @@ def test_gate5_tierA_target_agrees_and_BC_escalates_to_none():
                                    created_at="t")["agreed"] is None
 
 
-def test_gate5_tierA_pre_2017_floor_calibrates_as_escalate_not_accept():
-    # #241: a tier-A record whose content_school_year is pre-2017-18 is auto-HELD by decide()'s validity
+def test_gate5_tierA_below_floor_calibrates_as_escalate_not_accept():
+    # #241: a tier-A record whose content_school_year is below the floor is auto-HELD by decide()'s validity
     # floor, so auto = escalate (not accept) — mirror decide() so a correct human label never records a
     # false disagreement. A recent/absent content year is unaffected (still accept).
     stale = GCAL.gate5_label_record(rec_key="d:8", district_id="d", tier="A", sort_score=0.9,

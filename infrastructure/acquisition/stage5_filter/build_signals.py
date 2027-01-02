@@ -1702,7 +1702,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         sig["url_rootish"] = rootish_url(prec["url"]) or rootish_url(cap.get("final_url") or "")
         sig["embed_hosts"] = embed_hosts_of(cap)
         # Deterministic content school-year read from the URL/final-URL (#107; never inferred — REQ-054).
-        # Rides signals_json for #107's prefer-recent dispatch ranking + #241's pre-2017-18 validity floor.
+        # Rides signals_json for #107's prefer-recent dispatch ranking + #241's validity floor.
         sig["content_school_year"] = SY.content_school_year(prec["url"], cap.get("final_url") or "")
         # #517: the one-hop-away shape — schedule-intent keywords, (near-)zero in-window times. A recall
         # AFFORDANCE (attention chip + the link_followup retry receipt), never a scoring input.

@@ -290,9 +290,9 @@ def alternates(reps: list, exclude: set) -> list:
     return out
 
 
-# #241 pre-2017-18 VALIDITY FLOOR — a REQ-026 correctness guarantee, NOT a money lever (obs. 6). A doc
-# whose content school year predates the CRDC 2017-18 federal input we blend against breaks REQ-026's
-# ≤3-year span no matter how good its times look. Semantics = HOLD (suppress-to-review), never reject:
+# #241 VALIDITY FLOOR — a correctness guarantee, NOT a money lever (obs. 6). Bell schedules are accepted
+# from the current school year back to 2023-24, the first post-COVID year (#1006); a doc whose content
+# school year is older is out of range no matter how good its times look. Semantics = HOLD (suppress-to-review), never reject:
 # reversible, preserves a district whose ONLY evidence is old (Brashear's 2012-13 Timetracker). Applies
 # to the AUTO path only — an explicit human target label is the override.
 VALIDITY_FLOOR_START = SY.start_year(SY.BELL_VALIDITY_FLOOR_YEAR)
@@ -345,7 +345,7 @@ def year_start(content_school_year) -> int | None:
 
 
 def pre_validity_floor(content_school_year) -> bool:
-    """True iff a KNOWN content school year is older than the 2017-18 CRDC baseline. Unknown/absent/
+    """True iff a KNOWN content school year is older than `BELL_VALIDITY_FLOOR_YEAR`. Unknown/absent/
     malformed ⇒ False (coexists; never treated as oldest — the #254 unknown-year rule). Public because
     the gate@6 candidate badge (server.handoff_candidates) and the gate@5 calibration hook
     (gate_calibration) must mirror this same auto-HOLD to stay consistent with decide() — the SINGLE
@@ -396,8 +396,8 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     # "a maybe-target awaiting your label," so the funnel + UI can surface it as the label queue.
     if tier == "A":
         if has_sendable_rep:
-            # #241 validity floor: a pre-2017-18 content school year HOLDS the auto-send for review
-            # (a REQ-026 correctness guard; ~0 money — obs. 6). The human overrides by labeling it a
+            # #241 validity floor: a content school year below the floor HOLDS the auto-send for review
+            # (a correctness guard; ~0 money — obs. 6). The human overrides by labeling it a
             # target (the branch above), which is what preserves a district whose only evidence is old.
             if pre_validity_floor(content_school_year):
                 return "hold", f"stale:pre-{SY.BELL_VALIDITY_FLOOR_YEAR}-validity-floor:{content_school_year}"

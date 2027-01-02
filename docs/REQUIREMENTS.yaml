@@ -1172,12 +1172,12 @@ requirements:
     acceptance_criteria:
       - Distinguishes a real bell/daily schedule from look-alikes (the V2 combiner/detectors — board-meeting times, bus/athletics schedules, event calendars, lunch menus)
       - Reads a per-record content school year DETERMINISTICALLY from the URL/filename, never inferred from today's date or capture time (REQ-054); guards URL-decode / GUID+asset-id / upload-path / date-vs-year / consecutive-pair per STAGE5_FILTER_DESIGN §3a obs. 6
-      - "#241 validity floor: pre-2017-18 content (breaks REQ-026's blend window against the CRDC 2017-18 baseline) is HELD for review on the auto path (suppress-to-review, reversible), NOT rejected — an explicit human target label overrides"
+      - "#241 validity floor: content older than 2023-24, the first post-COVID year and the oldest bell schedule accepted (BELL_VALIDITY_FLOOR_YEAR, #1006), is HELD for review on the auto path (suppress-to-review, reversible), NOT rejected — an explicit human target label overrides"
       - "#107 prefer-recent (Stage-6 dispatch): among send-eligible siblings covering the same school, the most recent is dispatched and the stale ones HELD (available for a cheap 7->6 re-dispatch); ZERO recall cost by construction"
       - Records the decision + reason for audit
       - "#674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled. The check runs BEFORE the label branches in release.decide() — deliberately, because the target-label branch returns unconditionally, so any check placed after it is unreachable for exactly the population this protects. This adds no automatic veto anywhere: #241 measured that actively harmful (removes 1 false-send while vetoing 17 real targets)"
     tests:
-      - "tests/test_release.py::test_stale_pre_2017_tier_a_is_held_by_validity_floor"
+      - "tests/test_release.py::test_tier_a_below_the_validity_floor_is_held"
       - "tests/test_release.py::test_human_target_label_overrides_the_stale_floor"
     created: "2026-06-13T00:00:00Z"
     updated: "2026-08-21T00:00:00Z"
@@ -1186,8 +1186,8 @@ requirements:
       the original 'reject/flag COVID-era and stale' VETO framing is REFUTED — at the acceptable-bell floor
       a recency veto removes ~0 waste while vetoing real targets and RAISES the false-send rate (staleness
       and target-absence are near-independent; a stale handbook usually still contains a real schedule). The
-      built design is therefore two rules, never a hard gate: a pre-2017-18 validity-floor HOLD (#241, a
-      REQ-026 correctness guarantee that pays ~0 money) + prefer-recent dispatch RANKING (#107, the money
+      built design is therefore two rules, never a hard gate: a validity-floor HOLD (#241, a
+      correctness guarantee that pays ~0 money) + prefer-recent dispatch RANKING (#107, the money
       half, zero recall cost by construction). Enabling signal `content_school_year`
       (infrastructure.utilities.school_year) did not exist and was built this pass. Built + tested on branch
       feat/epic106-recency-content-school-year: tests/test_school_year.py::TestContentSchoolYear,
