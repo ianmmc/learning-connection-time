@@ -2637,16 +2637,20 @@ IS_BENCHMARK_PROVENANCE_SQL = BM.IS_BENCHMARK_PROVENANCE_SQL
 # REQ-122 cumulative counts — the SQL twin of AGG.merge_fact_runs's accepted/unresolved rule ("a pair
 # counts unresolved only if NO run ever accepted it"). Module-level so tests can execute THIS text and
 # cross-check it against merge_fact_runs on shared fixture rows — the two must never drift.
-CUMULATIVE_FACT_COUNTS_SQL = """SELECT f.district_id,
-       COUNT(DISTINCT (f.band, f.school))
-         FILTER (WHERE f.status = 'accepted') AS n_accepted,
-       COUNT(DISTINCT (f.band, f.school))
-         - COUNT(DISTINCT (f.band, f.school))
-             FILTER (WHERE f.status = 'accepted') AS n_unresolved
-FROM school_fact f
-JOIN extraction fe ON fe.extraction_id = f.extraction_id
-WHERE fe.run_kind = 'production'
-GROUP BY f.district_id"""
+CUMULATIVE_FACT_COUNTS_SQL = """SELECT district_id,
+       COUNT(DISTINCT (band, school)) FILTER (WHERE status = 'accepted') AS n_accepted,
+       COUNT(DISTINCT (band, school, raw_name)) FILTER (WHERE status = 'unresolved') AS n_unresolved
+FROM (
+    SELECT f.district_id, f.band, f.school, f.status,
+           CASE WHEN f.method = 'ambiguous_school_name'
+                THEN CAST(f.identity_json AS json) ->> 'raw_name' END AS raw_name,
+           DENSE_RANK() OVER (PARTITION BY f.district_id, f.band, f.school
+                              ORDER BY (f.status = 'accepted') DESC, f.extraction_id DESC) AS priority
+    FROM school_fact f
+    JOIN extraction fe ON fe.extraction_id = f.extraction_id
+    WHERE fe.run_kind = 'production'
+) ranked WHERE priority = 1
+GROUP BY district_id"""
 
 
 @app.get("/api/extract/districts")
@@ -2785,10 +2789,10 @@ def extract_district(district_id: str):
             # a reviewer can trace); the pure merge picks the per-(band,school) winner (REQ-122).
             "SELECT f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.start_time, "
             "f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, f.rec_key, "
-            "f.source_file FROM school_fact f "
+            "f.source_file, f.identity_json FROM school_fact f "
             "JOIN extraction e ON e.extraction_id = f.extraction_id "
             "WHERE f.district_id = :d AND e.run_kind = 'production' "
-            "ORDER BY f.status, f.band, f.school"),
+            "ORDER BY f.status, f.band, f.school, f.fact_id"),
             {"d": district_id}).mappings().all()
         accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts])
         agg = [{"band": a["band"], "school": a["school"], "gross": a["gross_minutes"],
