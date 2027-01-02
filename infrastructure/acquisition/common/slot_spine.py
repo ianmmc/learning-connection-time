@@ -349,6 +349,32 @@ SATISFIED_MIN_PLURALITY = 0.60
 SATISFIED_MIN_SAMPLED = 3
 
 
+def _band_sample(schools, projection):
+    """#1222/#1442: one vote per matched fact, in input order. None means no roster."""
+    if projection is None:
+        return schools
+    # confirm_extra extends slot coverage, not the CCD sampling denominator.
+    matched = {s["match"]["norm_school_fact"] for s in projection.get("slots", [])
+               if s["slot_state"] == "filled" and s["roster_source"] != "human_confirmed"}
+    sample = []
+    for sc in schools:
+        key = norm_school(sc["school"])
+        if key in matched:
+            matched.remove(key)  # conjunctions and duplicate hand-adds vote once
+            sample.append(sc)
+    return sample
+
+
+def band_sampling(schools, projection, gross, method):
+    """Stages 7 and 8 use the same sample and unrounded inputs to band_satisfied."""
+    sample = _band_sample(schools, projection)
+    # #1443: a tie's fallback mean need not be observed; keep the largest group's share.
+    share = (plurality_share(schools) if method == "mean_tiebreak"
+             else plurality_share(sample, target_gross=gross))
+    return sample, with_all_votes({"n_sampled": len(sample), "plurality_share": share,
+                                   "gross_minutes": gross}, schools)
+
+
 def plurality_share(schools, *, target_gross=None):
     """Unrounded support for the claimed minutes (default: the sample's mode), or None.
     Threshold checks compare against this raw ratio; round to 3 decimals for display/storage only."""

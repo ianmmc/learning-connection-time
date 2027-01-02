@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -3899,7 +3899,7 @@ requirements:
     priority: should
     status: tested
     acceptance_criteria:
-      - "After each rep, _run_district checks aggregate.mode_stable per fillable target band (claimed ∩ real, from district_target + school_sampling); when EVERY target band is stable, the remaining reps are skipped — recorded in the receipt's skipped_reps/early_exit (reason mode_stable), NEVER in reps (a skipped rep must not read as barren to the request loop)"
+      - "After each rep, _run_district checks aggregate.mode_stable per fillable target band (claimed ∩ real, from district_target + school_sampling) on Stage 8's roster-matched sample (all schools if the band lacks a roster; ties retain the largest group's all-school share). When EVERY target band is stable and passes Stage 8's plurality test (support for the claimed value and the all-votes veto), the remaining reps are skipped — recorded in the receipt's skipped_reps/early_exit (reason mode_stable), NEVER in reps (a skipped rep must not read as barren to the request loop)"
       - "Unknown targets never exit: a missing district_target row, an empty fillable set, a target-lookup failure, or a disabled knob all degrade to the full census (unknown is never assumed satisfied)"
       - "Probes (run_kind != production), GT-scored runs (gt_data passed), and members of ANY batch_type='benchmark' batch are exempt — measurement wants the census, not the shortcut. Keyed on batch_type, NEVER the batch_00000 id literal (#621, 2026-07-25): the literal silently denied a second benchmark batch its exemption, so it would have measured the shortcut instead of the pipeline — latent while batch_00000 was the only benchmark batch, real as soon as epic #617 makes another composable"
       - "extraction.n_reps_skipped (additive precious column, default 0) persists the count; the gate@7 header renders it (data-feat mode-stability-skip) so a band's n never reads as 'capture only found n'"
@@ -3908,7 +3908,7 @@ requirements:
       - tests/test_stage7_mode_stability.py
       - tests/test_stage7_persist.py::test_persist_records_mode_stability_skip_count
     created: "2026-07-15T00:00:00Z"
-    updated: "2026-07-15T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Closes the extraction-time half of the sampling policy (METHODOLOGY.md 'Bell Schedule
       Sampling Policy'; the queue-time cap=12/band half settled 2026-06-22). Auto-skip passes the
       auto-act test (Ian, 2026-07-15): spend-conservative direction, failure observable at gate@8,

@@ -4,9 +4,14 @@ council calls once EVERY fillable target band's running mode is stable (aggregat
 records the unprocessed reps as receipts — never silently absent. DB-free: paid calls + DB mocked."""
 import contextlib
 import json
+import runpy
 from pathlib import Path
+from types import MappingProxyType
+
+import pytest
 
 from infrastructure.acquisition.process_governance import stage7_run as R7
+from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -36,7 +41,6 @@ def _wire(monkeypatch, per_rep_facts):
     seq = iter(per_rep_facts)
     monkeypatch.setattr(R7.AGG, "consensus_school_facts",
                         lambda rows, judge=None, **kw: (next(seq), []))
-    monkeypatch.setattr(R7.AGG, "district_bands_from_facts", lambda facts: {})
 
 
 def _fact(i, gross, band="elementary"):
@@ -45,6 +49,116 @@ def _fact(i, gross, band="elementary"):
 
 
 MS = {"enabled": True, "window": 5, "min_n": 3, "min_share": 0.6}
+
+
+def _roster():
+    return {"elementary": [{"school_id": str(i), "name": f"school {i}"} for i in range(5)]}
+
+
+def test_unmatched_agreement_waits_for_five_matched_schools(monkeypatch):
+    facts = [[_fact(i, 400)] for i in [5, 6, 7, 8, 9, 0, 1, 2, 3, 4, 10]]
+    _wire(monkeypatch, facts)
+    pd = R7._run_district("D", "Dville", [_group(i) for i in range(len(facts))],
+                          {"lc": {"voters": ["m1", "m2"], "prompts": {}}},
+                          None, use_judge=False, early_exit_bands={"elementary"}, ms_params=MS,
+                          ctx={"roster_recs": _roster()})
+    assert pd["early_exit"]["after_rep"] == 10
+    assert len(pd["accepted"]) == 10  # sampling does not discard evidence
+
+
+def test_matched_sample_counts_once_and_missing_band_keeps_all():
+    facts = [_fact(0, 400) for _ in range(5)]
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS, _roster())
+    distinct = [_fact(i, 400) for i in range(5)]
+    assert R7._bands_mode_stable(distinct, {"elementary"}, MS, {"high": []})
+    assert R7._bands_mode_stable(distinct, {"elementary"}, MS, {})
+
+
+def test_loaded_zero_slot_band_is_not_a_missing_ccd_file():
+    facts = [_fact(i, 400) for i in range(5)]
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS, {"elementary": []})
+
+
+def test_combined_scope_is_not_a_fifth_direct_school():
+    facts = [_fact(i, 400) for i in range(5)]
+    facts[0]["applies_to"] = "multiple"
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS, _roster())
+
+
+def test_running_window_uses_arrival_not_merged_school_order():
+    facts = [_fact(i, 420 if i < 2 else 400) for i in range(5)]
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS, _roster())
+    assert R7._bands_mode_stable(facts[::-1], {"elementary"}, MS, _roster())
+
+
+@pytest.mark.parametrize("k", range(11))
+@pytest.mark.parametrize("m", range(9))
+def test_early_stop_implies_stage8_satisfied(k, m):
+    names = [f"school {i}" for i in range(10)]
+    recs = [{"school_id": str(i), "name": n, "source": "level_clean"} for i, n in enumerate(names)]
+    facts = [_fact(i, 400) for i in range(k)] + [_fact(10 + i, 420) for i in range(m)]
+    stop = R7._bands_mode_stable(facts, {"elementary"}, MS, {"elementary": recs})
+    if not facts:
+        assert not stop
+        return
+    rows = [dict(f, status="accepted", extraction_id=1, start_time=f["start"],
+                 end_time="14:40" if f["gross"] == 400 else "15:00", gross_minutes=f["gross"],
+                 models_json=json.dumps(f["models"]), rec_key=f"D:r{i}") for i, f in enumerate(facts)]
+    ca = CA.build_closing_argument(
+        "D", merged_accepted=rows, merged_unresolved=[], nces_by_level={"Elementary": 10},
+        schools_by_band={}, nces_total=10, band_rosters={"elementary": {
+            "total": 10, "by_source": {"level_clean": 10}, "schools": names, "slot_recs": recs}})
+    band = ca["bands"]["elementary"]
+    assert not stop or band["satisfied"]["satisfied"]
+    if k == 5:
+        assert stop == (m <= 3)  # 4: all-votes veto; 5: tie; 8: unmatched mode clears 60%
+    if k == m:
+        assert band["sampling"]["plurality_share"] == 0.5
+        assert not R7._bands_mode_stable(facts, {"elementary"}, dict(MS, min_share=0.5),
+                                         {"elementary": recs})
+
+
+def test_repeated_agreement_cannot_mask_dissent_after_stage8_merge():
+    facts = [_fact(i, 400) for i in range(5)] + [_fact(0, 400)] * 4
+    facts += [_fact(i, 420) for i in range(10, 14)]
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS, _roster())
+
+
+def test_running_grid_cannot_override_stage8_exact_support_without_roster():
+    facts = [_fact(i, 390 + i) for i in range(5)]
+    assert R7.AGG.mode_stable([f["gross"] for f in facts])
+    assert not R7._bands_mode_stable(facts, {"elementary"}, MS)
+
+
+def test_replay_without_any_band_roster_measures_nothing(capsys):
+    report = runpy.run_path(str(REPO / "docs/technical-notes/production-quality-control-research"
+                                / "2027-01-02-stage7-early-stop-measure.py"))["report"]
+    rows = [dict(_fact(i, 400), district_id="TEST-1442", extraction_id=1, rec_key="r1",
+                 source_file="f1", n_reps_skipped=1) for i in range(5)]
+    report(rows, MS, lambda did: {})
+    out = capsys.readouterr().out
+    assert "NOTHING MEASURED" in out and "changed in 0" not in out
+
+
+def test_early_stop_replay_is_per_run_and_whole_rep(capsys):
+    report = runpy.run_path(str(REPO / "docs/technical-notes/production-quality-control-research"
+                                / "2027-01-02-stage7-early-stop-measure.py"))["report"]
+    report([], MS, lambda did: _roster())
+    assert "NOTHING MEASURED" in capsys.readouterr().out
+
+    def rows(eid, key, start, band="elementary"):
+        return [MappingProxyType(dict(_fact(i, 400, band), district_id="TEST-1442", extraction_id=eid,
+                                      rec_key=key, source_file="f", n_reps_skipped=1))
+                for i in range(start, start + 5)]
+
+    report(rows(1, "a", 5) + rows(1, "b", 0) + rows(1, "b", 0, "high") +
+           rows(2, "c", 5) + rows(3, "d", 5) + rows(3, "d", 0), MS, lambda did: _roster())
+    lines = capsys.readouterr().out.splitlines()
+    assert "old=('a', 'f') new=('b', 'f') CHANGED" in lines[0]
+    assert "high roster=0" in lines[1] and "SAME" in lines[1]
+    assert "new=None CHANGED new_at_recorded_exit=continue" in lines[2]
+    assert "SAME new_at_recorded_exit=stable" in lines[3]
+    assert "Measured 3 extraction-bands; first stable point changed in 2" in lines[4]
 
 
 def test_early_exit_skips_remaining_reps_once_every_target_band_is_stable(monkeypatch):

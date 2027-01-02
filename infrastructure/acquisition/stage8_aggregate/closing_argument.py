@@ -512,30 +512,13 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                  if band_rosters else {})
     mode_stats = {}
     for band, b in bands.items():
-        sample = b["schools"]
-        if band_rosters is not None:
-            # #1222: confirm_extra extends slot coverage, not the CCD sampling denominator.
-            matched = {s["match"]["norm_school_fact"]
-                       for s in slot_proj.get(band, {}).get("slots", [])
-                       if s["slot_state"] == "filled" and s["roster_source"] != "human_confirmed"}
-            sample = []
-            for sc in b["schools"]:
-                key = _norm(sc["school"])
-                if key in matched:
-                    # A conjunction or duplicate hand-add gets only one vote.
-                    matched.remove(key)
-                    sample.append(sc)
-        # A tie's mean is a fallback value no school has to run, so it keeps the largest group's
-        # share (Ian, 2027-01-02 on #1443); a real mode reports the support for that mode.
-        tied = b.get("method") == "mean_tiebreak"
-        raw_plu = (SP.plurality_share(b["schools"]) if tied
-                   else SP.plurality_share(sample, target_gross=b["gross_minutes"]))
+        projection = slot_proj.get(band, {}) if band_rosters is not None else None
+        sample, mode_stats[band] = SP.band_sampling(
+            b["schools"], projection, b["gross_minutes"], b.get("method"))
+        raw_plu = mode_stats[band]["plurality_share"]
         sampling = out_bands[band]["sampling"]
         n_total = sampling["n_total"]
         # #1341: both decisions use the same unrounded support; only the receipt rounds.
-        mode_stats[band] = SP.with_all_votes(
-            {"n_sampled": len(sample), "plurality_share": raw_plu,
-             "gross_minutes": b["gross_minutes"]}, b["schools"])
         sampling.update(n_sampled=len(sample),
                         coverage=round(len(sample) / n_total, 3) if n_total else None,
                         plurality_share=round(raw_plu, 3) if raw_plu is not None else None)
