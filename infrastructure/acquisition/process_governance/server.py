@@ -3160,12 +3160,14 @@ async def aggregate_human_add(payload: dict):
                                  f"parse as 24-hour H:MM or H:MM:SS and give a gross inside {AGG.PLAUSIBLE} min")
     key = norm_school(school)
     with gdb.session_scope() as con:
-        excl = con.execute(text("SELECT reason FROM band_exclusion WHERE district_id = :d "
-                                "AND band = :b AND norm_school = :n"),
-                           {"d": did, "b": band, "n": key}).mappings().first()
-        if excl:
-            raise HTTPException(409, f"{school!r} is excluded from {band} (#257: {excl['reason']}) — "
-                                     f"restore the exclusion before hand-adding")
+        school_key = CA8.school_key_for(CA8.live_band_rosters(did))
+        target = school_key(band, school)
+        params = {"d": did, "b": band}
+        for name, why in con.execute(text("SELECT school, reason FROM band_exclusion "
+                                          "WHERE district_id = :d AND band = :b"), params):
+            if school_key(band, name) == target:
+                raise HTTPException(409, f"{school!r} is excluded from {band} (#257: {why}) — "
+                                         f"restore the exclusion before hand-adding")
         # Review round 2: a hand-add duplicating a STILL-ACCEPTED council fact would put two rows
         # for one school into the mode (a double vote) and the slot projection (a silently-dropped
         # duplicate). Corrections to an extracted value go through the per-school OVERRIDE — #474
@@ -3175,12 +3177,15 @@ async def aggregate_human_add(payload: dict):
                 "JOIN extraction e ON e.extraction_id = f.extraction_id "
                 "WHERE f.district_id = :d AND f.band = :b AND f.status = 'accepted' "
                 "AND e.run_kind = 'production'"), {"d": did, "b": band}):
-            if norm_school(r[0] or "") == key:
+            if school_key(band, r[0] or "") == target:
                 raise HTTPException(409, f"{school!r} already has an accepted council fact in "
                                          f"{band} — correct it with the per-school override, "
                                          f"not a hand-add (#474 is for schools the council missed)")
-        con.execute(text("DELETE FROM human_added_fact WHERE district_id = :d AND band = :b "
-                         "AND norm_school = :n"), {"d": did, "b": band, "n": key})
+        for name, stored_key in con.execute(text("SELECT school, norm_school FROM human_added_fact "
+                                                "WHERE district_id = :d AND band = :b"), params):
+            if school_key(band, name) == target:
+                con.execute(text("DELETE FROM human_added_fact WHERE district_id = :d AND band = :b "
+                                 "AND norm_school = :n"), {**params, "n": stored_key})
         con.execute(text("INSERT INTO human_added_fact (district_id, band, norm_school, school, "
                          "start_time, end_time, source_url, reason, actor, created_at) "
                          "VALUES (:d, :b, :n, :s, :st, :en, :u, :r, :a, :t)"),
