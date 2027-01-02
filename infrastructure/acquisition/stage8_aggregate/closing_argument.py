@@ -24,6 +24,7 @@ from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import school_sampling as SS
 from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.common.school_match import norm_school as _norm
+from infrastructure.acquisition.common.school_match import resolve_school_identity
 from infrastructure.acquisition.common.timeutil import hhmm_to_min
 from infrastructure.acquisition.common import benchmark as BM
 from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
@@ -134,6 +135,24 @@ def _council_evidence(evidence_json):
     }
 
 
+def live_band_rosters(district_id):
+    """Use the same missing-CCD fallback at hand-entry and aggregation."""
+    try:
+        return SS.band_rosters_for_district(district_id)
+    except Exception:
+        return None
+
+
+def school_key_for(band_rosters):
+    """#1337: resolve hand-add collisions on the same roster in either arrival order."""
+    roster = SS.roster_recs_of(band_rosters)
+
+    def key(band, school):
+        return band, resolve_school_identity(school, band, roster)[0]
+
+    return key
+
+
 def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                            nces_total, nces_by_level, schools_by_band,
                            evidence_by_reckey=None, capture_events=None, roster_names=None,
@@ -231,7 +250,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # detectors: degenerate_school_facts #245, contamination #237). Applied exclusions are carried for
     # the receipt/render; a stored exclusion matching no current fact is dormant (kept in the DB, not
     # reported here — it re-applies automatically if a follow-up re-extracts that school).
-    included_agg = [r for r in agg if (r["band"], _norm(r["school"])) not in excl_of]
     applied_exclusions = sorted(
         ({**excl_of[(r["band"], _norm(r["school"]))], "school": r["school"]}
          for r in agg if (r["band"], _norm(r["school"])) in excl_of),
@@ -242,10 +260,12 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # the defensive re-derivation here mirrors _effective_times' posture (a legacy/hand-written row
     # that no longer parses is dropped from the mode, never silently trusted). An exclusion on the same
     # (band, school) beats the add — a struck school can't be re-injected by a stale hand-entry.
-    human_of = {}
+    school_key = school_key_for(band_rosters)
+    blocked = {school_key(e["band"], e["school"]) for e in (exclusions or [])}
+    by_identity = {}
     for ha in (human_added or []):
-        key = (ha["band"], _norm(ha["school"]))
-        if key in excl_of:
+        key = school_key(ha["band"], ha["school"])
+        if key in blocked:
             continue
         gross, err = AGG.gross_from_times(ha.get("start_time"), ha.get("end_time"))
         if err:
@@ -253,11 +273,30 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                 invalid_clocks.append({"kind": "hand-add", "band": ha["band"], "school": ha["school"],
                                        "start_time": ha.get("start_time"), "end_time": ha.get("end_time")})
             continue
-        human_of[key] = ha
+        # #474 re-adding replaces, even when older rows predate alias-aware entry.
+        previous = by_identity.get(key)
+        if not previous or (ha.get("created_at") or "") > (previous[0].get("created_at") or ""):
+            by_identity[key] = ha, gross
+
+    # #1337: a later extraction can rediscover a hand-added school under a roster alias.
+    # Reuse the nonvoting row marker (also honored by Stage 9), NOT a standing exclusion:
+    # removing the hand-add must immediately restore the council vote.
+    if by_identity:
+        for r in agg:
+            key = (r["band"], _norm(r["school"]))
+            match = by_identity.get(school_key(r["band"], r["school"]))
+            if match and key not in excl_of:
+                ha, _ = match
+                excl_of[key] = {"reason": f"superseded by human-added {ha['school']}",
+                                "actor": ha.get("actor"), "superseded_by": ha["school"]}
+
+    included_agg = [r for r in agg if (r["band"], _norm(r["school"])) not in excl_of]
+    human_of = {}
+    for ha, gross in by_identity.values():
+        human_of[ha["band"], _norm(ha["school"])] = ha
         included_agg.append({"band": ha["band"], "school": ha["school"], "start": ha["start_time"],
                              "end": ha["end_time"], "gross": gross, "models": [],
                              "method": "human_added"})
-
     bands = AGG.district_bands_from_facts(included_agg)
     degenerate = AGG.degenerate_school_facts(agg)
     # The FULL live roster (Stage-1 roster_names is only the selected subset) — shared by the #237
@@ -288,8 +327,9 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                  "source": "name+council" if (m and council_scope) else
                            "council" if council_scope else "name"}
             cs_of[key] = m
-            combined_scope.append({**m, "band": r["band"],
-                                   "excluded": key in excl_of})
+            superseded = excl_of.get(key, {}).get("superseded_by")
+            combined_scope.append({**m, "band": r["band"], "excluded": key in excl_of and not superseded,
+                                   **({"superseded_by": superseded} if superseded else {})})
 
     # per-(band, normalized-school) lookup off the winning merged fact — the merge already deduped to
     # one winner per (band, norm_school), so this is 1:1 with bands' school entries. The evidence
@@ -525,7 +565,8 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                         # Norm-key matching (page shorthand: live Santa Fe reads "Milagro").
                         if camp_base and s_["norm_key"] not in camp_base:
                             continue
-                        w = fact_of.get((band, mt["norm_school_fact"]))
+                        key = (band, mt["norm_school_fact"])
+                        w = None if key in human_of else fact_of.get(key)
                         d_gross = (w[2].get("gross") if w else None)
                         if d_gross is None:
                             # #474 (epic-#499 review round): a HAND-ADDED fact lives in
@@ -756,20 +797,8 @@ def min_band_coverage(ca):
     return min(covs) if covs else None
 
 
-def fingerprint(ca):
-    """A stable content hash of a closing argument's DETERMINATION — the per-band value, the exact set
-    of accepted schools it rests on, each school's human override, AND the applied band-exclusions
-    (#257). Frozen into a gate@8 approval (STAGE8 §2b) so any later change to the picture makes the
-    approval detectably STALE. Overrides are IN the basis by design (review round, PR #252): an override
-    recorded AFTER a district was approved is a new human determination the approval never covered —
-    excluding it left `is_stale` False after exactly the kind of change the staleness check exists to
-    catch. Exclusions follow the same rule (they move the mode AND are themselves human determinations);
-    they enter both per-school (the `excluded` marker) and via negative_space.band_exclusions, which
-    covers the fully-excluded-band case where no school row remains to carry the marker. Deliberately
-    still excludes volatile provenance (capture timestamps, evidence prose) — those don't change what
-    was signed off on."""
-    import hashlib
-
+def school_basis(rows):
+    """The signed school fields shared by approval and the supersession delta."""
     def _ov(s):
         ov = s.get("human_override")
         if not ov:
@@ -789,13 +818,29 @@ def fingerprint(ca):
         times = (s.get("start_time"), s.get("end_time"))
         return citation + times if any(times) else citation
 
+    # String sorting avoids comparing None with tuples on tied school/gross pairs.
+    return sorted(((s.get("school"), s.get("gross"), _ov(s), _ex(s), _ha(s))
+                   for s in rows), key=str)
+
+
+def fingerprint(ca):
+    """A stable content hash of a closing argument's DETERMINATION — the per-band value, the exact set
+    of accepted schools it rests on, each school's human override, AND the applied band-exclusions
+    (#257). Frozen into a gate@8 approval (STAGE8 §2b) so any later change to the picture makes the
+    approval detectably STALE. Overrides are IN the basis by design (review round, PR #252): an override
+    recorded AFTER a district was approved is a new human determination the approval never covered —
+    excluding it left `is_stale` False after exactly the kind of change the staleness check exists to
+    catch. Exclusions follow the same rule (they move the mode AND are themselves human determinations);
+    they enter both per-school (the `excluded` marker) and via negative_space.band_exclusions, which
+    covers the fully-excluded-band case where no school row remains to carry the marker. Deliberately
+    still excludes volatile provenance (capture timestamps, evidence prose) — those don't change what
+    was signed off on."""
+    import hashlib
+
     basis = []
     for band in sorted(ca.get("bands", {})):
         b = ca["bands"][band]
-        # key=str-of-tuple: determinism is all the sort needs, and it can't raise on a None-vs-tuple
-        # comparison if two entries ever tie on (school, gross)
-        schools = sorted(((s.get("school"), s.get("gross"), _ov(s), _ex(s), _ha(s))
-                          for s in b.get("schools", [])), key=str)
+        schools = school_basis(b.get("schools", []))
         basis.append((band, b.get("gross_minutes"), schools))
     exclusions = sorted(((e.get("band"), e.get("school"), e.get("reason"))
                          for e in ca.get("negative_space", {}).get("band_exclusions", [])), key=str)
@@ -978,10 +1023,7 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
     # #253: the LIVE band-serving denominator roster (Ian, 2026-07-14: derive from ccd_sch live,
     # never freeze — the approval receipt snapshots it at sign-off). None (missing CCD files) falls
     # back to the clean-LEVEL denominator inside the builder, marked as such in the provenance.
-    try:
-        band_rosters = SS.band_rosters_for_district(district_id)
-    except Exception:
-        band_rosters = None
+    band_rosters = live_band_rosters(district_id)
 
     # #499: the latest approval's frozen receipt — the roster-drift baseline (the last slot list a
     # human signed). Missing table / no approval / unparseable receipt all mean "no baseline".

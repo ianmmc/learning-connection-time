@@ -3,6 +3,7 @@
 Mirrors tests/test_aggregate.py: synthetic school_fact-shaped inputs -> assertions on the
 per-band claim, sampling sufficiency, evidence attachment, and the negative space.
 """
+import hashlib
 import json
 
 import pytest
@@ -10,6 +11,8 @@ import pytest
 from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
 from infrastructure.acquisition.stage9_incorporate import mapping as MAP
+from infrastructure.acquisition.stage8_aggregate import rereview
+from infrastructure.acquisition.stage9_incorporate.provenance import collect_schools_sampled
 
 
 def _fact(band, school, gross, *, rec_key=None, status="accepted", ext=1, models=("m1", "m2")):
@@ -481,6 +484,105 @@ class TestHumanAddedFacts:
         assert len(el["schools"]) == 7
         assert el["sampling"]["n_sampled"] == 2
         assert not el["satisfied"]["satisfied"]
+    def test_hand_add_before_and_after_rediscovery(self):
+        acc = [_fact("elementary", "Maple", 420), _fact("middle", "Oak", 410)]
+        ha = self._ha("elementary", "Oak", "08:00", "14:00")
+        before = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
+        # Same name in a different band must not change even the serialized receipt. Re-measured
+        # after #1222: the tied band's plurality share is now the share AT the band value (0.0).
+        assert hashlib.sha256(json.dumps(before).encode()).hexdigest() == (
+            "d154b8d3b3a94e8e37bd8ee900cd94b722da2456e459ca3b0bfae76a29a5bfde")
+        # Hand-added times are part of the fingerprint since #1416.
+        assert CA.fingerprint(before) == "1d0b129179a38c40"
+
+        acc.append(dict(_fact("elementary", "Oak", 360), fact_id=17))
+        after = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
+        b = after["bands"]["elementary"]
+        assert b["gross_minutes"] == 390
+        assert b["sampling"]["n_sampled"] == 2
+        assert b["sampling"]["plurality_share"] == 0.0
+        assert not b["satisfied"]["satisfied"]
+        assert b["schools"][:-1] == before["bands"]["elementary"]["schools"]
+        council = b["schools"][-1]
+        assert council["fact_id"] == 17 and not council.get("human_added")
+        assert council["excluded"]["superseded_by"] == "Oak"
+        assert not after["negative_space"]["band_exclusions"]
+        assert CA.fingerprint(after) != "22c380cbcaf6ace8"  # old double vote
+
+    NAME = "John F Kennedy Elementary School"
+    ROSTER = {"elementary": {"total": 1, "schools": [NAME], "by_source": {"level_clean": 1},
+                             "slot_recs": [{"name": NAME, "school_id": "001"}]}}
+
+    @pytest.mark.parametrize("school", [NAME, "Kennedy"])
+    def test_rediscovery_delta(self, school, monkeypatch, capsys):
+        kw = dict(self.KW, band_rosters=self.ROSTER,
+                  human_added=[self._ha("elementary", self.NAME, "08:00", "14:00")])
+        before = CA.build_closing_argument("D", merged_accepted=[], **kw)
+        after = CA.build_closing_argument("D", merged_accepted=[_fact("elementary", school, 360)], **kw)
+        decision = {"district_id": "D", "disposition": "approved", "approval_id": 1,
+                    "n_new_facts": 1, "n_new_judgments": 0}
+        monkeypatch.setattr(rereview, "candidates", lambda session: [decision])
+        monkeypatch.setattr(rereview.APV, "latest_decision",
+                            lambda *a, **kw: dict(decision, receipt_json=json.dumps(before)))
+        assert "D" in rereview.needs_rereview(None, ca_loader=lambda s, d: after)
+        delta = rereview.delta_against_decision(before, after)
+        b = delta["bands"]["elementary"]
+        assert delta["moved"] and b["moved"]
+        assert not b["schools_added"] and not b["schools_removed"]
+        assert b["n_approved_schools"] == b["n_live_schools"] == 1
+        assert b["supersession_changed"]
+        assert not rereview.delta_against_decision(after, after)["moved"]
+
+        # Without the supersession note, every value printed for this MOVED band looks unchanged.
+        from contextlib import nullcontext
+        from infrastructure.acquisition.common import db
+
+        monkeypatch.setattr("sys.argv", ["rereview"])
+        monkeypatch.setattr(db, "init_precious_schema", lambda: None)
+        monkeypatch.setattr(db, "session_scope", nullcontext)
+        monkeypatch.setattr(CA, "load_closing_argument", lambda *a, **kw: after)
+        rereview.main()
+        assert "schools 1->1 [superseded council evidence changed]" in capsys.readouterr().out
+
+    def test_exclusion_blocks_hand_added_alias(self):
+        out = CA.build_closing_argument(
+            "D", merged_accepted=[_fact("elementary", "Kennedy", 420)],
+            exclusions=[{"band": "elementary", "school": "Kennedy", "reason": "closed"}],
+            human_added=[self._ha("elementary", self.NAME, "08:00", "14:00")],
+            band_rosters=self.ROSTER, **self.KW)
+        assert "elementary" not in out["bands"]
+
+    def test_readded_alias_votes_once(self):
+        old = dict(self._ha("elementary", "Kennedy", "08:00", "14:40"), created_at="2026-07-01")
+        new = self._ha("elementary", self.NAME, "08:00", "14:00")
+        out = CA.build_closing_argument(
+            "D", merged_accepted=[_fact("elementary", "JFKE", 450)],
+            human_added=[new, old], band_rosters=self.ROSTER, **self.KW)
+        b = out["bands"]["elementary"]
+        assert b["sampling"]["n_sampled"] == 1 and b["gross_minutes"] == 360
+        assert b["schools"][-1]["excluded"]["superseded_by"] == self.NAME
+
+    def test_superseded_combined_scope_is_not_a_standing_exclusion(self):
+        school = "All Elementary Schools"
+        out = CA.build_closing_argument(
+            "D", merged_accepted=[_fact("elementary", school, 420)],
+            human_added=[self._ha("elementary", school, "08:00", "14:00")], **self.KW)
+        flag, = out["negative_space"]["combined_scope_facts"]
+        assert not flag["excluded"] and flag["superseded_by"] == school
+
+    def test_roster_alias_only_human_time_votes(self):
+        name = self.NAME
+        out = CA.build_closing_argument(
+            "D", merged_accepted=[_fact("elementary", "Kennedy", 420)],
+            human_added=[self._ha("elementary", name, "08:00", "14:00")],
+            band_rosters=self.ROSTER, **self.KW)
+        b = out["bands"]["elementary"]
+        assert b["gross_minutes"] == 360 and b["sampling"]["n_sampled"] == 1
+        assert not b["slot_extras"]
+        human, council = b["schools"]
+        assert human["human_added"] and council["council_gross"] == 420
+        assert council["excluded"]["superseded_by"] == name
+        assert [s["school"] for s in collect_schools_sampled(b)] == [name]
 
     def test_human_add_fills_an_empty_band_and_votes(self):
         # TUSD shape: middle extracted, elementary empty — two hand-adds create the band
@@ -1101,11 +1203,14 @@ class TestEpicReviewFixes499:
         assert mids[0]["slot_state"] == "unfilled"
         assert out["negative_space"]["unheard_slots"]["middle"] == 1
 
-    def test_human_added_fact_conflicts_with_blanket(self):
+    @pytest.mark.parametrize("rediscovered", [False, True])
+    def test_human_added_fact_conflicts_with_blanket(self, rediscovered):
         # A #474 hand-added direct observation disagreeing with the band blanket IS a slot
         # conflict — fact_of only indexes council winners, so the lookup must fall through to
         # included_agg (where human adds vote).
         acc = [_fact("elementary", "all elementary schools", 380)]
+        if rediscovered:
+            acc.append(_fact("elementary", "oak", 380))
         ha = [{"band": "elementary", "school": "oak", "start_time": "08:00", "end_time": "14:40",
                "source_url": "https://d.org/bell", "reason": "site pdf", "actor": "ian",
                "created_at": "t"}]

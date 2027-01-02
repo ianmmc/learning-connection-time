@@ -150,7 +150,8 @@
       const schools = `${x.n_approved_schools} → ${x.n_live_schools} school${x.n_live_schools === 1 ? "" : "s"}`;
       const added = x.schools_added.length ? ` · <span class="s8-muted">joined: ${x.schools_added.map(esc).join(", ")}</span>` : "";
       const gone = x.schools_removed.length ? ` · <span class="s8-muted">left: ${x.schools_removed.map(esc).join(", ")}</span>` : "";
-      return `<li><strong>${esc(b)}:</strong> ${val} · ${schools}${added}${gone}</li>`;
+      const supersession = x.supersession_changed ? " · superseded council evidence changed" : "";
+      return `<li><strong>${esc(b)}:</strong> ${val} · ${schools}${added}${gone}${supersession}</li>`;
     });
     return `<div class="s8-verdict" data-feat="rereview-delta">
       <span class="badge badge-warn">re-review — what changed since you approved this</span>
@@ -310,7 +311,10 @@
     const times = `${esc(sc.start_time)}–${esc(sc.end_time)}`;
     // #257: an excluded school renders struck-through WITH its reason — a recorded, auditable human
     // decision (out of the mode/count, never out of sight). The action flips to Restore.
-    const excl = sc.excluded
+    const superseded = sc.excluded?.superseded_by;
+    const excl = superseded
+      ? `<div class="s8-excluded-note" data-feat="superseded-by-human">Superseded by human-added ${esc(superseded)} — not counted</div>`
+      : sc.excluded
       ? `<div class="s8-excluded-note" data-feat="excluded-reason">⊘ excluded from ${esc(band)} — ${esc(sc.excluded.reason)} (${esc(sc.excluded.actor)})</div>` : "";
     // #474: a hand-entered school is visibly tagged with its REQUIRED citation — single-source, no
     // council behind it, so the tag + source must be impossible to miss in the record and receipt.
@@ -319,9 +323,10 @@
     // #253: a combined-scope name is a GROUP description counted as one pseudo-school — flagged
     // loudly (it distorts the mode + n_sampled) but it KEEPS its vote until the reviewer disposes
     // (exclude via #257 when redundant; the roster-template slot-projection is the future home).
-    const cs = sc.combined_scope
+    const cs = sc.combined_scope && !superseded
       ? `<div class="s8-combined-scope" data-feat="combined-scope">⧉ combined-scope name (${esc(csKind(sc.combined_scope.kind))}${csSource(sc.combined_scope.source)})${(sc.combined_scope.campuses || []).length ? ` — resolves to: ${sc.combined_scope.campuses.map(esc).join(", ")}` : ""} — a group description counted as ONE school; exclude (#257) if redundant with individual rows</div>` : "";
-    const action = sc.excluded
+    // Supersession ends by removing the hand-add, not by restoring a standing exclusion.
+    const action = superseded ? "" : sc.excluded
       ? `<button class="btn btn-small" data-feat="restore-exclusion" data-restore-excl data-band="${esc(band)}" data-school="${esc(sc.school)}">Restore</button>`
       : sc.human_added
       ? `<button class="btn btn-small" data-feat="human-add-remove" data-ha-remove data-band="${esc(band)}" data-school="${esc(sc.school)}">Remove</button>`
@@ -380,8 +385,8 @@
       (s) => `${esc(s.school)} was queued under ${esc(s.stage1_band)} but the live classification says ${esc(s.live_band)} (NCES ${esc(s.nces_level)}, grades ${esc(s.gslo)}–${esc(s.gshi)})`,
       " — this batch predates the #498 ruling; coverage math uses the live roster, the Stage-1 snapshot refreshes on re-queue.");
     pushFlag("combined-scope-facts", "Combined-scope facts (#253):", ns.combined_scope_facts,
-      (m) => `${esc(m.school)} in ${esc(m.band)} (${esc(csKind(m.kind))}${csSource(m.source)}${(m.campuses || []).length ? `: ${m.campuses.map(esc).join(", ")}` : ""})${m.excluded ? " — already excluded" : ""}`,
-      " — group descriptions counted as one school each; still voting in the mode until disposed.");
+      (m) => `${esc(m.school)} in ${esc(m.band)} (${esc(csKind(m.kind))}${csSource(m.source)}${(m.campuses || []).length ? `: ${m.campuses.map(esc).join(", ")}` : ""})${m.superseded_by ? " — superseded by human-added " + esc(m.superseded_by) : m.excluded ? " — already excluded" : ""}`,
+      " — each group description counts as one school unless excluded or superseded.");
     // #254: year-superseded facts — WHY the stale rows left the mode (both years, both grosses).
     pushFlag("superseded-facts", "Year-superseded facts (#254):", ns.superseded_facts,
       (f) => `${esc(f.school)} in ${esc(f.band)}: ${esc(f.school_year || "?")} @ ${esc(f.gross)} min superseded by ${esc((f.superseded_by || {}).school_year || "?")} @ ${esc((f.superseded_by || {}).gross)} min`,
