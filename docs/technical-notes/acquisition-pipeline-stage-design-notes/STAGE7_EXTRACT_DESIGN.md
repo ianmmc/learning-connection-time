@@ -303,7 +303,12 @@ exercise against the #200/#209-hardened pipeline, not a distinct issue awaiting 
 - `run_council_streaming()` — the production entry point. Processes **one district at a time**,
   persists immediately per-district (not batched at the end), so a crash mid-run loses at most one
   district's work. **Resumable** (`resume=True`, the default): re-running a handoff skips districts
-  already present in `extraction` for that `handoff_hash` (`_already_extracted`). Prints per-rep and
+  already present in `extraction` for that `handoff_hash` (`_already_extracted`). A voter failing
+  transiently on two distinct records in a run (configurable in budget.json) stops further calls.
+  The interrupted district writes no extraction. A stage-NULL `failed` event carries the handoff
+  hash in `note` and telemetry in `fingerprints_json` for both spend scopes. Replay and request
+  backfill skip the halted receipt. Its district receipt retains the calls;
+  `transient_voter_failures(receipt)` selects the cases for Council Lab. Prints per-rep and
   per-district progress lines as it runs — a snag is visible at the district/rep where it happened, not
   only at the end. **Per-district failure isolation (#173):** a per-district failure (a malformed rep
   group, an aggregation bug) is caught, recorded into `results["failed"]`, and the batch CONTINUES to the
@@ -319,7 +324,8 @@ exercise against the #200/#209-hardened pipeline, not a distinct issue awaiting 
   runs only for `run_kind == "production"`, so a probe's directives never surface as reviewable
   production work.
 - `_run_district()` — the shared per-district council-run core: 2 voters → `AGG.consensus_school_facts`
-  (cross-family, per-school (start,end) pair, ±15 min, REQ-056) → judge fires only on disagreement →
+  (cross-family, per-school (start,end) pair, ±15 min, REQ-056) → judge on resolvable disagreement
+  or exhausted transient voter failure with one surviving answer (even an empty list) →
   `AGG.district_bands_from_facts` (the per-band exact mode, REQ-055 gross bell-to-bell). **Per-rep
   isolation (#173):** an unreadable/unprocessable rep (e.g. a relocated harvest_slice) becomes a recorded
   failed rep (no calls, the error captured, counted in `telemetry.rep_errors`) while the district's OTHER
@@ -551,7 +557,8 @@ approve/reject/reopen/execute, lineage/blocked/deferred visibility, the compose 
 ## 3. Escalation & gate posture
 
 - **The judge step is built.** The judge is part of the council config (Stage 6); Stage 7 fires it on a
-  voter disagreement (re-reads the same rep, consensus re-run with its rows). REQ-056.
+  resolvable disagreement or one exhausted transient voter failure with a surviving answer
+  (re-reads the same rep, consensus re-run with its rows). REQ-056.
 - **Escalation on no-consensus** (cascade to a stronger config vs. flag) is **open** — ties to the
   Stage 6 cross-config cascade lever (`STAGE6_DISPATCH_DESIGN` §3B). Today a no-consensus (band,school)
   is simply held as `unresolved`, surfaced at gate@7, not auto-escalated.

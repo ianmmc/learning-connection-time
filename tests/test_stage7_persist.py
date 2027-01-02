@@ -38,6 +38,68 @@ def _synthetic_run():
     }
 
 
+def test_voter_halt_books_spend_without_completing_district(gov_session, monkeypatch):
+    from contextlib import nullcontext
+    from tests.benchmark_seed import seed_handoff
+    from infrastructure.acquisition.process_governance import server as srv
+    monkeypatch.setattr(gdb, "session_scope", lambda: nullcontext(gov_session))
+    monkeypatch.setattr(R7, "load_handoff", lambda *_: {})
+    run = _synthetic_run()
+    did, hh = "ZZ1308HX", "ZZHALT1308"
+    hid = seed_handoff(gov_session, hh, district_ids=[did])
+    pd = run["districts"].pop("ZZTEST01")
+    pd["district_id"] = did
+    run.update(handoff_hash=hh, districts={did: pd})
+    pd["halted"] = "Voter failed on two pages"
+    R7.persist_run_session(gov_session, run)
+    assert R7._spend_by_district(handoff_hash=hh) == {did: pytest.approx(0.0012)}
+    assert did not in R7._already_extracted(hh)
+
+    def counts():
+        req = dict(route=srv.EX.RQ.ROUTE_ALT_REP, status="executed", executed_ref=hh)
+        lineage = srv._request_lineage(gov_session, did, req, {})
+        def count(rows):
+            return next(r["n_extracted"] for r in rows if r.get("handoff_hash") == hh)
+        return (count(srv.handoff_list()), srv.handoff_detail(hid)["n_extracted"],
+                count(srv.DSTORE6.list_dispatch_rows(gov_session)), lineage["n_extracted"],
+                lineage["state"] == "extracted")
+
+    listed = any(r["district_id"] == did for r in srv.extract_districts())
+    try:
+        srv.extract_district(did)
+        status = 200
+    except srv.HTTPException as exc:
+        status = exc.status_code
+    assert (listed, status, counts()) == (False, 404, (0, 0, 0, 0, False))
+    for table in ("extraction", "school_fact"):
+        assert not gov_session.scalar(text(f"SELECT count(*) FROM {table} WHERE district_id=:d"), {"d": did})
+    assert gov_session.execute(text("SELECT stage, event_type FROM state_event WHERE district_id=:d"),
+                               {"d": did}).one() == (None, "failed")
+    del pd["halted"]
+    R7.persist_run_session(gov_session, run)
+    assert counts() == (1, 1, 1, 1, True)
+    assert R7._already_extracted(hh) == {did}
+    assert R7._spend_by_district(district_ids=[did]) == {did: pytest.approx(0.0024)}
+    assert R7._spend_by_district(handoff_hash=hh) == {did: pytest.approx(0.0024)}
+
+
+def test_halted_receipt_is_not_reaggregated(gov_session, monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    from infrastructure.acquisition.process_governance import reaggregate
+    monkeypatch.setattr(gdb, "session_scope", lambda: nullcontext(gov_session))
+    monkeypatch.setattr(gdb, "init_precious_schema", lambda: None)
+    monkeypatch.setattr(R7.paths, "ACQUISITION", tmp_path)
+    monkeypatch.setattr(R7, "consensus_context_for_district", lambda *_: {})
+    did = "ZZ1308RP"
+    src = tmp_path / "halt.json"
+    src.write_text(json.dumps({"handoff_hash": "ZZ1308RP", "district": {
+        "district_id": did, "halted": "Voter failed", "reps": []}}))
+    out = reaggregate.reaggregate_receipt(str(src))
+    assert not out["persisted"] and out["halted"] == "Voter failed"
+    assert not gov_session.scalar(text("SELECT count(*) FROM extraction WHERE district_id=:d"), {"d": did})
+    assert list(tmp_path.iterdir()) == [src]
+
+
 def test_persist_writes_extraction_facts_and_event(gov_session):
     gdb.init_precious_schema()   # ensure extraction/school_fact exist (committed DDL, harmless)
     s = gov_session

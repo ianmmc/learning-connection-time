@@ -227,3 +227,6 @@ call_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:1
 voter  # unused variable (infrastructure/acquisition/stage5_filter/models.py:151)
 answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:155)
 booked_cost_usd  # unused variable (infrastructure/acquisition/stage5_filter/models.py:159)
+
+# #1308: the Council Lab selector for transient voter failures in a Stage 7 receipt; exported for the lab, exercised by tests.
+transient_voter_failures  # unused function (infrastructure/acquisition/process_governance/stage7_run.py:334)

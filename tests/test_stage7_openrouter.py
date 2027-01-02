@@ -132,6 +132,7 @@ def test_mid_stream_error_keeps_partial_content(monkeypatch):
     res = OR.call(BODY)
     assert not res.ok and res.error_kind == "transient"
     assert "Provider disconnected" in res.error
+    assert (res.error_class, res.error_code) == ("stream_error", "server_error")
     assert '"school_name":"A"' in res.content     # the partial survives for salvage/debugging
 
 

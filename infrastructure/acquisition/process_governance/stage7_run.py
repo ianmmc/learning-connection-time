@@ -331,13 +331,44 @@ def _rep_consensus_context(ctx: dict, rec_key: str) -> dict:
             "roster_recs": ctx.get("roster_recs") or {}}
 
 
+def transient_voter_failures(receipt: dict) -> list:
+    """Council Lab inputs from a Stage 7 district receipt, run receipt or district result."""
+    districts = receipt.get("districts")
+    rows = districts.values() if districts is not None else [receipt.get("district", receipt)]
+    return [case for pd in rows for case in pd.get("transient_voter_failures", [])]
+
+
+class VoterBreaker:
+    """Count distinct pages per voter across this run, not representations or consecutive errors."""
+    def __init__(self):
+        self.limit = CFG.load("budget")["caps"]["stage7_max_transient_pages_per_voter"]
+        self.pages = {}
+
+    def record(self, pd, rg, call, res):
+        model = call["model"]
+        degraded = council_degraded([call])
+        if not degraded or degraded["kinds"].get(model) != MF.DEGRADED_TRANSIENT:
+            return False
+        did, key = pd["district_id"], rg["rec_key"]
+        pd.setdefault("transient_voter_failures", []).append({
+            "district_id": did, "rec_key": key, "file": rg["file"], "kind": rg["kind"],
+            "model": model, "error_class": res.error_class, "error_code": res.error_code,
+            "attempts": 1 + res.transient_retries})
+        pages = self.pages.setdefault(model, set())
+        pages.add((did, key))
+        if len(pages) >= self.limit:
+            pd["halted"] = f"Voter {model} failed transiently on {len(pages)} distinct pages"
+        return True
+
+
 def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, use_judge: bool,
-                  early_exit_bands=None, ms_params: dict = None, ctx: dict = None) -> dict:
+                  early_exit_bands=None, ms_params: dict = None, ctx: dict = None, breaker=None) -> dict:
     """Run the full council over ONE district's reps and return its result dict (reps + per-model
     call detail, pooled accepted/unresolved facts, modal bands, telemetry). All the paid calls for a
     district happen here so the caller can persist it as a unit."""
     pd = {"district_id": did, "name": name, "reps": [], "accepted": [], "unresolved": [],
           "n_reps": 0, "n_judged": 0}
+    breaker = breaker or VoterBreaker()
     n_total = len(rep_groups)
     for i, rg in enumerate(rep_groups, 1):
         # Per-rep isolation (#173): a rep that can't be READ (unreadable/relocated file) or whose
@@ -353,17 +384,24 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
             content = resolve_content(ddir, rec_key, file, kind)
             cfg = councils.get(cid) or {}
             model_rows = {}
+            transient = False
             for model in rg["voters"]:
                 res = _call(model, rg["prompt_ids"][model], kind, content)
                 facts = PARSE.parse_schedules(res.content) if res.ok else []
                 model_rows[model] = facts
                 calls.append(_call_record(model, "voter", res, facts))
+                if breaker.record(pd, rg, calls[-1], res):
+                    transient = True
+                    if pd.get("halted"):
+                        # Use the failed-rep path to retain every billed call, then stop immediately.
+                        raise RuntimeError(pd["halted"])
 
             rep_ctx = _rep_consensus_context(ctx, rec_key)   # #707: label + roster resolution
             accepted, unresolved = AGG.consensus_school_facts(model_rows, context=rep_ctx)
             judged = False
-            judge_requested = use_judge and unresolved and cfg.get("judge")
-            if judge_requested and any(AGG.judge_can_resolve(u) for u in unresolved):
+            escalate = transient and any(c["ok"] for c in calls)  # [] is an answer; two failures aren't
+            judge_requested = use_judge and (escalate or unresolved) and cfg.get("judge")
+            if judge_requested and (escalate or any(AGG.judge_can_resolve(u) for u in unresolved)):
                 jmodel = cfg["judge"]
                 jres = _call(jmodel, P6.select_prompt_id(cfg, jmodel), kind, content)
                 jfacts = PARSE.parse_schedules(jres.content) if jres.ok else []
@@ -394,6 +432,8 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
             _stamp_degraded_kind(failed)      # #822/#849: ONE fold, same as the success path
             pd["reps"].append(failed)
             pd["n_reps"] += 1
+            if pd.get("halted"):
+                break
             print(f"  [rep {i}/{n_total}] {did} {str(rg.get('file', ''))[:28]:28s} "
                   f"({rg.get('kind')}->{rg.get('council_id')})  "
                   f"⚠ SKIPPED — {type(e).__name__}: {str(e)[:80]}"
@@ -826,6 +866,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                 CP.warn(s, results, entries, ids)
         except Exception:
             CP.log.exception("Price check session failed")
+    breaker = VoterBreaker()
     for did in sorted(by_district):
         if did in done:
             print(f"[skip]  {did} — already extracted for handoff {hh}", flush=True)
@@ -855,7 +896,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                              for d in (doc.get("districts") or []) if d.get("district_id") == did
                              for r in (d.get("records") or [])}
             pd = _run_district(did, _district_name(doc, did), by_district[did], councils,
-                               ddirs.get(did), use_judge,
+                               ddirs.get(did), use_judge, breaker=breaker,
                                early_exit_bands=ms_targets.get(did), ms_params=ms_params,
                                ctx=consensus_context_for_district(did, labels_by_rec))
         except HALTING_EXCEPTIONS:
@@ -879,7 +920,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                 # pending counts + detail cards are district-scoped across all handoffs, so a probe's
                 # directives would surface as reviewable production work (and an approved one could be
                 # swept into a paid follow-up). A probe is a measurement, never a remedy driver.
-                if run_kind == "production":
+                if run_kind == "production" and not pd.get("halted"):
                     # ONE closing-argument load serves both calls (#703 review): detect + withdraw
                     # both need the district's slot view, same txn — share the cache dict.
                     ca_cache: dict = {}
@@ -888,8 +929,10 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                     # directives — retire them so the gate@7 queue reflects the cumulative truth.
                     withdraw_satisfied_requests(s, did, ca_cache=ca_cache)
                 # Only the last successful district can acknowledge the full run's prices.
-                if entries and results["districts"].keys() == by_district.keys() - done:
+                if entries and not pd.get("halted") and results["districts"].keys() == by_district.keys() - done:
                     CP.record_prices(s, entries, ids, observed_at)
+        if pd.get("halted"):
+            raise SystemExit(pd["halted"])  # console control halt, AFTER the spend transaction commits
         _print_district_progress(did, pd, gt_data)
         if on_district:
             on_district(did, pd)
@@ -1040,7 +1083,7 @@ def _already_extracted(handoff_hash: str) -> set:
 
 
 def _spend_by_district(*, handoff_hash: str = None, district_ids=None) -> dict:
-    """{district_id: SUM(extraction.cost_usd)} — the ONE spend-seed query behind all three REQ-051
+    """Completed plus interrupted spend by district — the ONE seed query behind all three REQ-051
     governor ceilings (#147), so "spend" is defined once and can't drift between them.
       • `handoff_hash` — THIS run's per-district durable spend (the resume seed; the run total is its
         SUM, never a separate query). Kept consistent with `_already_extracted`'s scope.
@@ -1055,8 +1098,13 @@ def _spend_by_district(*, handoff_hash: str = None, district_ids=None) -> dict:
     else:
         where, params = "handoff_hash = :h", {"h": handoff_hash or ""}
     with gdb.session_scope() as s:
-        rows = s.execute(text("SELECT district_id, COALESCE(SUM(cost_usd), 0.0) FROM extraction "
-                              f"WHERE {where} GROUP BY district_id"), params)
+        rows = s.execute(text(f"""
+            SELECT district_id, COALESCE(SUM(cost_usd), 0.0) FROM (
+                SELECT district_id, handoff_hash, cost_usd FROM extraction
+                UNION ALL
+                SELECT district_id, note, CAST(fingerprints_json::jsonb ->> 'cost_usd' AS float)
+                FROM state_event WHERE stage_name='extract' AND event_type='failed'
+            ) spend WHERE {where} GROUP BY district_id"""), params)
         return {r[0]: float(r[1] or 0.0) for r in rows}
 
 
@@ -1113,13 +1161,20 @@ def persist_run_session(s, results: dict, *, created_by: str = "auto:stage7",
     """The DB writes for one Stage-7 run on a GIVEN session (no commit — the caller's transaction
     owns it, so this is unit-testable under the rollback fixture). Per district: one `extraction`
     row (telemetry rollup + receipt pointer) + its `school_fact` rows (accepted + unresolved) + a
-    `stage=7` `extracted` state_event (furthest_stage -> 7). Returns a summary."""
+    `stage=7` `extracted` state_event (furthest_stage -> 7). A halt records only a failed event."""
     hh = results.get("handoff_hash")
     run_kind = results.get("run_kind") or "production"   # #148: probe vs production, console discriminator
     summary = {"handoff_hash": hh, "districts": [], "n_facts": 0,
                "catalog_check": results.get("catalog_check")}       # #1159
     for did, pd in results["districts"].items():
         tel = pd.get("telemetry") or {}
+        if pd.get("halted"):
+            # A failed event has no stage number: retain spend without advancing current_state
+            # or creating an extraction that the gates, lineage and resume would count.
+            s.add(DS.StateEvent(district_id=did, name=pd.get("name"), state=pd.get("state"),
+                                stage_name="extract", event_type="failed", note=hh or "",
+                                fingerprints_json=json.dumps(tel), actor=created_by, created_at=M7.utcnow()))
+            continue
         ex = M7.Extraction(
             handoff_hash=hh or "", district_id=did, created_by=created_by, run_kind=run_kind,
             n_reps=pd.get("n_reps", 0),
@@ -1536,7 +1591,7 @@ def backfill_requests(handoff_hash: str, *, root=None) -> int:
         for f in sorted(d.glob(f"extraction_{handoff_hash}_*.json")):
             doc = json.loads(f.read_text())
             pd = doc.get("district")
-            if pd:
+            if pd and not pd.get("halted"):
                 total += detect_and_persist_requests(s, pd, handoff_hash, ca_cache=ca_cache)
                 dids.add(pd.get("district_id"))
         # #233 must hold on THIS entry point too (PR #240 review): a backfill sweep that persists
