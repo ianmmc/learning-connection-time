@@ -16,6 +16,26 @@ def _cp(rc, stdout="", stderr=""):
     return subprocess.CompletedProcess(["x"], rc, stdout=stdout, stderr=stderr)
 
 
+def test_panel_texts_scored_like_page_in_one_record(tmp_path):
+    folder = tmp_path / "captures" / "fixture"
+    folder.mkdir(parents=True)
+    files = {"txt": "page.txt"}
+    (folder / "page.txt").write_text("Short")
+    for i, body in enumerate(["School begins 8:50, dismissed 3:50. " * 5, "7:50"], 1):
+        for ext in ("html", "txt", "pdf", "png"):
+            name = f"panel-{i}.{ext}"
+            files[f"panel-{i}_{ext}"] = name
+            (folder / name).write_text(body)
+    rec = {"url": "https://fixture.test/", "hash": "fixture", "ok": True, "files": files}
+    district = {"dir": tmp_path, "captures": [rec]}
+    assert C4.check_file_consistency(district) == []
+    result, = C4.process_district(district)
+    assert [(t["source"], t["text_file"], t["usable"], t["n_times"]) for t in result["texts"]] == [
+        ("txt", "page.txt", False, 0), ("panel-1_txt", "panel-1.txt", True, 10),
+        ("panel-2_txt", "panel-2.txt", False, 1)]
+    assert result["usable"]
+
+
 class TestRunExitCodes:
     def test_nonzero_exit_empty_stdout_raises_tool_error(self, monkeypatch):
         monkeypatch.setattr(C4.subprocess, "run", lambda *a, **k: _cp(2, "", "boom went the tool"))

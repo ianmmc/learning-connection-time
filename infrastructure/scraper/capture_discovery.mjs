@@ -90,6 +90,11 @@ export const withTimeout = (p, ms, label) => {
 };
 // Cap emergent (one-hop) candidates per district so a link-dense page can't explode the task queue.
 const EMERGENT_CAP = 25;
+const PANEL_CAP = loadConfigDoc('de_chrome_landmarks').panel_cap;
+const PRINT_OPTIONS = {
+  format: 'Letter', scale: 0.9, printBackground: true,
+  margin: { top: '0.5in', bottom: '0.5in', left: '0.5in', right: '0.5in' },
+};
 
 // #225: goto wait strategy. `networkidle` burned its FULL 30s timeout on most school-CMS pages
 // (live feeds / trackers never go idle: 17/20 Jefferson AL and 15/15 Gallup NM sample URLs timed
@@ -616,14 +621,26 @@ function domRead(arg) {
   const full = text.trim();
   let main = full;
   if (removeSel) {
-    try { document.querySelectorAll(removeSel).forEach((el) => el.remove()); } catch { /* ignore */ }
+    // On panel pages keep live frames attached during the main-only read.
+    const styles = [];
+    try {
+      document.querySelectorAll(removeSel).forEach((el) => {
+        if (!arg.keepChrome) return el.remove();
+        styles.push([el, el.getAttribute('style')]);
+        el.style.setProperty('display', 'none', 'important');
+      });
+    } catch { /* ignore */ }
     main = bodyText().trim();
+    for (const [el, style] of styles) {
+      if (style === null) el.removeAttribute('style');
+      else el.setAttribute('style', style);
+    }
   }
   return { text, hasPassword, full, main, header, footer, nav, dom };
 }
 
 // `facts: false` skips the render facts (backfill-segments, #1173); `factsBudgetMs` exists for tests.
-export async function segmentChrome(page, landmarks, { facts = true, factsBudgetMs = DOM_FACTS_BUDGET_MS } = {}) {
+export async function segmentChrome(page, landmarks, { facts = true, factsBudgetMs = DOM_FACTS_BUDGET_MS, keepChrome = false } = {}) {
   const removeSel = landmarks.join(',');
   const buckets = segmentBuckets(landmarks);   // grabs + removal now share ONE source: `landmarks`
   // VISIBLE text (innerText), mirroring page.txt. The render facts (#864) and the chrome segments are
@@ -641,7 +658,7 @@ export async function segmentChrome(page, landmarks, { facts = true, factsBudget
   // of them with 0 clock times in page.txt and >0 in main. NOT a DOM mutation before the read
   // (#685's constraint): only an extra read of the tree we were already standing in.
   return page.evaluate(domRead, {
-    removeSel, buckets,
+    removeSel, buckets, keepChrome,
     facts: facts ? domFacts(factsBudgetMs) : null,
   }).then(({ full, main, header, footer, nav, dom }) => ({ full, main, header, footer, nav, dom }))
     // #874: the catch returns NULL, not an all-empty object. A page whose body is legitimately
@@ -724,18 +741,158 @@ const segmentWithTimeout = (page, opts = {}) =>
 //      DOM -- a "Bell Schedules" link in the nav or footer used to be deleted before the scan)
 //   3. segmentChrome: render facts + full + chrome segments, then removal, then main
 // `segErr` says why `seg` is null (rejected or timed out) -- the sidecar's "absent" reason.
-export async function lateDomRead(page, { anchors: wantAnchors = false, segment = segmentWithTimeout } = {}) {
+export async function lateDomRead(page, { anchors: wantAnchors = false, segment = segmentWithTimeout, panelDeadline = 0 } = {}) {
   const lateOther = await readFrameText(page, { skipMainFrame: true, facts: true });
   const anchors = wantAnchors ? await readAnchors(page) : [];
   let seg = null;
   let segErr = null;
+  let panels = [];
+  if (panelDeadline > Date.now()) {
+    const handles = page.evaluateHandle(hiddenPanels, {
+      cap: PANEL_CAP, exclude: [...DE_CHROME_LANDMARKS, MODAL_SELECTORS].join(','),
+      navigation: [...segmentBuckets(DE_CHROME_LANDMARKS).nav, 'menu'].join(','),
+    }).then(h => h.getProperties());
+    panels = await withTimeout(handles, panelDeadline - Date.now(), 'panels')
+      .then(props => [...props.values()]).catch(() => []);
+  }
   try {
-    seg = await segment(page);
+    seg = await segment(page, { keepChrome: panels.length > 0 });
     if (!seg) segErr = 'segment evaluate rejected';
   } catch (e) {
     segErr = String(e && e.message ? e.message : e).slice(0, 200);
   }
-  return { lateOther, anchors, seg, segErr };
+  return { lateOther, anchors, seg, segErr, panels };
+}
+
+// #685: snapshot actual control/target pairs before the first click changes what's hidden.
+// Runs in the page. Never follow a link to a different document or submit a form.
+export function hiddenPanels({ cap, exclude, navigation }) {
+  exclude += ',aside,[role=complementary],menu,dialog,[role=menu],[role=menubar],[role=alertdialog],[aria-modal],.dropdown-menu,' +
+    '.mega-menu,.mobile-drawer,.navbar-collapse,#onetrust-pc-sdk,' +
+    ['cookie', 'consent', 'preference'].map(word => `[id*="${word}" i],[class*="${word}" i]`).join(',');
+  const pairs = [];
+  const landmark = 'main,[role=main]';
+  const mains = document.querySelectorAll(landmark);
+  for (const main of mains.length ? mains : [document.body]) {
+    const nearest = (el, selector) => {
+      for (; el && el !== main && el !== document.body; el = el.parentElement) {
+        if (el.matches(selector)) return el;
+      }
+      return null;
+    };
+    const inside = el => !nearest(el, landmark + ',' + exclude);
+    const eligible = c => inside(c) && c.checkVisibility({ opacityProperty: true, visibilityProperty: true }) &&
+      c.getBoundingClientRect().height > 0 && c.getBoundingClientRect().width > 0 &&
+      !c.matches('[aria-haspopup],:disabled,[disabled]') && !(c.form && c.type === 'submit') &&
+      !c.closest('[inert],[aria-disabled=true],a:not([href^="#"]),[formaction],[download],[target]');
+    const targets = ['data-bs-target', 'data-target', 'href'];
+    // Index all alternatives, not a single winner in document order.
+    const controls = new Map();
+    for (const c of main.querySelectorAll('[aria-controls],[data-bs-target],[data-target],a[href^="#"]')) {
+      if (c.matches('[role=tab]')) continue;
+      const fragments = targets.map(attr => c.getAttribute(attr)).filter(v => v?.startsWith('#'));
+      for (const id of new Set([c.getAttribute('aria-controls'), ...fragments.map(v => v.slice(1))])) {
+        if (!id) continue;
+        if (!controls.has(id)) controls.set(id, []);
+        controls.get(id).push(c);
+      }
+    }
+    const resolve = (panel, candidates, paired) => {
+      const usable = candidates.filter(eligible);
+      const byId = (attr, value) => panel.id && usable.find(c => c.getAttribute(attr) === value);
+      return byId('aria-controls', panel.id) || (usable.includes(paired) && paired) ||
+        targets.reduce((found, attr) => found || byId(attr, '#' + panel.id), null);
+    };
+    // Match within the smallest unambiguous widget, not by page-wide ordinal.
+    const tabs = new Map();
+    for (const list of main.querySelectorAll('[role=tablist]')) {
+      if (!inside(list)) continue;
+      const buttons = [...list.querySelectorAll('[role=tab]')].filter(c => c.closest('[role=tablist]') === list);
+      for (let group = list.parentElement; group && main.contains(group); group = group.parentElement) {
+        const bodies = [...group.querySelectorAll('[role=tabpanel]')];
+        if (bodies.length < 2) continue;
+        const positional = group.querySelectorAll('[role=tablist]').length === 1 && buttons.length === bodies.length;
+        bodies.forEach((body, i) => {
+          const labelled = buttons.find(c => c.id && c.id === body.getAttribute('aria-labelledby'));
+          const paired = labelled || (positional && buttons[i].matches('[aria-selected=false]') &&
+            !buttons[i].matches('[aria-controls],[href],[data-target],[data-bs-target]') && buttons[i]);
+          const button = resolve(body, buttons, paired);
+          if (button) tabs.set(body, button);
+        });
+        break;
+      }
+    }
+    for (const panel of main.querySelectorAll('details:not([open]),[role=tabpanel],[id]')) {
+      if (pairs.length >= cap) return pairs;
+      if (!inside(panel) || panel.querySelector(navigation) ||
+          panel.matches('script,style,template,noscript')) continue;
+      const details = panel.matches('details:not([open])');
+      if (!details && !tabs.has(panel) && !controls.has(panel.id)) continue;
+      const carousel = nearest(panel, '.carousel,[aria-roledescription="carousel" i]');
+      let control = tabs.get(panel);
+      if (!panel.matches('[role=tabpanel]')) {
+        const summary = details && (panel.querySelector(':scope > summary') || panel);
+        const group = (carousel || panel).parentElement;
+        const boundary = 'section,article,.accordion-item,[role=group]';
+        const candidates = (controls.get(panel.id) || []).filter(c => group.contains(c) &&
+          (c.parentElement === group || carousel?.contains(c) || nearest(c, boundary) === nearest(group, boundary)));
+        if (summary) candidates.push(summary);
+        control = resolve(panel, candidates, summary);
+      }
+      if (!control) continue;
+      if (!details) {
+        const hidden = panel.hidden || getComputedStyle(panel).display === 'none' || !panel.getBoundingClientRect().height;
+        const collapse = panel.matches('.collapse,.accordion-collapse') ||
+          control.matches('[data-bs-toggle=collapse],[data-toggle=collapse]');
+        const slide = panel.matches('[aria-hidden=true]') && carousel &&
+          [...panel.parentElement.children].some(el => !el.matches('[aria-hidden=true],button,script,style') && el.checkVisibility());
+        if (!slide && !(hidden && (tabs.has(panel) || collapse))) continue;
+      }
+      pairs.push({ panel, control });
+    }
+  }
+  return pairs;
+}
+
+// Use the guarded page only, after all ordinary artifacts and links are final. Each
+// panel shares one slice across all its operations, bounded by the page deadline.
+export async function capturePanels(page, panels, recDir, rec, deadline, blocked) {
+  for (const [i, pair] of panels.entries()) {
+    const now = Date.now();
+    if (now >= deadline || blocked()) break;
+    const end = Math.min(deadline, now + Math.max(100, Math.floor((deadline - now) / (panels.length - i))));
+    const remaining = () => Math.max(1, end - Date.now());
+    const bounded = promise => withTimeout(promise, remaining(), 'panel');
+    const stem = `panel-${i + 1}`;
+    try {
+      const control = await bounded(pair.getProperty('control'));
+      if (blocked() || Date.now() >= end) continue;
+      await bounded(control.click({ timeout: remaining() }));
+      await bounded(page.waitForFunction(({ panel }) =>
+        panel.isConnected && (!panel.matches('details') || panel.open) &&
+        !panel.matches('[aria-hidden="true"]') && panel.getBoundingClientRect().height > 0 &&
+        panel.checkVisibility({ opacityProperty: true, visibilityProperty: true }), pair,
+      { timeout: remaining() }));
+      if (blocked()) break;
+      const { text } = await bounded(readFrameText(page));
+      const challenge = await bounded(visibleChallenge(page, text));
+      if (challenge) { noteFileResult(rec, stem, null, challenge.reason); break; }
+      for (const [ext, read] of [
+        ['html', () => page.content()], ['txt', () => text],
+        ['png', () => page.screenshot({ fullPage: true, timeout: remaining() })], ['pdf', () => page.pdf(PRINT_OPTIONS)],
+      ]) {
+        if (Date.now() >= end || blocked()) break;
+        const filename = `${stem}.${ext}`;
+        const key = `${stem}_${ext}`;
+        try {
+          const data = await bounded(read());
+          if (Date.now() >= end || blocked()) break;
+          writeFileSync(path.join(recDir, filename), data);
+          noteFileResult(rec, key, filename);
+        } catch (e) { noteFileResult(rec, key, filename, e); }
+      }
+    } catch (e) { noteFileResult(rec, stem, null, e); }
+  }
 }
 
 // Pure, unit-testable (#864): the sidecar document for one HTML capture. Three-valued absence: a
@@ -838,10 +995,11 @@ export function buildFetchFingerprint(response) {
 // a near-verbatim port, not a rewrite. Strategy hierarchy (most robust to most brittle):
 // 1. CSS injection to hide overlays globally (high leverage) 2. click dismiss buttons
 // 3. DOM removal as last resort.
-const MODAL_HIDING_CSS = `
+const MODAL_SELECTORS = `
   *[role="dialog"], *[aria-modal="true"], .modal, .modal-backdrop, .overlay, .popup,
   .cookie, .consent, .cookie-banner, .consent-modal,
-  [class*="modal-overlay"], [class*="popup-overlay"], [class*="Backdrop"] {
+  [class*="modal-overlay"], [class*="popup-overlay"], [class*="Backdrop"]`;
+const MODAL_HIDING_CSS = `${MODAL_SELECTORS} {
     display: none !important; visibility: hidden !important;
   }
   body { overflow: auto !important; }
@@ -1423,6 +1581,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
   // the record push and the catch-all, so a throw ANYWHERE in here (including fs errors)
   // becomes a per-record err, never a rejected worker.
   async function captureInto(t, rec, recDir) {
+    const panelDeadline = Math.min(deadline, Date.now() + OP_TIMEOUT_MS);
     const { did, url, source, capDir } = t;
     const st = byDistrict[did];
     {   // (kept block: preserves the original body's indentation for a reviewable diff)
@@ -1592,10 +1751,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           await withTimeout(
             page.pdf({
               path: path.join(recDir, 'page.pdf'),
-              format: 'Letter',
-              scale: 0.9,
-              margin: { top: '0.5in', bottom: '0.5in', left: '0.5in', right: '0.5in' },
-              printBackground: true,
+              ...PRINT_OPTIONS,
             }),
             OP_TIMEOUT_MS, 'pdf',
           )
@@ -1625,7 +1781,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           // by that removal and its frame dies, so reading the iframes afterwards would silently
           // drop text that page.txt has always carried. #1126: the emergent-link anchors are read
           // before the removal too, for the same reason. Both orders live in lateDomRead.
-          const { lateOther, anchors, seg, segErr } = await lateDomRead(page, { anchors: source === 'discovered' });
+          const { lateOther, anchors, seg, segErr, panels } = await lateDomRead(page, { anchors: source === 'discovered', panelDeadline });
           // DOM segmentation (REQ-091): de-chrome the page for Stage 5 signals (additive; page.txt kept).
           // #875: a segment READ that succeeded and a segment WRITE that failed are different
           // facts, and both are recorded. `segmented` describes whether the segment FILES are on
@@ -1698,6 +1854,8 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
               tasks.push({ did, url: eu, tools: [], source: 'emergent', found_on: rec.final_url, capDir });
             }
           }
+          await capturePanels(page, panels, recDir, rec, panelDeadline,
+            () => rec.err || skipReason(st, page.url(), url) || stripFragment(page.url()) !== stripFragment(rec.final_url));
         } finally {
           await page.close();
         }
