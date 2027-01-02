@@ -640,7 +640,7 @@ def test_gate5_917_review_enters_zero_yield(gov_session, gate5_917, monkeypatch,
     gov_session.execute(text("INSERT INTO record (rec_key, district_id, url, tier, is_cluster_rep) "
                              "VALUES (:k,:d,'https://fixture.invalid','B',1)"), {"k": key, "d": did})
     for fn in ("export_labels", "export_splits", "recompute_attention", "recompute_labeled_topology"):
-        monkeypatch.setattr(server.BS, fn, lambda *args: None)
+        monkeypatch.setattr(server.BS, fn, lambda *args, **kwargs: None)
     monkeypatch.setattr(server.BS, "label_backup_conflict", lambda *args, **kwargs: None)
     monkeypatch.setattr(server, "_refresh_filtered", lambda *args: None)
     monkeypatch.setattr(server, "_reevaluate_gate5", lambda *args: None)
