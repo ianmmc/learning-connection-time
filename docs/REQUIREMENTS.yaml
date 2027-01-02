@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -1562,16 +1562,17 @@ requirements:
     acceptance_criteria:
       - A district is excluded from the eligible pool if its LEA-level SY_STATUS_TEXT != "Open"
       - A district is excluded if districts.is_shared_service_entity is True (REQ-061)
-      - A district is excluded AND logged if its LEA-level claimed grade span includes a band with zero school-level coverage (Rule 7, grade-span integrity)
+      - A district is excluded AND logged if a band claimed by its LEA span via bands_for_rescue() has zero school-level coverage in school_index() (Rule 7, grade-span integrity). The same span rule applies to school rescue and LEA claims (K-6 elementary only, 5-8 middle only).
       - A district is excluded if it has reached Stage 3 (Capture) or beyond in the district_status.json registry, regardless of outcome (REQ-067) - a district that only reached Stage 1 (queue) or Stage 2 (discover) has had no real, costly attempt yet and remains eligible for redraw
       - All four filters are live/recomputed every run, never a persisted exclusion list - a future policy change lets a district back in for free
     tests:
+      - tests/test_school_sampling_files.py::test_rule7_matching_spans
       - tests/test_acquisition_stages.py::TestPreQueueExclusion::test_grade_span_gap_excludes_phantom_lea
       - tests/test_acquisition_stages.py::TestPreQueueExclusion::test_healthy_district_is_eligible
       - tests/test_acquisition_stages.py::TestPreQueueExclusion::test_stage1_only_district_stays_eligible_for_redraw
       - tests/test_acquisition_stages.py::TestPreQueueExclusion::test_captured_district_is_excluded_from_redraw
     created: "2026-06-22T00:00:00Z"
-    updated: "2026-06-22T00:00:00Z"
+    updated: "2027-01-02T10:19:00Z"
     notes: "infrastructure/acquisition/discovery/queue_batch.py::eligible_pool. Rule 7 (grade-span integrity)
       excluded ~985 districts on the first full run against the 2024-25 NCES corpus - e.g. Alabama Youth Services
       claims KG-12 at LEA level but has zero schools listed anywhere in ccd_sch_029, not even closed ones.

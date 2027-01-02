@@ -62,8 +62,8 @@ _NCES_DIR = paths.DATA_ROOT / "raw" / "federal" / "nces-ccd"
 
 
 def bands_for_rescue(gslo, gshi):
-    """Like bands_for(), but for the conservative any-overlap RESCUE only (districts whose
-    grade spans don't form a clean partition). Two boundary disciplines:
+    """Conservative span rule shared by school rescue and Rule 7 LEA claims.
+    Two boundary disciplines:
       - A school topping at grade 6 that STARTS low is pure elementary (found 2026-06-22:
         West Bonner County ID's PRIEST RIVER/IDAHO HILL ELEMENTARY, both PK-06, were wrongly
         rescued into middle just because grade 6 sits in BANDS['middle']'s nominal range,
@@ -73,9 +73,7 @@ def bands_for_rescue(gslo, gshi):
         Ian 2026-07-15: 5-5, 5-6, and 6-6 are all middle -- Hammarskjold Upper Elementary NJ,
         LEVEL=Middle 05-06, is the pinned specimen -- and a 5-8 is middle only, not
         elementary+middle). Elementary attribution therefore requires starting at grade <=4.
-    bands_for() itself is left as the literal grade-6-8 definition for other callers (e.g.
-    LEA-level claimed-band checks) -- this is specifically about per-school rescue-candidate
-    selection, not the district's overall claimed span."""
+    bands_for() remains the literal overlap rule for other callers."""
     lo, hi = GRADE_ORD.get(norm(gslo)), GRADE_ORD.get(norm(gshi))
     if lo is None or hi is None or hi < lo: return set()
     bands = set()
@@ -716,7 +714,7 @@ def load(year):
 
 def lea_info(year):
     """district_id -> {name, state, website, status, lea_type, claimed_bands}, from the LEA
-    directory file. claimed_bands = bands_for() applied to the LEA-level (overall) GSLO/GSHI --
+    directory file. claimed_bands = bands_for_rescue() applied to the LEA-level (overall) GSLO/GSHI --
     the district's CLAIMED grade range, not a substitute for school-level enumeration (school_index()
     above) -- see Rule 7 / ACQUISITION_PIPELINE.md Stage 1 grade-span-integrity exclusion."""
     out = {}
@@ -729,7 +727,7 @@ def lea_info(year):
                 "website": row.get("WEBSITE",""),
                 "status": row.get("SY_STATUS_TEXT",""),
                 "lea_type": row.get("LEA_TYPE_TEXT",""),
-                "claimed_bands": bands_for(row.get("GSLO"), row.get("GSHI")),
+                "claimed_bands": bands_for_rescue(row.get("GSLO"), row.get("GSHI")),
                 # #164: the geo-scoped discovery tokens (location fields, mailing fallback) —
                 # NCES-sourced facts, read-only like everything else in this row.
                 "city": (row.get("LCITY") or row.get("MCITY") or "").strip(),
