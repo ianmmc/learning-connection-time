@@ -102,7 +102,7 @@
     // Draft: Approve + Abandon. Approved: Re-open (abandon is draft-only, so reopen first). Abandoned: terminal, no actions.
     // #572: the 5->1 zero-yield escalation entry (#164 PR 3b) lives here because its OUTPUT is a
     // gate@1 draft — a ran (ever-approved), non-benchmark batch can be checked for districts that
-    // came through with nothing dispatchable. Fuller gate@5 surfacing remains #518.
+    // came through with nothing dispatchable. Gate@5 also offers district escalation (#917).
     const zeroYield = (!draft && !abandoned && v.batch_type !== "benchmark")
       ? `<button id="q-zero-yield" class="btn btn-secondary" data-feat="q-zero-yield"
            title="#164 5→1: find districts with zero dispatchable Stage-5 records (no retryable errs, no fidelity flags) and compose a geo-scoped escalation draft">5→1 zero-yield check…</button>` : "";

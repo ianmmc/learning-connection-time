@@ -43,6 +43,7 @@ from infrastructure.acquisition.stage5_filter import release as REL
 
 # capture.fidelity_json holds the #518 flag list (login_wall/soft_404); "flagged" = a non-empty one.
 _FIDELITY_FLAGGED_SQL = ("fidelity_json IS NOT NULL AND fidelity_json NOT IN ('', '[]', '{}', 'null')")
+_ZERO_COMPOSER = "5->1 zero-yield"
 
 
 def zero_yield_reason(session, district_id: str) -> str | None:
@@ -88,13 +89,58 @@ def zero_yield_reason(session, district_id: str) -> str | None:
     return None
 
 
-def _survey(s, b: Batch) -> tuple[list, list]:
+def pending_districts(s):
+    return set(s.scalars(text("""
+        SELECT d.district_id FROM batch_district d JOIN batch b USING(batch_id)
+        WHERE d.included AND (b.status='draft' OR
+            (b.batch_type='follow-up' AND b.status='approved' AND 'queue' = (
+                SELECT stage_name FROM state_event WHERE district_id=d.district_id AND batch_id=b.batch_id
+                AND stage IS NOT NULL ORDER BY event_id DESC LIMIT 1)))
+    """)))
+
+
+def _candidates(s, did=None):  # Look through 5->1 queue events, including abandoned pre-tag drafts.
+    return s.execute(text("""
+        SELECT * FROM (
+            SELECT DISTINCT ON (district_id) district_id, e.batch_id, stage_name, outcome
+            FROM state_event e LEFT JOIN batch b USING(batch_id)
+            WHERE stage IS NOT NULL AND (CAST(:did AS text) IS NULL OR district_id=:did)
+              AND (stage<>1 OR COALESCE(b.meta_json->>'composed_by' = :composer,
+                  b.batch_type='follow-up' AND b.status='abandoned') IS NOT TRUE)
+            ORDER BY district_id, event_id DESC
+        ) src WHERE stage_name='filter' AND outcome='ingested' ORDER BY district_id
+    """), {"did": did, "composer": _ZERO_COMPOSER})
+
+
+def zero_yield_queue(s):
+    inputs = {}
+    previews = (compose_zero_yield(r.batch_id, session=s, district_id=r.district_id,
+                                   dry_run=True, queue_inputs=inputs) for r in _candidates(s))
+    return [row for row in previews if "status" in row]
+
+
+def can_enter_zero_yield(did):  # A failed pre-edit read must never abort the human label transaction.
+    try:
+        with gdb.session_scope() as s:
+            return _candidates(s, did).first() is not None and zero_yield_reason(s, did) is not None
+    except Exception as exc:
+        print(f"[warn] 5->1 pre-check failed for {did}: {exc}")
+        return False
+
+
+def _survey(s, b: Batch, district_id=None) -> tuple[list, list]:
     """(eligible BatchDistrict rows, ineligible [{district_id, name, reason}]) for a ran batch."""
     dists = list(s.scalars(select(BatchDistrict).where(
         BatchDistrict.batch_id == b.batch_id, BatchDistrict.included.is_(True))))
     eligible, ineligible = [], []
+    pending = pending_districts(s)
     for d in dists:
+        if district_id is not None and d.district_id != district_id:
+            continue
         reason = zero_yield_reason(s, d.district_id)
+        if not reason and d.district_id in pending:
+            ineligible.append(dict(district_id=d.district_id, name=d.name, reason="Already queued", pending=True))
+            continue
         if reason:
             ineligible.append({"district_id": d.district_id, "name": d.name, "reason": reason})
         else:
@@ -102,12 +148,19 @@ def _survey(s, b: Batch) -> tuple[list, list]:
     return eligible, ineligible
 
 
-def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_run: bool = False) -> dict:
+def compose_zero_yield(batch_id: str | None, *, actor: str = "ian", session=None, dry_run: bool = False,
+                       district_id=None, queue_inputs=None) -> dict:
     """Evaluate the zero-yield predicate over `batch_id`'s included districts and compose the
     eligible ones into ONE geo-scoped DRAFT follow-up batch (gate@1; never auto-flowed), rung-set
     per district by the derived ladder. `session` = the inject-or-own idiom (an injected test
     session does DB work only; receipts/registry never escape a rollback)."""
-    def _work(s) -> dict:
+    def _work(s, batch_id=batch_id) -> dict:
+        if not dry_run:  # Both entry points serialize the survey through draft commit.
+            s.execute(text("SELECT pg_advisory_xact_lock(917)"))
+        if district_id is not None and queue_inputs is None:
+            if not (row := _candidates(s, district_id).first()):
+                return {"ok": False, "reason": "No longer at gate@5"}
+            batch_id = row.batch_id
         b = s.get(Batch, batch_id)
         if b is None:
             return {"ok": False, "reason": f"no such batch {batch_id}"}
@@ -117,7 +170,9 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
         if b.first_approved_at is None:
             return {"ok": False, "reason": f"{batch_id} was never approved — it never ran "
                                            "discovery, so zero-yield is undefined for it"}
-        eligible, ineligible = _survey(s, b)
+        eligible, ineligible = _survey(s, b, district_id)
+        if district_id is not None and ineligible and ineligible[0].get("pending"):
+            return {"district_id": district_id, "name": ineligible[0]["name"], "pending": True, "status": "Queued"}
         if not eligible:
             return {"ok": True, "batch_id": None, "batches": [], "n_districts": 0,
                     "ineligible": ineligible, "flagged": [], "skipped": [], "ladder": {}}
@@ -128,6 +183,8 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
         # #719: the scope DIAGNOSIS — dual-source, via the ONE shared resolution rule.
         dd = DDOM.all_confirmed(s)
         inputs = Q1.FollowupInputs(year)
+        if queue_inputs is not None:
+            inputs = queue_inputs.setdefault(year, inputs)
         domains = Q1.usable_scoping_domains(year, eligible_dids, dd, inputs=inputs)
         compose_rows = {"domain": [], "geo": []}
         widen_dids, flagged, ladder = set(), [], {}
@@ -158,6 +215,9 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
                 compose_rows["geo"].append(d)
                 widen_dids.add(d.district_id)
                 ladder[d.district_id] = "geo+widened"
+        if queue_inputs is not None:
+            return {"district_id": district_id, "name": names[district_id], "pending": False,
+                    "status": "Exhausted" if flagged else ""}
         if flagged and not dry_run:
             _flag_escalation_exhausted(s, [f["district_id"] for f in flagged], rounds)
         if not (compose_rows["domain"] or compose_rows["geo"]):
@@ -207,6 +267,7 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
         if dry_run:
             return {**common, "dry_run": True}
         for c in composed:
+            c["doc"]["composed_by"] = _ZERO_COMPOSER
             BSTORE.create_batch(s, c["doc"], batch_type=BT.FOLLOW_UP, actor=actor,
                                 redo_attempted=BT.default_redo_attempted(BT.FOLLOW_UP))
         return {**common, "_batch_districts": batch_districts}
@@ -216,7 +277,8 @@ def compose_zero_yield(batch_id: str, *, actor: str = "ian", session=None, dry_r
         out.pop("_batch_districts", None)
         return out
 
-    gdb.init_precious_schema()
+    if district_id is None:  # Gate@5 already runs inside the initialized console.
+        gdb.init_precious_schema()
     with gdb.session_scope() as s:
         out = _work(s)
     batch_districts = out.pop("_batch_districts", None)

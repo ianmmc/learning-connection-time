@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T10:24:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4083,7 +4083,7 @@ requirements:
       - "Derivation: family-merged majority host (www stripped, observed-ancestor folding only — no registrable-domain guessing), >=40% share AND >=3 distinct schools, full raw+merged tally receipt in discovery.json"
       - "discovered_domain rows are human-confirmed only (propose-with-evidence), git-twinned, and never modify NCES/lea_info"
       - "Escalation ladders (PR 3b; DIAGNOSIS-keyed since #719/PR #726), position always DERIVED from ever-approved follow-up history (batch_store.followup_rounds), never a stored counter, exhaustion + widening both counting SCOPE-PURE rounds (batch_store.ladder_exhausted(rounds, has_domain): domain ladder >=3 domain rounds, geo ladder >=2 geo rounds — the ONE predicate both composers share): a district WITH a usable scoping domain (usable_scoping_domains, dual-source) always composes DOMAIN-scoped, widening on >=1 prior domain round; geo is only for domain-less districts (5->1 zero-yield: domain-having -> domain+widened, domain-less -> geo+standard -> geo+widened; a geo compose for a domain-having district is UNREPRESENTABLE — build_followup_batch refuses loudly). 7->1 scope-splits the compose into up to two scope-pure batches, each directive's executed_ref = its district's batch, one transaction; 100% no-scoping-domain refusal at Stage 2 surfaces as a loud batch outcome + durable state_event note, never a quiet manual_flag_all"
-      - "Escalation batches are DRAFTS at gate@1, never auto-flowed; the pool-drained moment auto-advances the policy exactly one step (domain_only -> geo_for_blank, event-logged + twin) with a console notice; geo_interleaved draws scope per batch, seeded and weighted by the blank-vs-domained pools, the draw recorded in batch meta"
+      - "Escalation batches are DRAFTS at gate@1, never auto-flowed. At gate@5, entry into zero-yield automatically composes a separate single-district follow-up draft; the cross-batch zero-yield queue offers the same action individually or in bulk without duplicating pending drafts (#917). The pool-drained moment auto-advances the policy exactly one step (domain_only -> geo_for_blank, event-logged + twin) with a console notice; geo_interleaved draws scope per batch, seeded and weighted by the blank-vs-domained pools, the draw recorded in batch meta"
     tests:
       - tests/test_discovery_geo_foundation.py
       - tests/test_discovery_geo_wiring.py

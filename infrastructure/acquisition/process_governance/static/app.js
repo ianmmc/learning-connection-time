@@ -140,7 +140,9 @@ async function loadTree() {   // (name kept: splitRecord + initial boot call it)
   const list = document.createElement("div"); list.id = "s5-list";
   data.groups.forEach((g) => list.appendChild(renderGroup(g, data.group_by)));
   if (!data.groups.length) list.innerHTML = `<div class="empty">No districts match.</div>`;
+  list.insertAdjacentHTML("afterbegin", '<details id="zero-yield"></details>');
   tree.appendChild(list);
+  refreshZeroYield();
   // #518: the capture-fidelity triage consumer, at the gate the reviewer labels from (mounted
   // once — loadTree re-runs on every show/filter and must not stack panels).
   if (window.fidelityTriagePanel && !tree.querySelector('[data-feat="fidelity-triage-panel"]')) {
@@ -149,6 +151,39 @@ async function loadTree() {   // (name kept: splitRecord + initial boot call it)
   refreshProgress();
 }
 window.loadStage5 = loadTree;   // gate1.js re-fetches on view-show
+
+async function refreshZeroYield(queue = $("#zero-yield")) {
+  if (!queue) return;
+  const { api, postJSON, currentActor } = window.LCT;
+  const url = "/api/stage5/zero-yield";
+  async function escalate(ids) {
+    try {
+      const results = await api(url + "?actor=" + encodeURIComponent(currentActor()), postJSON(ids));
+      alert(Object.entries(results).map(([id, msg]) => id + ": " + msg).join("\n"));
+      await refreshZeroYield(queue);
+    } catch (e) { alert(e.message); }
+  }
+  try {
+    const rows = await api(url);
+    if (!queue.isConnected) return;
+    const ready = rows.filter(d => !d.status).map(d => d.district_id);
+    queue.innerHTML = `<summary>Zero-yield districts (${rows.length})</summary>
+      <button class="btn btn-secondary" ${ready.length ? "" : "disabled"}>Escalate all to gate@1</button>`;
+    $("button", queue).onclick = () => escalate(ready);
+    document.querySelectorAll(".district-head .zero-action").forEach(el => el.remove());
+    for (const {district_id: id, name, status} of rows) {
+      const row = queue.appendChild(document.createElement("div"));
+      row.textContent = name + " · " + id + " ";
+      for (const parent of [row, $(`.district-head[data-did="${CSS.escape(id)}"]`)].filter(Boolean)) {
+        const btn = parent.appendChild(document.createElement("button"));
+        btn.className = "btn btn-ghost zero-action";
+        btn.disabled = Boolean(status);
+        btn.textContent = status || "Escalate";
+        btn.onclick = e => { e.stopPropagation(); escalate([id]); };
+      }
+    }
+  } catch (e) { queue.textContent = "Zero-yield queue unavailable: " + e.message; }
+}
 
 // ----------------------------- controls -----------------------------
 function renderControls(data) {
@@ -254,6 +289,7 @@ function attnChips(reasons, score) {
 function renderDistrict(d) {
   const wrap = document.createElement("div"); wrap.className = "district";
   const head = document.createElement("div"); head.className = "district-head";
+  head.dataset.did = d.district_id;
   const nces = d.nces_school_count != null ? ` · ${d.nces_school_count} sch` : "";
   const enr = d.enrollment_k12 ? ` · ${d.enrollment_k12.toLocaleString()} enr` : "";
   const flagged = d.n_flagged ? ` <span class="dist-flag" title="${d.n_flagged} open follow-up flag(s)">⚑${d.n_flagged}</span>` : "";
@@ -1218,6 +1254,7 @@ async function save(status) {
   // update tree dot + progress
   const dot = document.querySelector(`.rec-row[data-rec-key="${CURRENT}"] .status-dot`);
   if (dot) dot.className = `status-dot ${finalStatus}`;
+  refreshZeroYield();
   refreshProgress();
 }
 

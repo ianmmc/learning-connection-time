@@ -227,3 +227,7 @@ call_id  # unused variable (infrastructure/acquisition/stage5_filter/models.py:1
 voter  # unused variable (infrastructure/acquisition/stage5_filter/models.py:151)
 answer  # unused variable (infrastructure/acquisition/stage5_filter/models.py:155)
 booked_cost_usd  # unused variable (infrastructure/acquisition/stage5_filter/models.py:159)
+
+# #917: console routes for the standing zero-yield queue (FastAPI handlers, reached over HTTP).
+filter_zero_yield  # unused function (infrastructure/acquisition/process_governance/server.py:3826)
+escalate_zero_yield  # unused function (infrastructure/acquisition/process_governance/server.py:3832)
