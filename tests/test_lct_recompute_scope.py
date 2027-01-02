@@ -301,6 +301,54 @@ class TestSpedScopeMinutes:
     """#1009: the SPED scopes window the baseline's ratio years at read time, as staff/enrollment are."""
     RATIO = ["2024-25", "2024-25", "2024-25", "2023-24", "2024-25"]   # staff, enrollment, estimate, ratio years
 
+    @pytest.mark.parametrize("elem, middle, vouched, expected", [
+        ("2026-27", "2025-26", None, (360, "state_requirement", None)),  # modal fails
+        ("2026-27", "2026-27", None, (360, "state_requirement", None)),  # all fail
+        ("2026-27", "2025-26", "elementary", (360, "state_requirement", None)),
+        ("2025-26", "2024-25", None, (420, "per_grade_bell", "2025-26")),  # all pass
+        ("2025-26", None, None, (410, "bell_schedule", "2025-26")),  # legacy
+        ("2026-27", None, None, (360, "state_requirement", None)),
+        ("2025-26", "2026-27", None, (365, "per_grade_mixed", "2025-26")),
+        ("2025-26", "2026-27", "middle", (365, "per_grade_mixed", "2025-26")),
+    ])
+    def test_sped_band_window(self, monkeypatch, elem, middle, vouched, expected):
+        def statutory(session, state, band):
+            return {"elementary": 300, "middle": 330, "high": 360}[band], "state_requirement", None
+
+        monkeypatch.setattr(clv, "get_statutory_minutes", statutory)
+        enr = SimpleNamespace(enrollment_grade_1=10, enrollment_grade_2=10, enrollment_grade_9=20)
+        gm = {}
+        base = (410, "bell_schedule", elem)
+        if middle:
+            # Elementary sets the mode; a floating middle band serves half the students.
+            gm = {g: (400, "council_extraction", "gross_bell_to_bell", elem, "elementary", vouched == "elementary")
+                  for g in ("01", "02")}
+            gm["09"] = (440, "council_extraction", "gross_bell_to_bell", middle, "middle", vouched == "middle")
+            base = clv.weighted_scope_minutes(None, "XX", clv.K12_GRADES, enr, gm, self.RATIO[:2], statutory)
+            assert base == (420, "per_grade_bell", elem)
+
+        old = clv.sped_scope_minutes(None, "XX", base, self.RATIO)  # original single-year path
+        result = clv.sped_scope_minutes(None, "XX", base, self.RATIO, gm_map=gm,
+                                        enrollment=enr, get_statutory=statutory)
+        if result[1] != "state_requirement":
+            assert result[2] is not None
+            assert clv.within_blend_window([result[2], *self.RATIO])
+        if expected[1] == "per_grade_mixed":
+            assert old == base
+        else:
+            assert result == old
+        assert result == expected
+
+    def test_sped_default_statutory_lookup(self, monkeypatch):
+        monkeypatch.setattr(clv, "get_statutory_minutes", lambda s, st, band: (330, "state_requirement", None))
+        enr = SimpleNamespace(enrollment_grade_1=10, enrollment_grade_2=10, enrollment_grade_9=20)
+        gm = {g: (400, "council_extraction", "gross_bell_to_bell", "2025-26", "elementary", False)
+              for g in ("01", "02")}
+        gm["09"] = (400, "council_extraction", "gross_bell_to_bell", "2026-27", "middle", False)
+        base = (400, "per_grade_bell", "2025-26")
+        assert clv.sped_scope_minutes(None, "XX", base, self.RATIO, gm_map=gm, enrollment=enr) == (
+            365, "per_grade_mixed", "2025-26")
+
     def test_bell_year_out_of_window_only_with_the_ratio_years_falls_back_to_statutory(self, monkeypatch):
         statutory = (360, "state_requirement", None)
         monkeypatch.setattr(clv, "get_statutory_minutes", lambda s, st, band: statutory)
