@@ -10,6 +10,7 @@ import pytest
 
 from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
+from infrastructure.acquisition.stage9_incorporate import mapping as MAP
 from infrastructure.acquisition.stage8_aggregate import rereview
 from infrastructure.acquisition.stage9_incorporate.provenance import collect_schools_sampled
 
@@ -24,7 +25,95 @@ def _fact(band, school, gross, *, rec_key=None, status="accepted", ext=1, models
             "rec_key": rec_key or f"D:{school}"}
 
 
+def _roster(band, names):
+    return {band: {"total": len(names), "by_source": {"level_clean": len(names)},
+                   "schools": names, "slot_recs": [
+                       {"school_id": str(i), "name": name, "source": "level_clean"}
+                       for i, name in enumerate(names)]}}
+
+
 class TestBandClaimAndSampling:
+    def test_extras_do_not_supply_plurality_or_inflate_coverage(self):
+        acc = [_fact("elementary", s, 400) for s in ("oak", "birch", "cedar")]
+        kw = dict(merged_accepted=acc, merged_unresolved=[], nces_total=2,
+                  nces_by_level={"Elementary": 2}, schools_by_band={})
+        out = CA.build_closing_argument("D", **kw, band_rosters=_roster("elementary", ["oak", "maple"]))
+        el = out["bands"]["elementary"]
+        assert len(el["schools"]) == 3 and len(el["slot_extras"]) == 2
+        assert el["sampling"]["n_sampled"] == 1
+        assert el["sampling"]["coverage"] == 0.5
+        assert not el["satisfied"]["satisfied"]
+        assert CA.fingerprint(out) == CA.fingerprint(CA.build_closing_argument("D", **kw))
+
+    def test_missing_roster_is_not_zero_matches(self):
+        acc = [_fact("elementary", s, 400) for s in ("oak", "maple", "all elementary schools")]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=4,
+            nces_by_level={"Elementary": 4}, schools_by_band={}, band_rosters=None)
+        el = out["bands"]["elementary"]
+        assert el["sampling"]["n_sampled"] == 3
+        assert CA.min_band_coverage(out) == 0.75
+        assert el["sampling"]["plurality_share"] == 1.0
+        assert el["satisfied"]["basis"] == "plurality"
+
+    def test_tie_keeps_largest_group_share(self):
+        acc = [_fact("middle", name, gross) for name, gross in
+               zip("abcd", [400, 400, 390, 390])]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=4,
+            nces_by_level={"Middle": 4}, schools_by_band={}, band_rosters=None)
+        mid = out["bands"]["middle"]
+        assert mid["gross_minutes"] == 395 and mid["method"] == "mean_tiebreak"
+        # The mean is a fallback no school has to run; the share stays the largest group's (as on main).
+        assert mid["sampling"]["plurality_share"] == 0.5
+
+    def test_frozen_votes_preserve_veto_and_confidence(self):
+        acc = [_fact("middle", f"m{i}", g) for i, g in enumerate([400] * 5 + [390])]
+        acc += [_fact("middle", f"x{i}", 390) for i in range(3)]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=12,
+            nces_by_level={"Middle": 12}, schools_by_band={},
+            band_rosters=_roster("middle", [f"m{i}" for i in range(12)]))
+        frozen = json.loads(json.dumps(out))
+        mid = frozen["bands"]["middle"]
+        assert MAP.plan_writes(frozen)[0].confidence == "medium"
+        stats = SP.with_all_votes(mid["slot_stats"] | mid["sampling"], mid["schools"])
+        assert stats["all_votes_share"] == 5 / 9
+        assert SP.band_satisfied(stats, None, []) == mid["satisfied"]
+
+    @pytest.mark.parametrize("matched, extras, claim, share", [
+        ([390] * 3, [420] * 4, 420, 0.0),
+        # A tie reports the largest group over ALL votes (3/6), never the matched-only 3/3.
+        ([400] * 3, [390] * 3, 395, 0.5),
+        # Filtering dissent must not turn 5/9 or 4/7 into a new certification.
+        ([400] * 5 + [390], [390] * 3, 400, 0.833),
+        ([400] * 3 + [390] * 2, [400, 390], 400, 0.6),
+    ])
+    def test_filtering_cannot_create_plurality(self, matched, extras, claim, share):
+        acc = [_fact("middle", f"m{i}", g) for i, g in enumerate(matched)]
+        acc += [_fact("middle", f"x{i}", g) for i, g in enumerate(extras)]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=12,
+            nces_by_level={"Middle": 12}, schools_by_band={},
+            band_rosters=_roster("middle", [f"m{i}" for i in range(12)]))
+        mid = out["bands"]["middle"]
+        assert mid["gross_minutes"] == claim
+        assert not mid["satisfied"]["satisfied"]
+        assert mid["sampling"]["plurality_share"] == share
+
+    def test_plurality_share_uses_only_matched_grosses(self):
+        acc = [_fact("elementary", name, gross) for name, gross in
+               zip("abcdefgh", [400, 400, 390, 390, 400, 400, 400, 400])]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=8,
+            nces_by_level={"Elementary": 8}, schools_by_band={},
+            band_rosters=_roster("elementary", list("abcdijkl")))
+        el = out["bands"]["elementary"]
+        assert el["gross_minutes"] == 400
+        assert el["sampling"]["n_sampled"] == 4
+        assert el["sampling"]["plurality_share"] == 0.5
+        assert not el["satisfied"]["satisfied"]
+
     def test_modal_value_and_plurality(self):
         # elementary: three schools at 400, one at 390 -> mode 400, plurality 3/4
         acc = [_fact("elementary", s, 400) for s in ("a", "b", "c")] + [_fact("elementary", "d", 390)]
@@ -388,14 +477,23 @@ class TestHumanAddedFacts:
                 "source_url": url, "reason": "elementary table unreadable by council",
                 "actor": "ian", "created_at": "2026-07-14T00:00:00Z"}
 
+    def test_only_roster_matched_hand_adds_count_for_plurality(self):
+        adds = [self._ha("elementary", name, "08:45", "15:10") for name in "abcdefg"]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=[], human_added=adds,
+            band_rosters=_roster("elementary", list("abhijk")), **self.KW)
+        el = out["bands"]["elementary"]
+        assert len(el["schools"]) == 7
+        assert el["sampling"]["n_sampled"] == 2
+        assert not el["satisfied"]["satisfied"]
     def test_hand_add_before_and_after_rediscovery(self):
         acc = [_fact("elementary", "Maple", 420), _fact("middle", "Oak", 410)]
         ha = self._ha("elementary", "Oak", "08:00", "14:00")
         before = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
         # Same name in a different band must not change even the serialized receipt. Re-measured
-        # after #1220 added the two dropped-unresolved audit keys (both empty here).
+        # for #1222 (sampling key order) and #1220 (two dropped-unresolved audit keys, empty here).
         assert hashlib.sha256(json.dumps(before).encode()).hexdigest() == (
-            "dfb7668fad67c596ec58bfe015f43bcfa2a6f270048249426a22d0a625b55671")
+            "8835ed55da4f503657bdb12b2491effa17e505ffde1ce2c6dab2583222a03c10")
         # Hand-added times are part of the fingerprint since #1416.
         assert CA.fingerprint(before) == "1d0b129179a38c40"
 
@@ -404,7 +502,7 @@ class TestHumanAddedFacts:
         b = after["bands"]["elementary"]
         assert b["gross_minutes"] == 390
         assert b["sampling"]["n_sampled"] == 2
-        assert b["sampling"]["plurality_share"] == 0.5
+        assert b["sampling"]["plurality_share"] == 0.5  # a tie keeps the largest group's share
         assert not b["satisfied"]["satisfied"]
         assert b["schools"][:-1] == before["bands"]["elementary"]["schools"]
         council = b["schools"][-1]
@@ -561,19 +659,20 @@ class TestBandRosterDenominator:
     """#253 Part B: the live band-SERVING denominator replaces the clean-LEVEL count when the
     roster is supplied; the LEVEL count stays alongside for continuity + fallback."""
 
-    _ROSTERS = {"middle": {"total": 9, "by_source": {"level_clean": 2, "grade_span": 7},
-                           "schools": ["Ortiz Middle", "Milagro Middle", "Gonzales K8"]},
-                "_unattributed": [], "_year": "2024_25"}
+    _ROSTERS = _roster("middle", ["milagro", "ortiz", "gonzales", "river", "oak",
+                                 "elm", "pine", "ash", "maple"])
+    _ROSTERS["middle"]["by_source"] = {"level_clean": 2, "grade_span": 7}
+    _ROSTERS["_year"] = "2024_25"
 
     def test_roster_denominator_replaces_level_count(self):
-        # the Santa Fe signature: 4 sampled, LEVEL says 2 (200%), the serving roster says 9
+        # Santa Fe: combined-scope votes do not add two more roster schools.
         acc = [_fact("middle", s, 445) for s in ("milagro", "ortiz", "k8 schools", "milagro and ortiz schools")]
         out = CA.build_closing_argument(
             "D", merged_accepted=acc, merged_unresolved=[], nces_total=25,
             nces_by_level={"Middle": 2}, schools_by_band={}, band_rosters=self._ROSTERS)
         s = out["bands"]["middle"]["sampling"]
         assert s["n_total"] == 9 and s["n_total_level_only"] == 2
-        assert s["coverage"] == round(4 / 9, 3)          # not 2.0
+        assert s["n_sampled"] == 2 and s["coverage"] == round(2 / 9, 3)
         assert s["denominator"]["source"] == "band_roster"
         assert s["denominator"]["by_source"] == {"level_clean": 2, "grade_span": 7}
         assert s["denominator"]["nces_year"] == "2024_25"
@@ -915,6 +1014,21 @@ class TestSlotSpine499:
         assert by_id["002"]["slot_state"] == "unfilled" and by_id["002"]["is_charter"] == "Yes"
         assert out["negative_space"]["unheard_slots"] == {"elementary": 1}
 
+    def test_sampling_counts_assignments_but_not_confirmed_extras(self):
+        acc = [_fact("elementary", s, 400) for s in ("oak", "birch", "cedar")]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=2,
+            nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=self._rosters(),
+            slot_assignments=[
+                {"band": "elementary", "norm_school_fact": "birch",
+                 "disposition": "assign", "roster_school_id": "002"},
+                {"band": "elementary", "norm_school_fact": "cedar",
+                 "disposition": "confirm_extra"}])
+        el = out["bands"]["elementary"]
+        assert el["slot_stats"]["n_filled"] == 3
+        assert el["sampling"]["n_sampled"] == el["sampling"]["n_total"] == 2
+        assert el["sampling"]["coverage"] == 1.0
+
     def test_excluded_fact_does_not_fill_a_slot(self):
         acc = [_fact("elementary", "oak", 400), _fact("elementary", "maple", 400)]
         excl = [{"band": "elementary", "school": "maple", "reason": "reconfigured", "actor": "ian",
@@ -1016,8 +1130,9 @@ class TestSlotSpine499:
         assert bf["kind"] == "group_descriptor" and bf["gross"] == 400
         assert bf["projection"]["n_projected"] == 2            # maple + birch covered, not observed
         assert el["slot_stats"]["n_filled"] == 1               # oak observed directly
-        # the band fact voted ONCE: n_sampled counts it as one school row, not per-slot
-        assert el["sampling"]["n_sampled"] == 2
+        # The blanket projects coverage but is not itself a matched school.
+        assert el["sampling"]["n_sampled"] == 1
+        assert el["satisfied"]["basis"] == "coverage"
         # its name is band-grain, not an unmatched extra
         assert el["slot_extras"] == []
 
@@ -1037,7 +1152,7 @@ class TestSlotSpine499:
         confs = out["negative_space"]["slot_conflicts"]
         assert len(confs) == 3                                  # each direct slot vs the blanket
         assert all(c["band_fact_gross"] == 380 and c["direct_gross"] == 400 for c in confs)
-        # mode 400 over 4 votes (3 direct + blanket 380): plurality 0.75, n_sampled 4 → rung (a)
+        # All three direct matches support 400; the blanket is not a fourth match.
         assert all(c["rung"] == "sample_sufficiency" and c["leans"] == "direct" for c in confs)
 
     def test_no_dispositions_fingerprint_is_backward_compatible(self):
@@ -1260,18 +1375,20 @@ class TestFingerprintGoldenHash:
         # REQ-149: bands[b].satisfied rides in the artifact (and thus every receipt) WITH its
         # thresholds; a 3-school unanimous band satisfies on the plurality arm even with a thin
         # roster reach.
-        _rosters = TestSlotSpine499()._rosters
         acc = [_fact("elementary", s, 400) for s in ("oak", "birch", "cedar")]
         out = CA.build_closing_argument(
             "D", merged_accepted=acc, merged_unresolved=[], nces_total=8,
-            nces_by_level={"Elementary": 8}, schools_by_band={}, band_rosters=_rosters())
+            nces_by_level={"Elementary": 8}, schools_by_band={},
+            band_rosters=_roster("elementary", ["oak", "birch", "cedar", "elm", "ash", "pine"]))
         sat = out["bands"]["elementary"]["satisfied"]
         assert sat["satisfied"] is True and sat["basis"] == "plurality"
         assert sat["thresholds"]["min_coverage"] == 0.6
         # and it stays OUT of the fingerprint (a signal, not a determination)
         no_sat = CA.build_closing_argument(
             "D", merged_accepted=acc, merged_unresolved=[], nces_total=8,
-            nces_by_level={"Elementary": 8}, schools_by_band={})
+            nces_by_level={"Elementary": 8}, schools_by_band={},
+            band_rosters=TestSlotSpine499()._rosters())
+        assert not no_sat["bands"]["elementary"]["satisfied"]["satisfied"]
         assert CA.fingerprint(out) == CA.fingerprint(no_sat)
 
     def test_plurality_boundary_uses_unrounded_share_1341(self):
@@ -1282,56 +1399,46 @@ class TestFingerprintGoldenHash:
             return ([_fact("elementary", f"m{i}", 400) for i in range(n_mode)]
                     + [_fact("elementary", f"o{i}", 390) for i in range(n_other)])
 
+        roster = _roster("elementary", [f"{p}{i}" for p in "mo" for i in range(500)])
         below = CA.build_closing_argument(
             "D", merged_accepted=_band_schools(241, 161), merged_unresolved=[],
-            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={})
+            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={}, band_rosters=roster)
         assert below["bands"]["elementary"]["sampling"]["plurality_share"] == 0.6
         assert below["bands"]["elementary"]["satisfied"]["satisfied"] is False
 
         exact = CA.build_closing_argument(
             "D", merged_accepted=_band_schools(240, 160), merged_unresolved=[],
-            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={})
+            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={}, band_rosters=roster)
         assert exact["bands"]["elementary"]["sampling"]["plurality_share"] == 0.6
         assert exact["bands"]["elementary"]["satisfied"]["satisfied"] is True
         assert exact["bands"]["elementary"]["satisfied"]["basis"] == "plurality"
 
         above = CA.build_closing_argument(
             "D", merged_accepted=_band_schools(242, 161), merged_unresolved=[],
-            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={})
+            nces_total=1000, nces_by_level={"Elementary": 1000}, schools_by_band={}, band_rosters=roster)
         assert above["bands"]["elementary"]["sampling"]["plurality_share"] == 0.6
         assert above["bands"]["elementary"]["satisfied"]["satisfied"] is True
         assert above["bands"]["elementary"]["satisfied"]["basis"] == "plurality"
 
         # Conflict ladder rung (a) through build_closing_argument also compares unrounded:
-        # 241 mode schools (400) + 160 other (390) + 1 blanket (380) = 402 total -> 241/402 < 0.60.
-        roster = {"elementary": {"total": 1000, "by_source": {"level_clean": 1000},
-                                 "slot_recs": [{"school_id": "001", "name": "Oak Elementary",
-                                                "gslo": "KG", "gshi": "05", "is_charter": "No",
-                                                "source": "level_clean"}]},
-                  "_year": "2024_25", "_unattributed": [], "_level_overrides": []}
-        bf_fact = _fact("elementary", "all elementary schools", 380)
-        acc = ([_fact("elementary", "oak", 400)]
-               + [_fact("elementary", f"m{i}", 400) for i in range(240)]
-               + [_fact("elementary", f"o{i}", 390) for i in range(160)]
-               + [bf_fact])
+        # The blanket pushes all votes above threshold, but matched support is 241/402.
+        acc = _band_schools(241, 161) + [_fact("elementary", "all elementary schools", 400)]
         conflict_out = CA.build_closing_argument(
             "D", merged_accepted=acc, merged_unresolved=[], nces_total=1000,
             nces_by_level={"Elementary": 1000}, schools_by_band={}, band_rosters=roster)
         assert conflict_out["bands"]["elementary"]["sampling"]["plurality_share"] == 0.6
         conflicts = conflict_out["negative_space"]["slot_conflicts"]
-        assert len(conflicts) == 1 and conflicts[0]["rung"] == "unresolved"
+        assert len(conflicts) == 161 and all(c["rung"] == "unresolved" for c in conflicts)
 
-        # Conflict note percentage matches band panel on 17/19 (raw 0.8947... -> stored 0.895 -> 90%).
-        acc_17_19 = ([_fact("elementary", "oak", 400)]
-                     + [_fact("elementary", f"m{i}", 400) for i in range(16)]
-                     + [_fact("elementary", "other", 390), bf_fact])
+        # 17/19 matched, not 17/20 including the blanket; panel and advice round alike.
+        acc_17_19 = _band_schools(17, 2) + [_fact("elementary", "all elementary schools", 390)]
         out_17_19 = CA.build_closing_argument(
-            "D", merged_accepted=acc_17_19, merged_unresolved=[], nces_total=100,
-            nces_by_level={"Elementary": 100}, schools_by_band={}, band_rosters=roster)
+            "D", merged_accepted=acc_17_19, merged_unresolved=[], nces_total=1000,
+            nces_by_level={"Elementary": 1000}, schools_by_band={}, band_rosters=roster)
         assert out_17_19["bands"]["elementary"]["sampling"]["plurality_share"] == 0.895
         c_17_19 = out_17_19["negative_space"]["slot_conflicts"]
-        assert len(c_17_19) == 1 and c_17_19[0]["rung"] == "sample_sufficiency"
-        assert "plurality 90%" in c_17_19[0]["note"]
+        assert len(c_17_19) == 17 and c_17_19[0]["rung"] == "sample_sufficiency"
+        assert "n=19, plurality 90%" in c_17_19[0]["note"]
 
         # Frozen receipt's schools list retains excluded rows while sampling.plurality_share
         # excludes them; SP.plurality_share on the receipt list must ignore excluded rows too.
@@ -1345,6 +1452,8 @@ class TestFingerprintGoldenHash:
         band_schools = excl_out["bands"]["elementary"]["schools"]
         assert len(band_schools) == 5
         assert sum(1 for s in band_schools if s.get("excluded")) == 1
+        # Striking the third 400 creates a tie: the share stays the largest group's half.
+        assert excl_out["bands"]["elementary"]["gross_minutes"] == 395
         assert excl_out["bands"]["elementary"]["sampling"]["plurality_share"] == 0.5
         assert SP.plurality_share(band_schools) == 0.5
 

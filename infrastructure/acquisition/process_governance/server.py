@@ -44,6 +44,7 @@ from infrastructure.acquisition.stage5_filter import exploration_live as EAL  # 
 from infrastructure.acquisition.process_governance import gate_calibration as GCAL  # noqa: E402  (console→calibration vocab)
 from infrastructure.utilities import school_year as SY                      # noqa: E402  (calendar vocabulary — NOT the LCT DB; see pyproject importlinter note)
 from infrastructure.acquisition.common import school_sampling as SS_SAMPLING  # noqa: E402  (latest NCES vintage + criteria text — Settings Exclusions view)
+from infrastructure.acquisition.common import slot_spine as SP  # noqa: E402
 from infrastructure.acquisition.common import school_sampling as SS         # noqa: E402  (add-school candidate lookup)
 from infrastructure.acquisition.stage1_queue import queue_batch as Q1       # noqa: E402  (build/persist a batch — REQ-102)
 from infrastructure.acquisition.stage1_queue import batch_store as BSTORE   # noqa: E402  (the batch working store)
@@ -3083,6 +3084,10 @@ def aggregate_district_detail(district_id: str):
         fp = CA8.fingerprint(ca)
         status = APV8.decision_status(con, district_id, current_fingerprint=fp)
         inc, routing, delta = _gate8_decision_extras(con, district_id, status, fp, ca)
+        # Display only: the approval receipt already freezes the votes.
+        for band in ca["bands"].values():
+            if band.get("sampling"):
+                band["sampling"] = SP.with_all_votes(band["sampling"], band.get("schools"))
         return {"closing_argument": ca, "decision": status, "fingerprint": fp,
                 "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta}
 
