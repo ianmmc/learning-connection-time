@@ -248,9 +248,14 @@ def test_contamination_sees_the_full_live_roster_at_gate7(monkeypatch):
 
 # ------------------------------- request review (the mutation) -------------------------------
 def test_review_approve_updates(monkeypatch):
-    # the UPDATE now RETURNs the row's identity (#218: feeds the gate@7 calibration hook — the
-    # follow-on extraction/district lookups + calibration INSERT drain the mock's empty defaults)
-    _use(monkeypatch, _Con([_Result(rows=[{"district_id": "D1", "band": "high", "handoff_hash": "h"}])]))
+    # #1420: open-producing reviews resolve district_id + acquire the district xact lock before UPDATE.
+    # The UPDATE RETURNs the row's identity (#218: feeds the gate@7 calibration hook — the
+    # follow-on extraction/district lookups + calibration INSERT drain the mock's empty defaults).
+    _use(monkeypatch, _Con([
+        _Result(scalar="D1"),
+        _Result(),
+        _Result(rows=[{"district_id": "D1", "band": "high", "handoff_hash": "h"}]),
+    ]))
     r = client.post("/api/extract/request/9", json={"status": "approved", "actor": "ian", "note": "go"})
     assert r.status_code == 200 and r.json() == {"request_id": 9, "status": "approved"}
 
@@ -270,7 +275,7 @@ def test_review_executed_is_terminal_409(monkeypatch):
     """#135: an 'executed' directive must never be reopened/re-approved — the depth guard counts
     rows whose CURRENT status is executed, so a reopen would decrement the safety counter and allow
     unlimited paid re-fires. rowcount=0 + current status 'executed' -> 409, not a silent flip."""
-    _use(monkeypatch, _Con([_Result(rowcount=0), _Result(scalar="executed")]))
+    _use(monkeypatch, _Con([_Result(scalar="D1"), _Result(), _Result(rowcount=0), _Result(scalar="executed")]))
     r = client.post("/api/extract/request/7", json={"status": "pending"})
     assert r.status_code == 409 and "terminal" in r.json()["detail"]
 
@@ -401,14 +406,22 @@ def test_reopening_a_withdrawn_request_reruns_the_premise_check(monkeypatch):
     """#240 review: a Reopen (status->pending) must re-run the #233 premise check — if the gap is
     still satisfied the row re-withdraws immediately with a fresh note (no silent resurrection of
     already-done work); if the gap genuinely re-opened, it stays pending."""
-    _use(monkeypatch, _Con([_Result(rows=[{"district_id": "D1", "band": None, "handoff_hash": "h"}])]))
+    _use(monkeypatch, _Con([
+        _Result(scalar="D1"),
+        _Result(),
+        _Result(rows=[{"district_id": "D1", "band": None, "handoff_hash": "h"}]),
+    ]))
     monkeypatch.setattr(SRV.R7, "withdraw_satisfied_requests",
                         lambda con, did: [(9, "auto-withdrawn: band 'high' still covered (#233)")])
     r = client.post("/api/extract/request/9", json={"status": "pending", "actor": "ian"})
     body = r.json()
     assert body["status"] == "withdrawn" and body["rewithdrawn"] is True
     # ... and when the premise NO LONGER holds, the reopen sticks
-    _use(monkeypatch, _Con([_Result(rows=[{"district_id": "D1", "band": None, "handoff_hash": "h"}])]))
+    _use(monkeypatch, _Con([
+        _Result(scalar="D1"),
+        _Result(),
+        _Result(rows=[{"district_id": "D1", "band": None, "handoff_hash": "h"}]),
+    ]))
     monkeypatch.setattr(SRV.R7, "withdraw_satisfied_requests", lambda con, did: [])
     r2 = client.post("/api/extract/request/9", json={"status": "pending", "actor": "ian"})
     assert r2.json() == {"request_id": 9, "status": "pending"}

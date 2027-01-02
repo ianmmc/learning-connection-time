@@ -16,6 +16,7 @@ import json
 from sqlalchemy import text
 
 from infrastructure.acquisition.common import district_status as DS
+from infrastructure.acquisition.common import extraction_requests as ERQ
 from infrastructure.acquisition.common.timeutil import utcnow
 from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
 # Register the precious Stage8Approval model on gdb.Base as a side effect of importing THIS module —
@@ -28,12 +29,19 @@ from infrastructure.acquisition.stage8_aggregate import models as _M8  # noqa: F
 DISPOSITIONS = ("approved", "sent_back")
 
 
+class OpenEvidenceRequestError(RuntimeError):
+    """Raised when a gate@8 approval is attempted while gate@7 still has open evidence requests (#1420)."""
+    def __init__(self, district_id: str, open_requests: list[dict]):
+        super().__init__(ERQ.format_open_requests_message(district_id, open_requests))
+
+
 def record_decision(con, closing_argument, *, disposition, actor="ian", reason=None,
                     name="", state=None):
     """Record a gate@8 decision on a whole district (§2e per-district grain). Freezes `closing_argument`
     as the receipt + its fingerprint. `disposition` ∈ DISPOSITIONS; a 'sent_back' REQUIRES a reason (why
     the picture isn't publishable — the reason IS the routing instruction the human then executes 8→1
-    or 8→6 at the gate, #689). Writes the precious row + a state_event.
+    or 8→6 at the gate, #689). Refuses 'approved' while gate@7 has open evidence requests (#1420);
+    'sent_back' stays allowed. Writes the precious row + a state_event.
     Returns the new approval_id. The caller commits (and backs up the tracked JSON), matching gate_mode."""
     if disposition not in DISPOSITIONS:
         raise ValueError(f"disposition must be one of {DISPOSITIONS} (got {disposition!r})")
@@ -43,6 +51,17 @@ def record_decision(con, closing_argument, *, disposition, actor="ian", reason=N
         raise ValueError("Re-enter invalid clocks before approving this district")
 
     did = closing_argument["district_id"]
+    if disposition == "approved":
+        # Serialize with concurrent request-opening writers (detection, gate@7 reopen/re-approve)
+        # so an open request cannot commit between this check and the INSERT below (#1420). Flush
+        # pending ORM work under the lock so autoflush=False callers cannot approve over their own
+        # queued ExtractionRequest insert.
+        ERQ.lock_district_requests(con, did)
+        if hasattr(con, "flush"):
+            con.flush()
+        open_reqs = ERQ.open_requests_for_district(con, did)
+        if open_reqs:
+            raise OpenEvidenceRequestError(did, open_reqs)
     fp = CA.fingerprint(closing_argument)
     now = utcnow()
     approval_id = con.execute(text(

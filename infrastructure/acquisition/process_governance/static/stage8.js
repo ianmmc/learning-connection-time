@@ -113,7 +113,7 @@
     return `
       ${renderHeader(ca, dec, x.incorporation)}
       ${renderRereviewDelta(dec, x.rereview_delta)}
-      ${renderVerdict(dec)}
+      ${renderVerdict(dec, x.open_requests)}
       ${renderSendBackRoute(dec, x.send_back_routing)}
       <div class="s8-bands">${order.map((b) => renderBand(b, bands[b])).join("") || `<div class="empty">No accepted band facts.</div>`}</div>
       ${renderDenominatorCriteria((ca.provenance || {}).denominator)}
@@ -161,11 +161,27 @@
   }
 
   // F6 — the verdict controls
-  function renderVerdict(dec) {
-    const approvedNote = dec.is_approved
-      ? `<span class="s8-note">Approved — Stage 9 writes all bands (the badge above says whether it did).</span>` : "";
+  function renderVerdict(dec, openRequests) {
+    const open = Array.isArray(openRequests) ? openRequests : [];
+    const prevApproved = Boolean(dec.is_approved);
+    // #1420: server-computed open gate@7 requests — approval is refused until they are resolved.
+    const openBlock = open.length ? `
+      <div class="s8-open-reqs" data-feat="open-requests-block">
+        <span class="badge badge-warn">${prevApproved ? "new approval blocked" : "approval blocked"} — ${open.length} open gate@7 request${open.length === 1 ? "" : "s"}</span>
+        <ul>${open.map((r) => {
+          const detail = r.band || (r.target && r.target !== CURRENT ? r.target : "");
+          return `<li><strong>#${esc(r.request_id)}</strong> (${esc(r.route)}, ${esc(r.status)}${detail ? ", " + esc(detail) : ""})${r.reason ? ` — ${esc(r.reason)}` : ""}</li>`;
+        }).join("")}</ul>
+        <p class="s8-note">Resolve open gate@7 evidence requests before approving this district. Send-back remains available.</p>
+      </div>` : "";
+    const approvedNote = prevApproved
+      ? (open.length
+        ? `<span class="s8-note">Previously approved. New approval is blocked until these requests are resolved.</span>`
+        : `<span class="s8-note">Approved — Stage 9 writes all bands (the badge above says whether it did).</span>`)
+      : "";
     return `<div class="s8-verdict" data-feat="verdict">
-      <button class="btn btn-primary" data-decide="approved">Approve district → Stage 9</button>
+      ${openBlock}
+      <button class="btn btn-primary" data-decide="approved"${open.length ? ' disabled title="Resolve open gate@7 evidence requests first"' : ""}>Approve district → Stage 9</button>
       <button class="btn" data-decide="sent_back">Send back (needs a reason)</button>
       ${approvedNote}
       <p class="s8-note">All-or-nothing at the district (§2e): approval publishes every band together; an unsatisfied band means send it back.</p>
@@ -695,7 +711,7 @@
     } catch (e) {
       alert("Decision failed: " + e.message);
       // await (#337): fire-and-forget left an unhandled rejection if the reload itself failed
-      if (String(e.message).startsWith("409")) await openDistrict(did);   // facts moved — reload the picture
+      if (String(e.message).startsWith("409")) await openDistrict(did);   // facts moved or open gate@7 request — reload
       return;
     }
     await loadDistricts();

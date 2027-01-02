@@ -22,6 +22,10 @@ detection is still valid and is exactly how we test this logic against a known c
 """
 from __future__ import annotations
 
+from infrastructure.acquisition.common.extraction_requests import (  # noqa: F401
+    OPEN_STATUSES,
+    OPEN_STATUSES_SQL,
+)
 from infrastructure.acquisition.common.model_families import (
     DEGRADED_JUDGE_UNAVAILABLE, DEGRADED_LOOPED, DEGRADED_OVERFLOW, DEGRADED_TRANSIENT, DEGRADED_TRUNCATED,
     DEGRADED_UNAVAILABLE,
@@ -35,11 +39,8 @@ ROUTE_RECAPTURE = "7->3"    # recapture the URL (no alternate rep)
 ROUTE_REDISCOVER = "7->2"   # targeted discovery for a missing band
 ROUTE_ADD_SCHOOLS = "7->1"  # follow-up batch adding specific schools
 
-# The statuses under which a directive is OPEN (a human can still action it) — the ONE definition
-# (PR #240 review: this pair was previously spelled inline six times across three files). The _SQL
-# form is for inlining into raw text() queries (module constant, never user input).
-OPEN_STATUSES = ("pending", "approved")
-OPEN_STATUSES_SQL = "(" + ", ".join(f"'{s}'" for s in OPEN_STATUSES) + ")"
+# OPEN_STATUSES / OPEN_STATUSES_SQL live in common/extraction_requests.py (the ONE definition,
+# re-exported above so stage7 and stage8 share it without violating stage independence, #1420).
 
 # #694 x #696: how many span-only (outside-Stage-1-pool) schools a band-gap directive may name as
 # assumption-check targets — bounded by design (the #696 settlement: the pool is what follow-up

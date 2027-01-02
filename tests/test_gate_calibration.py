@@ -282,7 +282,8 @@ def _decide(monkeypatch, disposition, min_coverage=0.75):
     monkeypatch.setattr(SRV, "_incorporate_after_approval", lambda did, **kw: {"status": "stubbed"})
     calls = []
     monkeypatch.setattr(SRV.CAL, "record_calibration", lambda con, rec: calls.append(rec))
-    _use(monkeypatch, _Con([_Result(rows=[{"name": "Test District", "state": "PA"}])]))
+    # #1420: approval acquires the per-district xact lock before loading facts / reading district meta.
+    _use(monkeypatch, _Con(([_Result()] if disposition == "approved" else []) + [_Result(rows=[{"name": "Test District", "state": "PA"}])]))
     live_fp = SRV.CA8.fingerprint(ca)
     r = _client.post(f"/api/aggregate/decision/D1",
                      json={"disposition": disposition, "expected_fingerprint": live_fp,

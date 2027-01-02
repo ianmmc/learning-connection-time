@@ -33,6 +33,7 @@ from infrastructure.acquisition.stage5_filter import drift                  # no
 from infrastructure.acquisition.common import batch_types as BT             # noqa: E402  (THE batch_type axis + redo lever — epic #617)
 from infrastructure.acquisition.common import benchmark as BM               # noqa: E402  (THE benchmark predicate — epic #617)
 from infrastructure.acquisition.common import db as gdb                     # noqa: E402  (isolated governance Postgres — REQ-103)
+from infrastructure.acquisition.common import extraction_requests as ERQ    # noqa: E402  (THE open gate@7 request predicate — #1420)
 from infrastructure.acquisition.common import model_catalog as MC           # noqa: E402  (#1160 — catalog prefetch before a freeze session)
 from infrastructure.acquisition.common import district_status as DS         # noqa: E402  (state_event log — gate@1 audit events)
 from infrastructure.acquisition.common import receipts as RCPT              # noqa: E402  (per-district audit receipts — REQ-164)
@@ -2797,12 +2798,12 @@ def _request_lineage(con, district_id: str, req: dict, ctx: dict) -> dict | None
                  else f"auto-flow {af['state']}" if af
                  else (b["status"] if b else "batch gone"))
         return {"kind": "batch", "ref": ref, "state": state, "batch_status": b["status"] if b else None}
-    if route == EX.RQ.ROUTE_ALT_REP and status in ("approved", "pending"):
+    if route == EX.RQ.ROUTE_ALT_REP and status in ERQ.OPEN_STATUSES:
         if ctx["maxr"] is not None and ctx["rounds_76"] >= ctx["maxr"]:
             return {"blocked": True, "reason": f"depth guard: {ctx['rounds_76']}/{ctx['maxr']} 7->6 "
                                                f"rounds spent — this alternate-rep re-dispatch can "
                                                f"no longer execute"}
-    if route == EX.RQ.ROUTE_REDISCOVER and status in ("approved", "pending") and ctx["defers"]:
+    if route == EX.RQ.ROUTE_REDISCOVER and status in ERQ.OPEN_STATUSES and ctx["defers"]:
         return {"deferred": True, "reason": f"{ctx['n_unexec_76']} un-executed 7->6 for this district — "
                                             f"compose holds this rediscover until they run (#159)"}
     return None
@@ -3105,12 +3106,14 @@ def aggregate_district_detail(district_id: str):
         fp = CA8.fingerprint(ca)
         status = APV8.decision_status(con, district_id, current_fingerprint=fp)
         inc, routing, delta = _gate8_decision_extras(con, district_id, status, fp, ca)
+        open_reqs = ERQ.open_requests_for_district(con, district_id)
         # Display only: the approval receipt already freezes the votes.
         for band in ca["bands"].values():
             if band.get("sampling"):
                 band["sampling"] = SP.with_all_votes(band["sampling"], band.get("schools"))
         return {"closing_argument": ca, "decision": status, "fingerprint": fp,
-                "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta}
+                "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta,
+                "open_requests": open_reqs}
 
 
 def _clock_input(payload, field):
@@ -3529,6 +3532,11 @@ async def aggregate_decision(district_id: str, payload: dict):
         raise HTTPException(400, "expected_fingerprint is required — send the fingerprint from the "
                                  "district detail view you reviewed")
     with gdb.session_scope() as con:
+        if disposition == "approved":
+            # #1420: take the per-district request lock BEFORE loading the live closing argument
+            # and comparing fingerprints, so waiting on a concurrent Stage-7 writer that commits
+            # new facts cannot approve an already-stale fingerprint.
+            ERQ.lock_district_requests(con, district_id)
         ca = CA8.load_closing_argument(con, district_id)
         if not ca.get("bands"):
             raise HTTPException(400, f"district {district_id} has no accepted facts to decide on")
@@ -3543,6 +3551,8 @@ async def aggregate_decision(district_id: str, payload: dict):
             approval_id = APV8.record_decision(con, ca, disposition=disposition, actor=actor,
                                                reason=reason, name=meta.get("name", ""),
                                                state=meta.get("state"))
+        except APV8.OpenEvidenceRequestError as e:
+            raise HTTPException(409, str(e))
         except ValueError as e:
             raise HTTPException(400, str(e))
         cal = GCAL.gate8_decision_record(
@@ -3577,6 +3587,16 @@ async def extract_request_review(request_id: int, payload: dict):
     if status not in ("approved", "rejected", "pending"):
         raise HTTPException(400, "status must be approved | rejected | pending")
     with gdb.session_scope() as con:
+        if status in ERQ.OPEN_STATUSES:
+            # Resolve district before locking so the advisory lock is always acquired before
+            # any row lock on extraction_request (serializes reopen/re-approve with gate@8
+            # approval without deadlock, #1420).
+            did = con.execute(text(
+                "SELECT district_id FROM extraction_request WHERE request_id = :id"),
+                {"id": request_id}).scalar()
+            if did is None:
+                raise HTTPException(404, "no such request")
+            ERQ.lock_district_requests(con, did)
         # 'executed' is TERMINAL (#135): a fired directive must never be reopened/re-approved — the
         # depth guard COUNTS rows whose current status is 'executed', so a reopen would decrement the
         # safety counter and allow unlimited paid re-fires (and overwrite the lineage of the first
