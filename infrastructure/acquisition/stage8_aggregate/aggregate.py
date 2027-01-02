@@ -20,6 +20,7 @@ live per-band mode primitive `district_bands_from_facts` calls. New callers want
 `consensus_school_facts` + `district_bands_from_facts`.
 """
 import json
+import re
 from collections import Counter
 from statistics import mean
 
@@ -639,6 +640,113 @@ def merge_fact_runs(facts, *, with_superseded=False):
     if with_superseded:
         return out + (sorted(superseded, key=lambda f: (f["band"], f["school"], f["extraction_id"])),)
     return out
+
+
+_BAND_KEY_RE = re.compile(r"^(.*) \[(%s)\]$" % "|".join(BANDS))
+
+
+def order_unresolved_facts(facts):
+    """#1220: put unresolved rows in canonical (extraction_id, fact_id) order before merge_fact_runs
+    while preserving the caller's ordering of accepted rows, so same-run unresolved ties pick the
+    same winning diagnostic across gate@7 detail, gate@8 detail, and both queues."""
+    accepted = [f for f in facts if f.get("status") == "accepted"]
+    unresolved = sorted(
+        (f for f in facts if f.get("status") != "accepted"),
+        key=lambda f: (f["extraction_id"], f.get("fact_id") if f.get("fact_id") is not None else -1),
+    )
+    return accepted + unresolved
+
+
+def _claimed_bands(u):
+    """Bands an unresolved group claims. For a `band_disagreement` row, the stored `band` is just
+    the alphabetically first claim; the `starts` voter keys in `detail_json` (e.g. `model [middle]`)
+    name all claimed bands, matching the #1220 measured V1 rule (`voter_pairs` / `group_bands`) with
+    stored-band fallback when no start-key claims are recoverable."""
+    stored = [u["band"]] if u.get("band") else []
+    if (u.get("method") or u.get("reason")) != "band_disagreement":
+        return stored
+    raw_detail = u.get("detail_json")
+    if isinstance(raw_detail, str):
+        try:
+            detail = json.loads(raw_detail)
+        except (TypeError, ValueError):
+            detail = None
+    elif isinstance(raw_detail, dict):
+        detail = raw_detail
+    else:
+        detail = None
+    src = detail if isinstance(detail, dict) else u
+    starts = src.get("starts")
+    found = set()
+    if isinstance(starts, dict):
+        for k in starts:
+            if isinstance(k, str):
+                m = _BAND_KEY_RE.match(k)
+                if m:
+                    found.add(m.group(2))
+    return sorted(found) or stored
+
+
+def drop_already_accepted_unresolved(accepted, unresolved, roster_recs):
+    """#1220 (V1 drop-only): keep `merge_fact_runs` unchanged, then drop any remaining unresolved
+    row whose roster identity (`resolve_school_identity` -> `school_id`) is already accepted in any
+    band the row claims (`_claimed_bands`: stored band for ordinary rows, all claimed bands for
+    `band_disagreement`, matching the measured V1 rule) under a different stored name.
+
+    Does NOT re-key the merge or fold accepted facts (V2 is a separate decision). Only uniquely
+    resolved roster identities (`info.get("school_id")`) match — ambiguous, unmatched, and
+    degenerate names stay in `unresolved`. Pure + deterministic; returns `(kept, dropped)` where
+    `kept` preserves input order and each `dropped` entry records both match rules, claimed/matched
+    bands, and a lossless copy of the original unresolved row for audit."""
+    if not roster_recs or not accepted or not unresolved:
+        return list(unresolved), []
+    cache = {}
+
+    def _resolve(band, name):
+        ck = (band, name)
+        if ck not in cache:
+            _, info = resolve_school_identity(name, band, roster_recs)
+            if info and info.get("school_id"):
+                cache[ck] = (info["school_id"], info.get("rule"))
+            else:
+                cache[ck] = (None, None)
+        return cache[ck]
+
+    acc_by_band_sid = {}
+    for f in sorted(accepted, key=lambda r: (r["band"], r["school"])):
+        sid, rule = _resolve(f["band"], f["school"])
+        if sid:
+            acc_by_band_sid.setdefault((f["band"], sid), (f, rule))
+
+    kept, dropped = [], []
+    for u in unresolved:
+        claimed = _claimed_bands(u)
+        matches = []
+        for b in claimed:
+            sid, u_rule = _resolve(b, u["school"])
+            hit = acc_by_band_sid.get((b, sid)) if sid else None
+            if hit is not None:
+                winner, acc_rule = hit
+                matches.append((b, sid, u_rule, winner, acc_rule))
+        if matches:
+            matched_band, sid, u_rule, winner, acc_rule = matches[0]
+            dropped.append({
+                "band": u["band"],
+                "claimed_bands": claimed,
+                "matched_band": matched_band,
+                "matched_bands": [m[0] for m in matches],
+                "school": u["school"],
+                "roster_school_id": sid,
+                "unresolved_match_rule": u_rule,
+                "accepted_school": winner["school"],
+                "accepted_match_rule": acc_rule,
+                "extraction_id": u.get("extraction_id"),
+                "fact_id": u.get("fact_id"),
+                "unresolved_row": dict(u),
+            })
+        else:
+            kept.append(u)
+    return kept, dropped
 
 
 def detect_year_conflicts(facts):

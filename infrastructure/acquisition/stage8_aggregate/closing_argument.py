@@ -655,10 +655,18 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                               "gross": win.get("gross_minutes"),
                               "source_file": win.get("source_file")}})
 
+    # #1220 (V1 drop-only): keep merge_fact_runs unchanged (no V2 re-key, no accepted-fact folding);
+    # drop only unresolved rows whose live roster identity is already accepted in the same band, and
+    # keep the count + per-row audit trail in negative_space (and thus the frozen approval receipt).
+    unresolved_kept, dropped_unresolved = AGG.drop_already_accepted_unresolved(
+        merged_accepted, merged_unresolved, SS.roster_recs_of(band_rosters))
+
     # The negative space — the honest half of the closing argument (design note §2c.4): what we did
     # NOT resolve, so the picture never reads as "we covered everything."
     negative_space = {
-        "unresolved": merged_unresolved,
+        "unresolved": unresolved_kept,
+        "dropped_unresolved_count": len(dropped_unresolved),
+        "dropped_unresolved": dropped_unresolved,
         **({"invalid_clocks": invalid_clocks} if invalid_clocks else {}),
         "contamination": contamination,
         "degenerate_school_facts": degenerate,
@@ -950,7 +958,8 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
         f["benchmark_provenance"] = f.get("rec_key") in injected
     # #254: with_superseded surfaces the year-superseded facts; the conflict detector runs on the
     # same raw cross-run rows (it needs group-level visibility the merged winners no longer carry).
-    accepted, unresolved, superseded = AGG.merge_fact_runs(facts, with_superseded=True)
+    accepted, unresolved, superseded = AGG.merge_fact_runs(
+        AGG.order_unresolved_facts(facts), with_superseded=True)
     year_conflicts = AGG.detect_year_conflicts(facts)
 
     # Handoffs in RUN-chronological order (earliest extraction_id that referenced each hash) — the same

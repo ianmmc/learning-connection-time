@@ -490,10 +490,10 @@ class TestHumanAddedFacts:
         acc = [_fact("elementary", "Maple", 420), _fact("middle", "Oak", 410)]
         ha = self._ha("elementary", "Oak", "08:00", "14:00")
         before = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
-        # Same name in a different band must not change even the serialized receipt. Content is
-        # identical to main's; re-measured only because #1222 writes the sampling keys in another order.
+        # Same name in a different band must not change even the serialized receipt. Re-measured
+        # for #1222 (sampling key order) and #1220 (two dropped-unresolved audit keys, empty here).
         assert hashlib.sha256(json.dumps(before).encode()).hexdigest() == (
-            "a8dc6ce7f46ff986c40415ecb426961edfa4626a136ce54157d3386002b38a4a")
+            "8835ed55da4f503657bdb12b2491effa17e505ffde1ce2c6dab2583222a03c10")
         # Hand-added times are part of the fingerprint since #1416.
         assert CA.fingerprint(before) == "1d0b129179a38c40"
 
@@ -1456,3 +1456,93 @@ class TestFingerprintGoldenHash:
         assert excl_out["bands"]["elementary"]["gross_minutes"] == 395
         assert excl_out["bands"]["elementary"]["sampling"]["plurality_share"] == 0.5
         assert SP.plurality_share(band_schools) == 0.5
+
+
+class TestDropAlreadyAcceptedUnresolvedInClosingArgument:
+    """#1220 (V1 drop-only): closing argument drops stale unresolved rows whose roster identity is
+    already accepted in any claimed band, audits them in negative_space, and never moves
+    fingerprints, accepted facts, or band values."""
+
+    _ROSTER = {
+        "elementary": {
+            "total": 2,
+            "schools": ["Founders Memorial School", "Other Elementary"],
+            "by_source": {"level_clean": 2},
+            "slot_recs": [
+                {"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"},
+                {"school_id": "S2", "name": "Other Elementary", "source": "level_clean"},
+            ],
+        },
+        "_year": "2024_25", "_unattributed": [], "_level_overrides": [],
+    }
+
+    def test_drops_stale_unresolved_and_records_audit_trail(self):
+        acc = [_fact("elementary", "founders memorial", 400)]
+        unres = [
+            {"band": "elementary", "school": "fms", "status": "unresolved",
+             "method": "disagree", "extraction_id": 1, "fact_id": 10},
+            {"band": "elementary", "school": "other", "status": "unresolved",
+             "method": "disagree", "extraction_id": 1, "fact_id": 11},
+        ]
+        out = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=unres, nces_total=2,
+            nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=self._ROSTER)
+        ns = out["negative_space"]
+        assert [u["school"] for u in ns["unresolved"]] == ["other"]
+        assert ns["dropped_unresolved_count"] == 1
+        assert ns["dropped_unresolved"] == [{
+            "band": "elementary",
+            "claimed_bands": ["elementary"],
+            "matched_band": "elementary",
+            "matched_bands": ["elementary"],
+            "school": "fms",
+            "roster_school_id": "S1",
+            "unresolved_match_rule": "acronym",
+            "accepted_school": "founders memorial",
+            "accepted_match_rule": "exact",
+            "extraction_id": 1,
+            "fact_id": 10,
+            "unresolved_row": unres[0],
+        }]
+        assert out["bands"]["elementary"]["gross_minutes"] == 400
+        assert [s["school"] for s in out["bands"]["elementary"]["schools"]] == ["founders memorial"]
+
+    def test_fingerprint_and_bands_unchanged_with_real_merge_three_aliases(self):
+        # Three disjoint aliases for S1 through the real merge_fact_runs -> build_closing_argument:
+        # accepted `founders memorial` + accepted `founders` vs unresolved `fms` (+ control `other`).
+        import copy
+        from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
+        raw_rows = [
+            {**_fact("elementary", "founders memorial", 400), "status": "accepted", "extraction_id": 1},
+            {**_fact("elementary", "founders", 405), "status": "accepted", "extraction_id": 2},
+            {"band": "elementary", "school": "fms", "status": "unresolved",
+             "extraction_id": 1, "fact_id": 10, "method": "disagree"},
+            {"band": "elementary", "school": "other", "status": "unresolved",
+             "extraction_id": 1, "fact_id": 11, "method": "disagree"},
+        ]
+        acc, unres = AGG.merge_fact_runs(raw_rows)
+        assert [a["school"] for a in acc] == ["founders", "founders memorial"]
+        assert [u["school"] for u in unres] == ["fms", "other"]
+        acc_before = copy.deepcopy(acc)
+
+        ca_none = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=[], nces_total=2,
+            nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=self._ROSTER)
+        ca_with = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=unres, nces_total=2,
+            nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=self._ROSTER)
+        ca_no_roster = CA.build_closing_argument(
+            "D", merged_accepted=acc, merged_unresolved=unres, nces_total=2,
+            nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=None)
+
+        # Assert a real drop occurred before checking invariants.
+        assert ca_with["negative_space"]["dropped_unresolved_count"] == 1
+        assert [u["school"] for u in ca_with["negative_space"]["unresolved"]] == ["other"]
+        assert ca_none["negative_space"]["dropped_unresolved_count"] == 0
+        assert ca_no_roster["negative_space"]["dropped_unresolved_count"] == 0
+        # Accepted input was not mutated, accepted facts were NOT folded, and the entire bands
+        # object (including satisfaction) and fingerprint are identical.
+        assert acc == acc_before
+        assert CA.fingerprint(ca_none) == CA.fingerprint(ca_with) == CA.fingerprint(ca_no_roster)
+        assert ca_with["bands"] == ca_none["bands"]
+        assert len(ca_with["bands"]["elementary"]["schools"]) == 2
