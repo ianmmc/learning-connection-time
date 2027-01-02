@@ -14,6 +14,7 @@ Import locations from here; do not re-hardcode them.
 """
 import json
 import os
+from collections import Counter
 from pathlib import Path
 
 # this file: infrastructure/acquisition/common/paths.py  -> parents[3] == repo root
@@ -186,6 +187,22 @@ def guard_tracked_backup(out: Path) -> Path:
         _quarantine_noted.add(out.name)
         print(f"[paths] {reason} — {out.name} export quarantined to {q}", flush=True)
     return q
+
+
+class BackupConflict(RuntimeError):
+    """A tracked backup contains work missing from the database."""
+
+
+def guard_backup_entries(requested: Path, path: Path, doc, entries=iter) -> None:
+    """#1439: refuse loss of durable entries, including indistinguishable duplicates."""
+    # A redirected quarantine file is scratch shared by unrelated tests and DB clones.
+    if path != requested or not path.exists():
+        return
+    missing = Counter(entries(json.loads(path.read_text()))) - Counter(entries(doc))
+    if missing:
+        raise BackupConflict(f"Refusing to overwrite {path.name}. Database export lacks "
+                             f"{missing.total()} backed-up entries. Check the database and "
+                             "restore missing rows before retrying.")
 
 
 def atomic_write_json(path: Path, doc: dict | list) -> None:

@@ -334,8 +334,9 @@ async function flagTarget(scope, target_id, label) {
   const directive = prompt(`Flag this ${scope} for follow-up — what should be done?\n(${label})`, "");
   if (directive === null) return;   // cancelled
   try {
-    await fetch("/api/followup", { method: "POST", headers: { "Content-Type": "application/json" },
+    const resp = await fetch("/api/followup", { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ scope, target_id, directive, actor: currentActor() }) });
+    if (resp.status === 409) return showLabelConflict(resp);
   } catch (e) { alert("Couldn't flag: " + e.message); return; }
   loadTree();   // attention changed server-side -> the flagged item jumps to the top
 }
@@ -1151,7 +1152,8 @@ function clusterBanner(d) {
 }
 
 async function splitRecord(recKey) {
-  await fetch(`/api/split/${recKey}`, { method: "POST" });
+  const resp = await fetch(`/api/split/${recKey}`, { method: "POST" });
+  if (resp.status === 409) return showLabelConflict(resp);
   await loadTree();             // cluster membership changed — rebuild the tree
   await selectRecord(recKey);   // reselect the now-standalone record
 }

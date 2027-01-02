@@ -446,6 +446,14 @@ async def reset_labels(payload: dict):
     return {"ok": True, "district_id": did, "scope": scope, "reset": int(n_meaningful), "records": len(keys)}
 
 
+def _check_backup(export, *args):
+    """Check before mutation; only publish the backup after commit, as for labels."""
+    try:
+        export(*args, check_only=True)
+    except paths.BackupConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
 @app.post("/api/split/{rec_key}")
 async def split_record(rec_key: str):
     """Pull one record OUT of its auto-cluster (it turned out to be genuinely unique). Cheap,
@@ -458,6 +466,7 @@ async def split_record(rec_key: str):
             raise HTTPException(404, "no such record")
         from datetime import datetime, timezone
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        _check_backup(BS.export_splits, con, CLUSTER_SPLITS_JSON)
         # Precious, durable override first (survives re-ingest + DB wipe via the JSON backup).
         con.execute(text("INSERT INTO cluster_split (rec_key, created_at) VALUES (:rk,:ts) "
                          "ON CONFLICT (rec_key) DO NOTHING"), {"rk": rec_key, "ts": ts})
@@ -710,24 +719,37 @@ def detector_weights():
     return {ev: {"polarity": pol, "weight": w} for ev, (pol, w) in DET.EVENT_WEIGHTS.items()}
 
 
-def _backup_precious_table(con, select_sql: str, tracked_path) -> int:
+def _backup_precious_table(con, select_sql: str, tracked_path, *, entries=None, check_only=False) -> int:
     """THE one precious-table→tracked-JSON exporter body (epic-#499 review round: six hand-copied
     twins differing only in SQL + path — a future fix to the atomic-write/quarantine pattern that
     missed one would silently strip #178 protection from that table). Atomic write (tmp+replace);
     under pytest the tracked file is quarantine-redirected via guard_tracked_backup (issue #178)."""
     rows = con.execute(text(select_sql)).mappings().all()
     out = paths.guard_tracked_backup(tracked_path)
-    paths.atomic_write_json(out, [dict(r) for r in rows])
+    data = [dict(r) for r in rows]
+    if entries is not None:
+        paths.guard_backup_entries(tracked_path, out, data, entries)
+    if not check_only:
+        paths.atomic_write_json(out, data)
     return len(rows)
 
 
 # ---- follow-up flags (the top attention tier — a directive on a district or a record) ----
-def _backup_followups(con) -> int:
+def _backup_followups(con, *, check_only=False) -> int:
     """Back the precious follow-up flags to a tracked JSON (the labels.json pattern), so a human
     directive survives a DB wipe."""
+    def entries(flags):
+        # The backup omits id; resolution updates only resolved_at, never removes a flag.
+        for flag in flags:
+            key = tuple(sorted((k, v) for k, v in flag.items() if k != "resolved_at"))
+            yield key
+            if flag.get("resolved_at") is not None:
+                yield key, "resolved"  # count resolutions separately, including duplicate flags
+
     return _backup_precious_table(
         con, "SELECT scope, target_id, district_id, directive, actor, created_at, resolved_at "
-             "FROM followup_flag ORDER BY id", paths.FOLLOWUP_FLAGS_JSON)
+             "FROM followup_flag ORDER BY id", paths.FOLLOWUP_FLAGS_JSON, entries=entries,
+        check_only=check_only)
 
 
 def _backup_band_exclusions(con) -> int:
@@ -1088,6 +1110,7 @@ async def followup_create(payload: dict):
             text("SELECT district_id FROM record WHERE rec_key=:rk"), {"rk": target_id}).scalar()
         if not did:
             raise HTTPException(404, f"no such {scope} {target_id}")
+        _check_backup(_backup_followups, con)
         con.execute(text("""INSERT INTO followup_flag (scope, target_id, district_id, directive, actor, created_at)
                             VALUES (:s,:t,:d,:dir,:a,:ts)"""),
                     {"s": scope, "t": target_id, "d": did, "dir": payload.get("directive", ""), "a": actor, "ts": ts})
@@ -1107,6 +1130,7 @@ async def followup_resolve(flag_id: int, payload: dict):
         did = con.execute(text("SELECT district_id FROM followup_flag WHERE id=:i"), {"i": flag_id}).scalar()
         if not did:
             raise HTTPException(404, f"no such flag {flag_id}")
+        _check_backup(_backup_followups, con)
         con.execute(text("UPDATE followup_flag SET resolved_at=:ts WHERE id=:i"), {"ts": ts, "i": flag_id})
         BS.recompute_attention(con, did)
         con.commit()

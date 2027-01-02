@@ -603,6 +603,13 @@ def test_label_conflict_stops_save_and_reset(app_js):
     assert "async function showLabelConflict(resp)" in app_js
 
 
+@pytest.mark.parametrize("name", ["flagTarget", "splitRecord"])
+def test_backup_conflict_stops_reload(app_js, name):
+    body = app_js.split(f"async function {name}(", 1)[1].split("\n}", 1)[0]
+    assert body.index("const resp = await fetch(") < body.index(
+        "if (resp.status === 409) return showLabelConflict(resp);") < body.index("loadTree()")
+
+
 def test_reset_labels_button_present_in_console(app_js):
     """UI-visibility regression (memory: catalog must-be-visible console features + guard them). The
     reset affordance must exist at BOTH the per-record and per-district sites, wired to the endpoint —
