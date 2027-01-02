@@ -78,7 +78,7 @@ def _enroll(enr, grade: str) -> int:
 
 def weighted_scope_minutes(session, state: str, scope_grades: list, enr, gm_map: dict,
                            blend_years: list,
-                           get_statutory: Callable) -> Optional[tuple]:
+                           get_statutory: Callable, *, sped=False) -> Optional[tuple]:
     """Enrollment-weighted minutes for one scope. Returns (minutes, source, year) or None (no
     enrollment). `get_statutory(session, state, band) -> (minutes, source, year)` supplies the
     statutory fallback for grades OUTSIDE the projection (passed in to avoid a circular import;
@@ -91,7 +91,9 @@ def weighted_scope_minutes(session, state: str, scope_grades: list, enr, gm_map:
             if e <= 0:
                 continue
             m = gm_map.get(g)
-            if m and m[2] == "gross_bell_to_bell" and m[0] and not force_statutory:
+            # #1353: SPED checks even vouched years before the base scope's #626 exemption.
+            if (m and m[2] == "gross_bell_to_bell" and m[0] and not force_statutory
+                    and (not sped or not m[3] or within_blend_window([m[3], *blend_years]))):
                 minutes_g, yr, vouched = m[0], m[3], m[5]
                 n_measured += 1
                 if yr:

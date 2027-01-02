@@ -434,7 +434,8 @@ def get_most_recent_sped(session, target_year: Optional[str] = None) -> Dict[str
     return {s.district_id: (s, s.estimate_year) for s in sped_estimates}
 
 
-def sped_scope_minutes(session, state: str, base: tuple, blend_years: Sequence[Optional[str]]) -> tuple:
+def sped_scope_minutes(session, state: str, base: tuple, blend_years: Sequence[Optional[str]],
+                       *, gm_map=None, enrollment=None, get_statutory=None) -> tuple:
     """The (minutes, source, year) triple the SPED scopes use (#1009). `base` is the K-12 triple the base
     scopes use, already windowed against staff/enrollment. The SPED scopes blend more years — the estimate
     year and the baseline's component years (component_years.sped_ratio, which migration 030 windows) —
@@ -444,6 +445,10 @@ def sped_scope_minutes(session, state: str, base: tuple, blend_years: Sequence[O
     _minutes, _source, year = base
     if year and not within_blend_window([year, *blend_years]):
         return get_statutory_minutes(session, state, "high")
+    if year and gm_map:
+        # #1353: the modal year passed, but another band may still need statutory minutes.
+        return weighted_scope_minutes(session, state, K12_GRADES, enrollment, gm_map,
+                                      blend_years, get_statutory or get_statutory_minutes, sped=True) or base
     return base
 
 
@@ -866,7 +871,8 @@ def calculate_all_variants(
         sped_est_year = sped_years.get(staff.district_id, SPED_BASELINE_YEAR) if sped_estimate else None
         sped_minutes, sped_minutes_source, sped_minutes_year = sped_scope_minutes(
             session, district.state, (minutes, minutes_source, minutes_year),
-            [staff.effective_year, _enroll_yr, sped_est_year, *ratio_years])
+            [staff.effective_year, _enroll_yr, sped_est_year, *ratio_years],
+            gm_map=_gm_map, enrollment=grade_enrollment, get_statutory=_stat)
 
         if ca_actual and ca_actual.confidence != "low":
             # Use CA actual self-contained SPED enrollment (2023-24 or later)
