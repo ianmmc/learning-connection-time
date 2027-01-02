@@ -80,6 +80,39 @@ def _mock_env(monkeypatch, already):
     return persisted
 
 
+@pytest.mark.govdb
+@pytest.mark.integration
+def test_partial_run_does_not_advance_prices(price_session, monkeypatch, tmp_path, capsys):
+    from sqlalchemy import text
+    s = price_session
+    write = R7.write_district_receipt
+    _mock_env(monkeypatch, already=set())
+    monkeypatch.setattr(R7.gdb, "session_scope", lambda: contextlib.nullcontext(s))
+    monkeypatch.setattr(R7, "write_district_receipt", lambda *a, **k: write(*a, root=tmp_path, **k))
+    monkeypatch.setattr(R7.paths, "RAW_CAPTURES", tmp_path / "caps")
+    row = {"id": "m1", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
+    R7.CP.record_prices(s, {"m1": row}, ["m1"], "2026-01-01T00:00:00Z")
+    row["pricing"]["completion"] = "0.000003"
+    catalog = {"ids": {"m1", "m2", "j1"}, "rows": [row], "status": "checked"}
+    monkeypatch.setattr(R7.MC, "load_catalog", lambda fetcher=None: catalog)
+
+    def partial(did, *args, **kwargs):
+        if did == "ZZS2":
+            raise RuntimeError("district failed")
+        return _fake_pd(did, *args, **kwargs)
+
+    monkeypatch.setattr(R7, "_run_district", partial)
+    failed = R7.run_council_streaming(DOC, persist=True)
+    flag, = failed["price_flags"]
+    assert flag in capsys.readouterr().out
+    assert json.loads(next(tmp_path.glob("*.json")).read_text())["price_flags"] == [flag]
+    assert s.scalar(text("SELECT count(*) FROM catalog_price_observation")) == 1
+    monkeypatch.setattr(R7, "_run_district", _fake_pd)
+    assert R7.run_council_streaming(DOC, persist=True)["price_flags"] == [flag]
+    assert s.scalar(text("SELECT count(*) FROM catalog_price_observation")) == 2
+    assert "price_flags" not in R7.run_council_streaming(DOC, persist=True)
+
+
 def test_group_reps_by_district():
     by = R7._group_reps_by_district(R6.plan_requests(DOC))
     assert set(by) == {"ZZS1", "ZZS2"}
@@ -109,6 +142,12 @@ def test_no_resume_reruns_everything(monkeypatch):
 
 def test_no_persist_makes_no_db_calls(monkeypatch):
     persisted = _mock_env(monkeypatch, already={"ZZS1", "ZZS2"})
+    catalog = {"ids": {"m1", "m2", "j1"}, "status": "checked",
+               "rows": [{"id": "m1", "pricing": {"prompt": "1", "completion": "2"}}]}
+    monkeypatch.setattr(R7.MC, "load_catalog", lambda fetcher=None: catalog)
+    # Mode stability has an independent target lookup even on previews.
+    monkeypatch.setattr(R7, "_early_exit_targets", lambda ids: {})
+    monkeypatch.setattr(R7.gdb, "session_scope", lambda: pytest.fail("preview opened a DB session"))
     out = R7.run_council_streaming(DOC, persist=False, resume=True)
     assert persisted == []                        # persist=False → nothing written, nothing skipped
     assert set(out["districts"]) == {"ZZS1", "ZZS2"}

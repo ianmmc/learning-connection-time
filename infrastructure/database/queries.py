@@ -14,6 +14,8 @@ from typing import Dict, List, Optional, Tuple
 from sqlalchemy import and_, desc, func, or_, select, text
 from sqlalchemy.orm import Session
 
+from infrastructure.utilities.clock import clock_minutes
+
 from .models import BellSchedule, DataLineage, District, LCTCalculation, StateRequirement
 from .school_year import CURRENT_SCHOOL_YEAR, NCES_PRIMARY_YEAR, is_acceptable_data_year
 from .verification import validate_schedule_plausibility
@@ -245,7 +247,11 @@ def add_bell_schedule(
         raise ValueError(f"District {district_id} not found in database")
 
     # REQ-038: Validate schedule plausibility before database insertion
-    if start_time and end_time:  # Only validate if times are provided
+    # Acquisition clocks are canonical even on partial updates. Manual imports also use AM/PM.
+    if method == "council_extraction":
+        clock_minutes("start_time", start_time)
+        clock_minutes("end_time", end_time)
+    if start_time and end_time:
         validation = validate_schedule_plausibility({
             'start_time': start_time,
             'end_time': end_time,

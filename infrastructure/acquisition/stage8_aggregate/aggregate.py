@@ -809,6 +809,13 @@ def _dedupe_resolved_aliases(accepted):
     return out
 
 
+def clock_representative(schools, gross, method):
+    """Only an exact gross match supplies clocks; the first wins ties in receipt order."""
+    if gross is None or method == "mean_tiebreak":
+        return None
+    return next((s for s in schools if not s.get("excluded") and s.get("gross") == gross), None)
+
+
 def district_bands_from_facts(accepted):
     """Mode (deterministic) over accepted per-school gross values, per band. Returns
     {band: {gross_minutes, start, end, n_schools, method, schools:[...]}}. Facts with a degenerate
@@ -824,12 +831,9 @@ def district_bands_from_facts(accepted):
         val, method = aggregate_band(grosses)
         # #403: aggregate_band ignores None VALUES, so val is None only when every fact's gross is
         # None — nothing aggregable, omit the band (same posture as an empty band). A None-gross fact
-        # must not crash (or win) the representative min() below; it stays in schools[] though — it's
+        # must not win the representative selection; it stays in schools[] though — it's
         # an accepted fact, and hiding it would be a silent drop.
         if val is None: continue
-        # representative start/end = those of a school whose gross is closest to the value
-        rep = min((f for f in facts if f["gross"] is not None),
-                  key=lambda f: abs(f["gross"] - val))
         # #627 INVARIANT: a band that carries representative times must be internally consistent —
         # its gross MUST equal the span of those times, or Stage 9's bell_schedules cross-check
         # (minutes ≤ end−start) fails loud. A mean_tiebreak VALUE is a synthetic average that
@@ -837,9 +841,9 @@ def district_bands_from_facts(accepted):
         # rep's span != val; emit the value WITHOUT representative times (per-school real times stay
         # in schools[] below). Every other method takes a single school's (start,end,gross) verbatim,
         # so rep["gross"] == val and the times are kept.
-        keep_times = method != "mean_tiebreak" and rep["gross"] == val
-        rep_start = rep["start"] if keep_times else None
-        rep_end = rep["end"] if keep_times else None
+        rep = clock_representative(facts, val, method)
+        rep_start = rep["start"] if rep else None
+        rep_end = rep["end"] if rep else None
         out[band] = {"gross_minutes": val, "start_time": rep_start, "end_time": rep_end,
                      "n_schools": len(facts), "method": method,
                      "schools": [{"school": f["school"], "start_time": f["start"], "end_time": f["end"],

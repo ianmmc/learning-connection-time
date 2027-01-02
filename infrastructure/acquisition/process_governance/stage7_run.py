@@ -31,7 +31,8 @@ from infrastructure.acquisition.common import config_loader as CFG
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import model_families as MF
-from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
+from infrastructure.acquisition.common import catalog_prices as CP
+from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import receipts as RCPT
 from infrastructure.acquisition.common import school_sampling as SS
@@ -780,7 +781,11 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
             done = _already_extracted(hh)
     # #1120/#1161: a delisted model 404s every call — refuse pre-spend, but only for councils the run
     # would actually call (districts already done under `resume` are skipped; the judge only if used).
-    catalog_check = check_catalog_liveness(_liveness_councils(by_district, done, councils, use_judge))
+    used = _liveness_councils(by_district, done, councils, use_judge)
+    catalog = MC.load_catalog(None)
+    catalog_check = MC.check_catalog_liveness(used, catalog=catalog)
+    entries, ids = CP.council_prices(catalog, used)
+    observed_at = M7.utcnow()
 
     # REQ-051 budget governor: seed from DURABLE recorded spend (so a resumed run continues under the
     # SAME ceiling) when persisting; else count only this session. A null cap disables its dimension.
@@ -814,6 +819,12 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                   if _early_exit_enabled(doc, run_kind, gt_data, ms_params) else {})
     results = {"handoff_hash": hh, "run_kind": run_kind, "catalog_check": catalog_check,   # #1159
                "districts": {}}
+    if persist and any("pricing" in entry for entry in entries.values()):
+        try:
+            with gdb.session_scope() as s:
+                CP.warn(s, results, entries, ids)
+        except Exception:
+            CP.log.exception("Price check session failed")
     for did in sorted(by_district):
         if did in done:
             print(f"[skip]  {did} — already extracted for handoff {hh}", flush=True)
@@ -858,7 +869,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gov.record(did, (pd.get("telemetry") or {}).get("cost_usd", 0.0))
         results["districts"][did] = pd
         if persist:
-            rp = write_district_receipt(pd, hh, catalog_check=catalog_check)
+            rp = write_district_receipt(pd, hh, catalog_check=catalog_check, price_flags=results.get("price_flags"))
             with gdb.session_scope() as s:
                 persist_run_session(s, {"handoff_hash": hh, "run_kind": run_kind,
                                         "catalog_check": catalog_check, "districts": {did: pd}},
@@ -875,6 +886,9 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                     # #233, same txn: this round's facts may have satisfied EARLIER rounds' still-open
                     # directives — retire them so the gate@7 queue reflects the cumulative truth.
                     withdraw_satisfied_requests(s, did, ca_cache=ca_cache)
+                # Only the last successful district can acknowledge the full run's prices.
+                if entries and results["districts"].keys() == by_district.keys() - done:
+                    CP.record_prices(s, entries, ids, observed_at)
         _print_district_progress(did, pd, gt_data)
         if on_district:
             on_district(did, pd)
@@ -985,7 +999,7 @@ def write_receipt(results: dict, *, root=None) -> str:
     return str(path)
 
 
-def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None) -> str:
+def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None, price_flags=None) -> str:
     """One district's run as an immutable receipt (`extraction_<hash>_<did>_<ts>.json`), written the
     moment the district completes — durable independent of the rest of the batch (the streaming path).
     ALSO drops a per-district capture-dir audit receipt (REQ-164) pointing at this authoritative file."""
@@ -993,12 +1007,13 @@ def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_ch
     d.mkdir(parents=True, exist_ok=True)
     path = d / f"extraction_{handoff_hash or 'nohash'}_{pd['district_id']}_{_fs_ts()}.json"
     paths.atomic_write_json(path, {"handoff_hash": handoff_hash, "district": pd,    # crash-safe (was write_text)
+                                   **({"price_flags": price_flags} if price_flags else {}),
                                    **({"catalog_check": catalog_check} if catalog_check else {})})
-    _stage7_capture_receipt(pd, handoff_hash, path)
+    _stage7_capture_receipt(pd, handoff_hash, path, price_flags)
     return str(path)
 
 
-def _stage7_capture_receipt(pd: dict, handoff_hash: str, central_path: Path) -> None:
+def _stage7_capture_receipt(pd: dict, handoff_hash: str, central_path: Path, price_flags=None) -> None:
     """Faithful per-district Stage-7 receipt into the capture dir (REQ-164), carrying the district's
     extraction detail + a pointer to the authoritative central file (acquisition/extractions/) and the
     gov DB (extraction/school_fact). Best-effort — those two ARE authoritative, so a disk hiccup is
@@ -1007,6 +1022,7 @@ def _stage7_capture_receipt(pd: dict, handoff_hash: str, central_path: Path) -> 
         RCPT.write_receipt(pd["district_id"], "", "stage7_extract", {
             "stage": 7, "stage_name": "extract", "district_id": pd["district_id"],
             "handoff_hash": handoff_hash,
+            **({"price_flags": price_flags} if price_flags else {}),
             "authoritative": f"gov_db:extraction/school_fact + acquisition/extractions/{central_path.name}",
             "central_receipt": central_path.name, "district": pd})
     except Exception as e:  # noqa: BLE001 — the receipt is regenerable; never fail an extraction

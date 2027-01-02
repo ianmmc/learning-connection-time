@@ -51,6 +51,7 @@ from infrastructure.acquisition.common import budget as BUD
 from infrastructure.acquisition.common import config_loader as CFG
 from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import model_catalog as MC
+from infrastructure.acquisition.common import catalog_prices as CP
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import receipts as RCPT
 from infrastructure.acquisition.common.model_catalog import check_catalog_liveness
@@ -489,6 +490,8 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
                 d = new_summary()
                 try:
                     with gdb.session_scope() as s:
+                        if spend and did == dids[0]:
+                            CP.warn(s, result, entries, cfg["voters"])
                         recs = REL.load_district_records(s, did)
                         keys = [r["rec_key"] for r in recs]
                         existing = existing_verdicts(s, keys, cfg)
@@ -515,7 +518,21 @@ def run_screen(district_ids, *, spend: bool = False, fetcher=None, receipt_dir=N
             raise
         finally:
             result["run_spend_usd"] = round(gov.run_spent, 6)
-            if spend:
+            # Calls and verdicts commit individually. The receipt is the only run-level success record.
+            summaries = result["districts"].values()
+            if (spend and not result["halted"] and any(d["screened"] for d in summaries)
+                    and not any(d["budget_skipped"] or d["voter_errors"] for d in summaries)):
+                writing = False
+                try:
+                    with gdb.session_scope() as s:
+                        CP.record_prices(s, entries, cfg["voters"], result["generated_at"])
+                        writing = True
+                        result["receipt"] = str(write_run_receipt(result, receipt_dir))
+                except Exception:
+                    if writing and "receipt" not in result:
+                        raise
+                    CP.log.exception("Price recording session failed")
+            if spend and "receipt" not in result:
                 result["receipt"] = str(write_run_receipt(result, receipt_dir))
     return result
 
