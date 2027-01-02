@@ -238,12 +238,13 @@ def gov_session():
     from sqlalchemy.orm import Session
     from infrastructure.acquisition.common import db as gdb
     conn = gdb.get_engine().connect()
+    outer = conn.begin()   # the session JOINS this transaction, so a test's commit() is still rolled back
     sess = Session(bind=conn)
     try:
         yield sess
     finally:
-        sess.rollback()
         sess.close()
+        outer.rollback()
         conn.close()
 
 
