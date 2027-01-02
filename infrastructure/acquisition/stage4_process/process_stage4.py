@@ -387,15 +387,16 @@ def process_record(rec: dict, record_dir: Path) -> dict:
                 elapsed_ms=elapsed, rasterize_elapsed_ms=rasterize_elapsed_ms)
 
     # 1. Pre-existing Stage-3 / Drive-export files -- referenced directly, never rewritten.
-    for key, source in (("txt", "txt"), ("md", "md"), ("csv", "csv")):
+    panels = [key for key in files if re.fullmatch(r"panel-[1-9][0-9]*_txt", key)]
+    for key in ("txt", "md", "csv", *panels):
         if key not in files:
             continue
         existing_path = record_dir / files[key]
         try:
             text = existing_path.read_text(errors="replace")
-            add(source, text, None, files[key], write=False)
+            add(key, text, None, files[key], write=False)
         except Exception as e:
-            add(source, None, f"{type(e).__name__}: {e}", None, write=False)
+            add(key, None, f"{type(e).__name__}: {e}", None, write=False)
 
     # 2. PDF -- all 4 kept tools, unconditionally. A 'bin' file that's actually a PDF
     # (direct-download case) counts too.
