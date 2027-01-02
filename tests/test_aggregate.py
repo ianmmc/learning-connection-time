@@ -1056,6 +1056,96 @@ class TestRosterAnchoredConsensus:
         assert len(acc) == 1 and not unres
         assert acc[0]["identity"] == {"roster": "unmatched"}
 
+    def test_rung_5b_context_without_db(self, monkeypatch):
+        from unittest.mock import Mock
+        from infrastructure.acquisition.process_governance import stage7_run as run
+
+        offline = Mock(side_effect=RuntimeError("connection refused"))
+        monkeypatch.setattr(run.gdb, "session_scope", offline)
+        monkeypatch.setattr(run.SS, "band_rosters_for_district", lambda d: {
+            "high": {"schools": ["Other High"], "slot_recs": _recs(("Other High", "S1"))}})
+        labels = {"rep": "district_hub_by_band"}
+        plain = run.consensus_context_for_district("TEST-776", labels)
+        offline.assert_not_called()
+        assert plain["roster_recs"]["high"] and plain["labels_by_rec"] == labels
+        assert run.record_consensus_context("TEST-776", labels) == plain
+        offline.assert_called_once()
+
+    @pytest.mark.parametrize("url,slug", [
+        ("https://www.d.example/o/river-junction/page/bells", "river-junction"),
+        ("https://riverjunction.d.example/bells", "riverjunction"),
+        ("https://rjs.d.example/bells", "rjs"),
+        ("https://d.example/o/rjs", "rjs"),
+    ])
+    def test_rung_5b_provenance_only(self, monkeypatch, url, slug):
+        import json
+        from contextlib import nullcontext
+        from unittest.mock import Mock
+        from infrastructure.acquisition.process_governance import stage7_run as run
+        from infrastructure.acquisition.stage8_aggregate import closing_argument as ca
+
+        did = "TEST-776"
+        session = Mock()
+        session.execute.return_value.fetchall.return_value = [("rep", url), ("other", "https://d.example")]
+        monkeypatch.setattr(run.gdb, "session_scope", lambda: nullcontext(session))
+        monkeypatch.setattr(run.SS, "band_rosters_for_district", lambda d: {
+            "high": {"slot_recs": _recs(("Other High", "S1"))}})
+        district = run.record_consensus_context(did, {})
+        row = dict(school_name="River Junction School", grade_level="high",
+                   start_time="07:45", end_time="14:45")
+        rows = {GEM: [row], MIS: [row]}
+
+        def fact(key):
+            ctx = run._rep_consensus_context(district, key)
+            (accepted,), unresolved = A.consensus_school_facts(rows, context=ctx)
+            assert not unresolved
+            return accepted
+
+        before, after = fact("other"), fact("rep")
+        session.execute.assert_called_once()
+        query, params = session.execute.call_args.args
+        assert "FROM record WHERE district_id" in str(query) and did in params.values()
+        assert before["identity"] == {"roster": "unmatched"}
+        assert after == {**before, "identity": {"roster": "unmatched", "url_validated": True, "slug": slug}}
+
+        def fingerprint(f):
+            run.persist_run_session(session, {"districts": {did: {"accepted": [f], "unresolved": []}}})
+            stored = session.add.call_args.args[0]
+            assert json.loads(stored.identity_json) == f["identity"]
+            argument = ca.build_closing_argument(
+                did, merged_accepted=[vars(stored)], merged_unresolved=[], nces_total=1,
+                nces_by_level={"High": 1}, schools_by_band={})
+            assert argument["bands"]["high"]["schools"][0]["school"] == f["school"]
+            return ca.fingerprint(argument)
+
+        assert fingerprint(before) == fingerprint(after)
+
+    @pytest.mark.parametrize("url", [
+        "https://other.d.example/o/other/bells?r=rjs",
+        "https://d.example/documents/rjs/bells.pdf",
+        "https://files-backend.thrillshare.com/o/rjs",
+        "https://cmsv2-assets.apptegy.net/o/rjs/bells",
+        "https://cmsv2-assets.d.example/o/rjs",
+        "https://thrillshare.com/o/rjs/bells",
+        "https://rjs.5il.co/bells.pdf",
+        "https://rjs.edl.io/bells.pdf",
+        "https://rjs.k12.or.us/bell-schedules",
+        "https://rjs.k12.ia.us/page/hours",
+        "https://rjs.cdn.example/o/rjs",
+        "gt://rjs.d.example/o/rjs",
+        "https://[broken",
+        "https://rjs.d.example/",
+    ])
+    def test_rung_5b_requires_corroboration_and_one_group(self, url):
+        ctx = {"roster_recs": {"high": _recs(("Other High", "S1"))}, "url": url}
+        row = dict(school_name="River Junction School", grade_level="high",
+                   start_time="07:45", end_time="14:45")
+        rows = {GEM: [row], MIS: [row]}
+        if url == "https://rjs.d.example/":
+            rows[GEM].append(dict(row, school_name="Another High"))  # unresolved still counts
+        (accepted,), _ = A.consensus_school_facts(rows, context=ctx)
+        assert accepted["identity"] == {"roster": "unmatched"}
+
     def test_p9_no_context_is_byte_identical(self):
         """A no-roster call (council_lab, roster-load failure) must behave exactly as before:
         no identity keys, no screen, no adjudication — the entire feature is context-gated."""

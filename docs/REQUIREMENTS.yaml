@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T10:24:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4671,6 +4671,9 @@ requirements:
       adjudication; unmatched cross-band singletons surface as an explicit band_disagreement row).
       An unmatched name is screened for excluded school types (routed to unresolved with reason
       excluded_school_type) and otherwise survives as a name-in-lieu fact marked roster_unmatched.
+      Only for a single school group, a corroborating /o/ branch or school subdomain adds
+      url_validated and the slug to identity_json (#776). CDN assets and gt:// paths carry no
+      identity. This provenance changes neither the accepted fact nor the gate@8 fingerprint.
       Every non-exact resolution is marked on the fact (identity_json, v5 additive column) for
       gate@8. The whole mechanism is context-gated: a no-roster caller (council lab) is byte-identical
       to the pre-REQ-173 behavior. The grouping key keeps grade_level: the band is the only

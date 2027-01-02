@@ -94,7 +94,7 @@ import re as _re
 # one home in common (REQ-117). See common.school_match.
 from infrastructure.acquisition.common.school_match import norm_school as _norm_school
 from infrastructure.acquisition.common.school_match import norm_school_strict as _norm_school_strict
-from infrastructure.acquisition.common.school_match import resolve_school_identity
+from infrastructure.acquisition.common.school_match import corroborating_school_slug, resolve_school_identity
 from infrastructure.acquisition.common.school_match import _base as _base_name
 # #789: the facility-token list is IMPORTED, never hand-copied — the two screens must not drift.
 from infrastructure.acquisition.common.school_sampling import FACILITY_NAME_TOKENS
@@ -344,6 +344,8 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 jgroups.setdefault((b, jkey), []).append((s, e, r.get("start_time"), r.get("end_time"), r))
 
     accepted, unresolved = [], list(collisions.values())
+    # Count voter groups before adjudication can remove unresolved schools from a hub.
+    single_school = len(groups) == 1 and not collisions
 
     # ---- #721: band adjudication by roster placement, BEFORE consensus ----------------------
     # Same resolved school_id claimed under 2+ bands — or unanimously under ONE band the roster
@@ -533,6 +535,11 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 fact["identity"] = info
             else:
                 fact["identity"] = {"roster": "unmatched"}
+                if single_school:
+                    slug = corroborating_school_slug(
+                        context.get("url"), (v[0][4]["school_name"] for v in per_model.values()))
+                    if slug:
+                        fact["identity"].update(url_validated=True, slug=slug)
         if _has_evidence(ev):   # only v2+ rows carry it; v1 accepted facts stay byte-identical
             fact["evidence"] = ev
         # #254 (v3): categorical corroboration — NEVER part of the (band, norm_school) grouping key
