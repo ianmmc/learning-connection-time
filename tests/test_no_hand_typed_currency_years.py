@@ -8,21 +8,23 @@ the manifest edit, not a silent default. Both ways: an undeclared (file, literal
 whose count no longer matches fails — a NEW site under an already-declared literal (the #980 hole: a
 (file, literal) key blessed every future site in the file) and a stale exemption alike.
 
-The scan is AST-based (#980; repo precedent tests/test_frames.py): every `ast.Constant` whose value is
-exactly a school year (`20YY-YY`) is behaviour — a default, a filter value, a dict value, a VALUES
+The Python scan is AST-based (#980; repo precedent tests/test_frames.py): every `ast.Constant` whose value is
+exactly a school year (`20YY-YY` or `20YY_YY`) is behaviour — a default, a filter value, a dict value, a VALUES
 literal, a sheet-name piece, an annotated-parameter default, a module constant. Docstrings and bare
 string statements are not behaviour and are skipped; comments never reach the AST. Longer strings that
 merely CONTAIN a year (help text, log lines, paths) are not exact matches and are not scanned — they
 carry no behaviour either.
 
-Scope follows the manifest's `scan` section (infrastructure/, scripts/); test modules are skipped
-by name (they carry fixture years).
+Python follows the manifest roots (infrastructure/, scripts/). The console sends a pinned folder
+year to the server, so scan .js and .mjs under infrastructure/ for both spellings too (#1045).
+Skip test modules by name (they carry fixture years).
 """
 
 from __future__ import annotations
 
 import ast
 import functools
+import os
 import re
 from collections import Counter
 
@@ -32,7 +34,12 @@ from tests.test_arch_manifest import MANIFEST, REPO, _scanned_py_files   # the O
 
 SECTION = MANIFEST["data_year_literals"]
 
-YEAR = re.compile(r"^20\d\d-\d\d$")
+YEAR = re.compile(r"^20\d\d[-_]\d\d$")
+# Consume comments and whole strings together: neither can start inside the other.
+JS_TOKEN = re.compile(
+    r"""//[^\n\r\u2028\u2029]*|/\*.*?\*/|"(?:\\.|[^"\\\r\n])*"|'(?:\\.|[^'\\\r\n])*'|`(?:\\.|[^`\\])*`""",
+    re.DOTALL,
+)
 
 
 def _scanned_files():
@@ -51,6 +58,20 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
     return out
 
 
+def _js_year_literals(src: str):
+    """Exact quoted years only; no evaluation of expressions or template interpolation."""
+    for match in JS_TOKEN.finditer(src):
+        token = match.group()
+        if not token.startswith("/") and YEAR.fullmatch(token[1:-1]):
+            yield src.count("\n", 0, match.start()) + 1, token[1:-1]
+
+
+def _scanned_js_files():
+    for p in sorted(_scanned_py_files(roots=[REPO / "infrastructure"], suffixes=(".js", ".mjs"))):
+        if ".test." not in p.name:
+            yield p
+
+
 @functools.lru_cache(maxsize=1)
 def _hits() -> tuple[tuple[str, int, str], ...]:
     """(relpath, lineno, literal) for every behavioural school-year literal in scope. Cached — the
@@ -63,6 +84,9 @@ def _hits() -> tuple[tuple[str, int, str], ...]:
             if (isinstance(node, ast.Constant) and isinstance(node.value, str)
                     and YEAR.match(node.value) and id(node) not in skip):
                 out.append((str(p.relative_to(REPO)), node.lineno, node.value))
+    for p in _scanned_js_files():
+        rel = str(p.relative_to(REPO))
+        out += [(rel, n, lit) for n, lit in _js_year_literals(p.read_text(encoding="utf-8"))]
     return tuple(out)
 
 
@@ -115,6 +139,47 @@ def f(year: str = "2023-24"):           # annotated default
     # the SQL body is a longer string (not an exact year) — a year INSIDE text() must be a bound
     # parameter, which the raw-SQL scan in tests/test_stage6_dispatch_bridge.py covers; here: 3 exact literals
     assert found == ["2023-24", "2023-24", "2023-24"]
+
+
+def test_scanner_sees_the_underscore_folder_form(tmp_path, monkeypatch):
+    """#1045: exercise both real walks and isolate their cached results."""
+    monkeypatch.setattr("tests.test_arch_manifest.REPO", tmp_path)
+    monkeypatch.setitem(globals(), "REPO", tmp_path)
+    root = tmp_path / "infrastructure"
+    (root / "sub/node_modules").mkdir(parents=True)
+    (tmp_path / "scripts").mkdir()
+    (root / "pin.py").write_text('"""2024_25"""\ndef f(year="2024_25"): return "raw/2024_25"')
+    (root / "pin.js").write_text(r'''/* pin */ use("2025_26", '2025-26'); // "2024_25"
+/* "2024_25"
+   '2024_25'
+*/ use(`2026_27`, "2026-27");
+const help = "NCES \"folder\" (e.g. '2024_25')";
+el.innerHTML = `<input placeholder="2024_25">`;
+const n = 2
+* foo('2027_28');
+''')
+    (root / "sub/pin.mjs").write_text('use("https://host/*", `2027-28`);')
+    for p in (root / "skip.test.js", root / "sub/node_modules/pkg.js", tmp_path / "scripts/skip.js"):
+        p.write_text('use("2024_25");')
+    scandir = os.scandir
+
+    def checked(path="."):
+        assert not str(path).startswith(str(root / "sub/node_modules"))
+        return scandir(path)
+
+    monkeypatch.setattr(os, "scandir", checked)
+    _hits.cache_clear()
+    try:
+        hits = _hits()
+    finally:
+        _hits.cache_clear()
+    assert hits == (
+        ("infrastructure/pin.py", 2, "2024_25"),
+        ("infrastructure/pin.js", 1, "2025_26"), ("infrastructure/pin.js", 1, "2025-26"),
+        ("infrastructure/pin.js", 4, "2026_27"), ("infrastructure/pin.js", 4, "2026-27"),
+        ("infrastructure/pin.js", 8, "2027_28"),
+        ("infrastructure/sub/pin.mjs", 1, "2027-28"),
+    )
 
 
 def test_no_undeclared_hand_typed_year():

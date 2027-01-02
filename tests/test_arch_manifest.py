@@ -110,8 +110,8 @@ def test_manifest_enforced_sections_are_nonempty():
 
 
 # ----------------------------- external programs -----------------------------
-def _scanned_py_files(roots=None, excluded=None):
-    """Yield every .py file under `roots` (default: manifest `scan.python_roots`), pruning
+def _scanned_py_files(roots=None, excluded=None, *, suffixes=(".py",)):
+    """Yield matching files (default .py) under `roots` (default: manifest `scan.python_roots`), pruning
     `excluded` directory names (default: manifest `scan.excluded_dirs`) relative to each root."""
     excluded = set(MANIFEST["scan"]["excluded_dirs"] if excluded is None else excluded)
     roots = [REPO / r for r in MANIFEST["scan"]["python_roots"]] if roots is None else [Path(r) for r in roots]
@@ -120,7 +120,7 @@ def _scanned_py_files(roots=None, excluded=None):
         for dirpath, dirs, files in os.walk(root):
             dirs[:] = [d for d in dirs if d not in excluded]
             for f in files:
-                if f.endswith(".py"):
+                if f.endswith(suffixes):
                     yield Path(dirpath) / f
 
 

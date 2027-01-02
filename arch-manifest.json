@@ -334,7 +334,7 @@
     ]
   },
   "data_year_literals": {
-    "_comment": "G3 (#972 generalization, 2026-10-30; AST rewrite 2026-10-31, #980). 'Current' is spelled NCES_PRIMARY_YEAR (infrastructure/utilities/school_year.py) — never a hand-typed school-year literal acting as a default or a filter. The ONLY legitimate literals name a FIXED source vintage (the 2017-18 SPED baseline, a SEA workbook on disk, a download catalog key, a self-test fixture). Each is declared here with a reason AND its occurrence COUNT; tests/test_no_hand_typed_currency_years.py fails on an undeclared (file, literal), on a declared one whose count no longer matches (a new undeclared site, or a stale exemption), and on a duplicate entry. The scan is AST-based: every exact school-year string constant outside docstrings is behaviour.",
+    "_comment": "G3 (#972 generalization, 2026-10-30; AST rewrite 2026-10-31, #980). 'Current' is spelled NCES_PRIMARY_YEAR (infrastructure/utilities/school_year.py) — never a hand-typed school-year literal acting as a default or a filter. The ONLY legitimate literals name a FIXED source vintage (the 2017-18 SPED baseline, a SEA workbook on disk, a download catalog key, a self-test fixture). Each is declared here with a reason AND its occurrence COUNT; tests/test_no_hand_typed_currency_years.py fails on an undeclared (file, literal), on a declared one whose count no longer matches (a new undeclared site, or a stale exemption), and on a duplicate entry. Both 2024-25 and the folder spelling 2024_25 count (#1045): Python string constants outside docstrings and exact quoted JavaScript literals under infrastructure/. Pinned defaults stay fixed until deliberately changed (option D).",
     "exemptions": [
       {
         "file": "infrastructure/utilities/school_year.py",
@@ -557,6 +557,96 @@
         "literal": "2023-24",
         "count": 1,
         "why": "A one-off historical migration (ST_LEAID population) that read the 2023-24 LEA directory; a FIXED source vintage, not 'current'. Visible to this scanner since #1099 respelled the folder from '2023_24'."
+      },
+      {
+        "file": "infrastructure/scraper/verify_673_console.mjs",
+        "literal": "2014-15",
+        "count": 1,
+        "why": "Fixed handbook year expected by the #673 console check for a below-floor warning, not a default."
+      },
+      {
+        "file": "infrastructure/acquisition/stage1_queue/queue_batch.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "Stage 1 draw: the --year CLI default. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/stage1_queue/benchmark_batch.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "Benchmark batch composition: DEFAULT_YEAR. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/common/school_sampling.py",
+        "literal": "2024_25",
+        "count": 2,
+        "why": "charter_lookup() year default and the CLI --year default. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/process_governance/server.py",
+        "literal": "2024_25",
+        "count": 5,
+        "why": "Console defaults: scope pool counts, queue create, send-back route, follow-up compose preview and execute. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/process_governance/static/gate1.js",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "nces_year the gate@1 UI sends on queue create; it overrides the server.py default, so move both together. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/process_governance/stage5_followup.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "Stage 5 follow-up composition: fallback when the parent batch has no nces_year. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/process_governance/stage7_execute.py",
+        "literal": "2024_25",
+        "count": 2,
+        "why": "compose_followup_batch() year default and its CLI --year default. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/process_governance/stage8_sendback.py",
+        "literal": "2024_25",
+        "count": 2,
+        "why": "route_send_back() year default and its CLI --year default. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/acquisition/stage5_filter/build_signals.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "NCES_YEAR: the CCD school file behind the topology denominator (school counts). Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/database/migrations/apply_ctc_classification.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "CTC / shared-service classification backfill: the --year default. Pinned NCES folder year, not derived from NCES_PRIMARY_YEAR: moving it is a deliberate edit (#1045, option D)."
+      },
+      {
+        "file": "infrastructure/database/migrations/import_california_staff_data.py",
+        "literal": "2024_25",
+        "count": 1,
+        "why": "CA_DATA_DIR. Vintage of that California source file on disk (folder-form path segment)."
+      },
+      {
+        "file": "infrastructure/database/migrations/import_ca_frpm.py",
+        "literal": "2023_24",
+        "count": 1,
+        "why": "FRPM file directory. Vintage of that California source file on disk (folder-form path segment)."
+      },
+      {
+        "file": "infrastructure/database/migrations/import_ca_sped.py",
+        "literal": "2023_24",
+        "count": 1,
+        "why": "SPED environments file directory. Vintage of that California source file on disk (folder-form path segment)."
+      },
+      {
+        "file": "infrastructure/database/migrations/import_ca_lcff.py",
+        "literal": "2023_24",
+        "count": 1,
+        "why": "LCFF funding file directory. Vintage of that California source file on disk (folder-form path segment)."
       }
     ]
   }
