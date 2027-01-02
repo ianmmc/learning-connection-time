@@ -3,10 +3,12 @@ time, persist each as it finishes, skip already-done districts on a re-run. DB +
 mocked (the DB writes themselves are covered by test_stage7_persist), so this tests the ORCHESTRATION:
 per-district persist, resume-skip, and that skipped districts don't come back in this session's result."""
 import contextlib
+from copy import deepcopy
 import json
 from unittest.mock import patch
 
 import pytest
+from openai_fakes import Chunk, Choice, Usage, patch_sequence, sdk_error
 
 from infrastructure.acquisition.process_governance import stage7_run as R7
 from infrastructure.acquisition.stage6_handoff import requests as R6
@@ -78,6 +80,110 @@ def _mock_env(monkeypatch, already):
     monkeypatch.setattr(R7, "persist_run_session",
                         lambda s, results, **kw: persisted.append(next(iter(results["districts"]))))
     return persisted
+
+
+def _scripted_run(monkeypatch, tmp_path, batches):
+    run, write = R7._run_district, R7.write_district_receipt
+    persisted = _mock_env(monkeypatch, already=set())
+    monkeypatch.setattr(R7, "_run_district", run)
+    monkeypatch.setattr(R7, "write_district_receipt", lambda *a, **k: write(*a, root=tmp_path, **k))
+    monkeypatch.setattr(R7, "_stage7_capture_receipt", lambda *a: None)
+    monkeypatch.setattr(R7, "resolve_content", lambda *a: "synthetic page")
+    monkeypatch.setattr(R7, "consensus_context_for_district", lambda *a: {})
+    monkeypatch.setattr(R7, "_early_exit_enabled", lambda *a: False)
+    monkeypatch.setattr(R7.OR, "TRANSIENT_BACKOFF_S", ())
+    doc = deepcopy(DOC)
+    cfg = doc["councils"]["lc"] = R7.C6.load_configs()["low-cost-text"]
+    members = set(cfg["voters"] + [cfg["judge"]])
+    monkeypatch.setattr(R7.MC, "load_catalog", lambda _: {"status": "checked", "ids": members, "rows": []})
+    return doc, patch_sequence(monkeypatch, R7.OR, batches), persisted
+
+
+def _empty_read():
+    return [Chunk([Choice("[]", "stop")], Usage(10, 2, 0.01))]
+
+
+def _exhaust(error):
+    return [error] * (1 + R7.OR.TRANSIENT_RETRIES)
+
+
+def test_halted_receipt_is_not_backfilled(monkeypatch, tmp_path):
+    _mock_env(monkeypatch, already=set())
+    (tmp_path / "extraction_zzhalt_test.json").write_text(json.dumps(
+        {"district": {"district_id": "ZZ1308BF", "halted": "Voter failed"}}))
+    monkeypatch.setattr(R7, "detect_and_persist_requests", lambda *a, **kw: pytest.fail("detect"))
+    monkeypatch.setattr(R7, "withdraw_satisfied_requests", lambda *a, **kw: pytest.fail("withdraw"))
+    assert R7.backfill_requests("zzhalt", root=tmp_path) == 0
+
+
+def test_no_judge_without_a_voter_answer(monkeypatch, tmp_path):
+    errors = _exhaust(sdk_error(status=429, message="busy"))
+    doc, calls, _ = _scripted_run(monkeypatch, tmp_path, errors * 2 + [_empty_read()])
+    doc["districts"].pop()
+    result = R7.run_council_streaming(doc)
+    assert [c["model"] for c in calls] == [
+        voter for voter in doc["councils"]["lc"]["voters"] for _ in errors]
+    assert result["districts"]["ZZS1"]["n_judged"] == 0
+    assert len(R7.transient_voter_failures(result)) == 2
+
+
+def test_exhausted_voter_sends_even_empty_read_to_judge(monkeypatch, tmp_path):
+    errors = _exhaust(sdk_error(status=429, message="busy"))
+    doc, calls, _ = _scripted_run(monkeypatch, tmp_path, errors + [_empty_read(), _empty_read()])
+    doc["districts"].pop()
+    cfg = doc["councils"]["lc"]
+    result = R7.run_council_streaming(doc, persist=True)
+    assert [c["model"] for c in calls] == [cfg["voters"][0]] * len(errors) + [cfg["voters"][1], cfg["judge"]]
+    pd = result["districts"]["ZZS1"]
+    assert pd["n_judged"] == 1 and not pd["accepted"]
+    receipt = json.loads(next(tmp_path.glob("*.json")).read_text())
+    expected = [{"district_id": "ZZS1", "rec_key": "ZZS1:aa", "file": "x.txt", "kind": "text",
+                 "model": cfg["voters"][0], "error_class": "RateLimitError", "error_code": 429,
+                 "attempts": len(errors)}]
+    assert R7.transient_voter_failures(receipt) == R7.transient_voter_failures(result) == expected
+    assert R7.transient_voter_failures({"district": {}}) == []
+
+
+def test_breaker_counts_pages_per_voter_not_reps_or_judge(monkeypatch, tmp_path):
+    errors = _exhaust(sdk_error(timeout=True))
+    doc, calls, _ = _scripted_run(monkeypatch, tmp_path,
+                                  (errors + [_empty_read()] + errors) * 2 + [_empty_read()] + errors * 2)
+    reps = doc["districts"][0]["records"][0]["reps"]
+    reps.append(dict(reps[0], file="alternate.txt"))
+    result = R7.run_council_streaming(doc)
+    assert result["telemetry"]["judge_calls"] == 3
+    cases = R7.transient_voter_failures(result)
+    assert [c["file"] for c in cases] == ["x.txt", "alternate.txt", "y.txt"]
+    assert all(c["error_class"] == "APITimeoutError" and c["error_code"] is None for c in cases)
+
+
+def test_breaker_stops_before_next_call_and_keeps_receipt(monkeypatch, tmp_path):
+    errors = _exhaust(sdk_error(status=503, message="unavailable"))
+    page = [_empty_read()] + errors
+    doc, calls, persisted = _scripted_run(monkeypatch, tmp_path,
+                                          page + [_empty_read()] * 3 + page + [_empty_read()])
+    records = doc["districts"][0]["records"]
+    records.append(dict(records[0], rec_key="ZZS1:clean"))
+    voter = doc["councils"]["lc"]["voters"][1]
+    with pytest.raises(SystemExit, match=voter):
+        R7.run_council_streaming(doc, persist=True)
+    assert len(calls) == 2 * len(page) + 3 and persisted == ["ZZS1", "ZZS2"]
+    receipt = json.loads(next(tmp_path.glob("*ZZS2*.json")).read_text())
+    assert voter in receipt["district"]["halted"]
+    assert receipt["district"]["telemetry"]["cost_usd"] == pytest.approx(0.01)
+    assert R7.transient_voter_failures(receipt)[0]["error_code"] == 503
+
+
+def test_configured_limit_halts_within_district(monkeypatch, tmp_path):
+    errors = _exhaust(sdk_error(timeout=True))
+    doc, calls, _ = _scripted_run(monkeypatch, tmp_path, errors)
+    load = R7.CFG.load
+    budget = deepcopy(load("budget"))
+    budget["caps"]["stage7_max_transient_pages_per_voter"] = 1
+    monkeypatch.setattr(R7.CFG, "load", lambda name: budget if name == "budget" else load(name))
+    with pytest.raises(SystemExit, match=doc["councils"]["lc"]["voters"][0]):
+        R7.run_council_streaming(doc)
+    assert len(calls) == len(errors)
 
 
 @pytest.mark.govdb

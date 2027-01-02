@@ -120,7 +120,7 @@ def _mock_streaming(monkeypatch, targets):
     seen = {}
 
     def _fake_run_district(did, name, groups, councils, ddir, use_judge,
-                           early_exit_bands=None, ms_params=None, ctx=None):
+                           early_exit_bands=None, ms_params=None, ctx=None, breaker=None):
         seen[did] = early_exit_bands
         return {"district_id": did, "name": name, "n_reps": 1, "n_judged": 0, "reps": [],
                 "accepted": [], "unresolved": [], "bands": {},
@@ -347,7 +347,7 @@ def test_persisted_run_kind_for_a_benchmark_dispatch(monkeypatch):
     captured = {}
 
     def _fake_run_district(did, name, groups, councils, ddir, use_judge,
-                           early_exit_bands=None, ms_params=None, ctx=None):
+                           early_exit_bands=None, ms_params=None, ctx=None, breaker=None):
         return {"district_id": did, "name": name, "n_reps": 1, "n_judged": 0, "reps": [],
                 "accepted": [], "unresolved": [], "bands": {},
                 "telemetry": {"calls": 0, "judge_calls": 0, "errors": 0,
