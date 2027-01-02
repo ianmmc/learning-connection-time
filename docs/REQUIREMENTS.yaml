@@ -1405,7 +1405,7 @@ requirements:
       - No lunch, passing-period, or recess deduction is applied
       - No ASSUMED deductions are applied (an assumed 30-min lunch is explicitly forbidden - it adds fake precision)
       - Values are labeled gross / bell_to_bell (e.g. minutes_basis = gross_bell_to_bell) wherever stored
-      - Net minutes (with real deductions) is a deferred future enhancement, not attempted now
+      - Net minutes (with real deductions) is not pursued (decided 2027-01-02, #129 - too few elementary schools publish the deductions; may be revisited for secondary schools)
       - Plausibility gate for a gross day is ~240-510 minutes (raised from 480; real full days run to ~8.5h)
     tests:
       - tests/test_aggregate.py::TestGross::test_gross_is_end_minus_start

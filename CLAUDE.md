@@ -43,7 +43,7 @@ time-as-quality assumption, averaging deception): `docs/METHODOLOGY.md`.
 
 **Metric = GROSS bell-to-bell minutes (end − start), NOT net.** No lunch/passing/recess deduction, no
 *assumed* deductions. Ground truth is already gross; gross needs only two reliably-published numbers
-(↑accuracy). Net is a deferred enhancement. Labeled `gross_bell_to_bell`. Plausibility gate 240–510 min.
+(↑accuracy). Net is not pursued (2027-01-02, #129; may be revisited for secondary schools). Labeled `gross_bell_to_bell`. Plausibility gate 240–510 min.
 (REQ-055; supersedes net in REQ-042/046.)
 
 **INVARIANT — extractors read TIMES; deterministic code computes MINUTES + the MODE.** Council models

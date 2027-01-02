@@ -2830,3 +2830,16 @@ it worse.
 
 Authority: epic #1139; #1131–#1138, #1274–#1277; PRs #1224, #1225, #1243, #1245, #1260, #1265.
 
+
+### 2027-01-02 — Net instructional minutes will not be pursued
+
+**Decision (Ian).** The metric stays gross bell-to-bell (REQ-055) and the long-deferred "net minutes"
+enhancement (gross less lunch, passing periods and recess) is closed rather than kept on the roadmap.
+
+**Why.** The evidence from the schedules the pipeline has read indicates that too few elementary schools
+publish lunch, passing and recess times readily enough to deduct them, and an assumed deduction is fake
+precision. A net figure available for only part of the districts would not be comparable across them.
+
+**What stays open.** Net minutes may be revisited for secondary (middle and high) schools alone.
+
+Authority: #129.

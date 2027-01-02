@@ -28,8 +28,8 @@ is the recommended primary scope**.
   store today; the ground truth is also gross. Overstates true instructional time by ~30–60 min/day
   (lunch + passing + recess), inconsistently across districts, so it is always labeled
   **`gross_bell_to_bell`** (`minutes_basis` field).
-- **Net (deferred):** gross − lunch − passing − recess. More accurate, much harder to extract; **not
-  attempted yet**. We never apply *assumed* deductions (a guessed 30-min lunch) — assumed precision is
+- **Net (not pursued; decided 2027-01-02, #129):** gross − lunch − passing − recess. More accurate, but
+  too few elementary schools publish the deductions; it may be revisited for secondary schools. We never apply *assumed* deductions (a guessed 30-min lunch) — assumed precision is
   fake precision.
 
 ### The INVARIANT (extraction)
