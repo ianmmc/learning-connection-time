@@ -352,29 +352,28 @@ def test_858_the_one_params_json_reader_serves_all_three_sites_and_skips_a_malfo
         assert "SELECT target, params_json" not in inspect.getsource(fn), fn.__name__
 
 
-def test_cumulative_counts_keep_collision_siblings(gov_session):
+def test_cumulative_counts_keep_collision_siblings(gov_session, monkeypatch):
     from infrastructure.acquisition.process_governance import server as SRV
     gdb.init_precious_schema()
     did = "ZZTEST46"
     pair = ("middle", "brookwood")
-    run = _run_for(did, "split", unresolved=[pair, pair])
+    run = _run_for(did, "split", accepted=[("elementary", "founders memorial"),
+                                           ("elementary", "fms")], unresolved=[pair, pair])
     names = ["Brookwood Middle School", "Brookwood Jr High School"]
+    roster = {"middle": {"slot_recs": [{"name": n, "school_id": f"M{i}"} for i, n in enumerate(names)]},
+              "elementary": {"slot_recs": [{"name": "Founders Memorial School", "school_id": "E1"}]}}
+    monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district", lambda d: roster)
     for row, name in zip(run["districts"][did]["unresolved"], names):
         row.update(reason="ambiguous_school_name", identity={"raw_name": name})
-    for batch, expected in [(run, (0, 2)), (_run_for(did, "later", unresolved=[pair]), (0, 1)),
-                            (_run_for(did, "resolved", accepted=[pair]), (1, 0))]:
+    for batch, expected in [(run, (1, 2)), (_run_for(did, "later", unresolved=[pair]), (1, 1)),
+                            (_run_for(did, "resolved", accepted=[pair]), (2, 0))]:
         R7.persist_run_session(gov_session, batch, created_by="zz")
         gov_session.flush()
-        counts = gov_session.execute(text(SRV.CUMULATIVE_FACT_COUNTS_SQL)).mappings()
-        result = next(r for r in counts if r["district_id"] == did)
-        assert (result["n_accepted"], result["n_unresolved"]) == expected
+        assert SRV._cumulative_fact_counts(gov_session, [did])[did] == expected
 
 
-def test_list_view_sql_matches_merge_fact_runs(gov_session):
-    """PR #221 review: the gate@7 list view's cumulative-count SQL (CUMULATIVE_FACT_COUNTS_SQL) and
-    AGG.merge_fact_runs are two expressions of ONE rule — 'a pair counts unresolved only if NO run
-    ever accepted it', production runs only. This cross-check on shared rows is what keeps the badge
-    counts and the detail view from silently drifting apart."""
+def test_list_view_sql_matches_merge_fact_runs(gov_session, monkeypatch):
+    """Cross-check the Python replacement for the SQL twin on aliases and a probe."""
     from infrastructure.acquisition.process_governance import server as SRV
     from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
     gdb.init_precious_schema()
@@ -387,18 +386,21 @@ def test_list_view_sql_matches_merge_fact_runs(gov_session):
     R7.persist_run_session(s, _run_for(did, "h3", accepted=[("high", "special program")],
                                        run_kind="probe"), created_by="zz")
     s.flush()
-    sql_rows = {r["district_id"]: r for r in
-                s.execute(text(SRV.CUMULATIVE_FACT_COUNTS_SQL)).mappings().all()}
+    R7.persist_run_session(s, _run_for(did, "h4", accepted=[("elementary", "bms")]), created_by="zz")
+    s.flush()
+    roster = {"elementary": {"slot_recs": [{"name": "Brick Mill School", "school_id": "S1"}]}}
+    monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district", lambda d: roster)
+    assert SRV._cumulative_fact_counts(s, [did])[did] == (2, 1)
     facts = s.execute(text(
         "SELECT f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.start_time, "
         "f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, f.rec_key, "
         "f.source_file FROM school_fact f JOIN extraction e ON e.extraction_id = f.extraction_id "
         "WHERE f.district_id = :d AND e.run_kind = 'production'"), {"d": did}).mappings().all()
-    accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts])
+    accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts],
+                                              roster_recs=SRV.SS_SAMPLING.roster_recs_of(roster))
     # accepted: run1's elementary + run2's middle; unresolved: high (its only accept was the probe's)
     assert (len(accepted), len(unresolved)) == (2, 1)
-    assert (sql_rows[did]["n_accepted"], sql_rows[did]["n_unresolved"]) \
-        == (len(accepted), len(unresolved))
+    assert SRV._cumulative_fact_counts(s, [did])[did] == (len(accepted), len(unresolved))
 
 
 # --------------------------- #234: cross-handoff open-request dedup ---------------------------
@@ -718,10 +720,77 @@ def test_gate7_and_gate8_queues_match_details_after_unresolved_drop(gov_session,
         assert col not in d7["unresolved"][0]
 
 
+@pytest.mark.parametrize("other_year", ["2024-25", None])
+def test_alias_years_visible_in_supersession(gov_session, monkeypatch, other_year):
+    from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
+
+    did = "ZZ1431Y"
+    roster = {"elementary": {"total": 1, "schools": ["Founders Memorial School"],
+                             "by_source": {"level_clean": 1}, "slot_recs": [
+                                 {"school_id": "E1", "name": "Founders Memorial School",
+                                  "source": "level_clean"}]}}
+    monkeypatch.setattr(CA, "live_band_rosters", lambda d: roster)
+    for school, year, src in [("founders memorial", "2025-26", "a.html"), ("fms", other_year, "b.pdf")]:
+        run = _run_for(did, f"h1431-{src}", accepted=[("elementary", school)])
+        run["districts"][did]["accepted"][0].update(school_year=year, source_file=src)
+        R7.persist_run_session(gov_session, run, created_by="zz")
+    gov_session.flush()
+    ns = CA.load_closing_argument(gov_session, did, record_drift_event=False)["negative_space"]
+    loser, = ns["superseded_facts"]
+    assert (loser["school"], loser["school_year"], loser["source_file"]) == ("fms", other_year, "b.pdf")
+    assert loser["superseded_by"]["school_year"] == "2025-26"
+    assert loser["superseded_by"]["source_file"] == "a.html"
+    conflict, = ns["year_conflicts"]
+    assert conflict["resolved"] is (other_year is not None)
+    assert conflict["mixes_unknown"] is (other_year is None)
+    assert [s["source_file"] for s in conflict["sides"]] == ["a.html", "b.pdf"]
+
+
+def test_alias_fold_agrees_across_gates_and_stales_old_receipt(gov_session, monkeypatch):
+    from contextlib import nullcontext
+    from infrastructure.acquisition.process_governance import server as SRV
+    from infrastructure.acquisition.stage8_aggregate import approval as AP, closing_argument as CA
+    from infrastructure.acquisition.stage9_incorporate import incorporate as INC
+
+    s, did = gov_session, "ZZ1431X"
+    monkeypatch.setattr(SRV.gdb, "session_scope", lambda: nullcontext(s))
+    roster = {"elementary": {"total": 1, "schools": ["Founders Memorial School"],
+                             "by_source": {"level_clean": 1}, "slot_recs": [
+                                 {"school_id": "S1", "name": "Founders Memorial School",
+                                  "source": "level_clean"}]}}
+    run = _run_for(did, "h1431", accepted=[("elementary", "founders memorial"), ("elementary", "fms")])
+    run["districts"][did]["accepted"][1]["rec_key"] = f"{did}:y"
+    run["districts"][did]["accepted"][1].update(gross=400, end="14:40")
+    R7.persist_run_session(s, run, created_by="zz")
+    s.flush()
+    monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district", lambda d: None)
+    before = CA.load_closing_argument(s, did, record_drift_event=False)
+    AP.record_decision(s, before, disposition="approved")
+    s.flush()
+    monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district", lambda d: roster if d == did else None)
+    monkeypatch.setattr(INC, "lct_session_scope", lambda: pytest.fail("stale approval reached LCT"))
+    assert INC.incorporate_district(did, dry_run=True).reason == "stale"
+    for queue in (SRV.extract_districts, SRV.aggregate_districts):
+        assert next(r for r in queue() if r["district_id"] == did)["n_accepted"] == 1
+    detail = SRV.extract_district(did)
+    assert [r["school"] for r in detail["accepted"]] == ["founders memorial"]
+    live = CA.load_closing_argument(s, did, record_drift_event=False)
+    loser, = live["negative_space"]["superseded_facts"]
+    assert loser["school"] == "fms" and loser["superseded_by"]["school"] == "founders memorial"
+    assert live["bands"]["elementary"]["gross_minutes"] == detail["bands"]["elementary"]["gross_minutes"] == 420
+    status = AP.decision_status(s, did, current_fingerprint=CA.fingerprint(live))
+    assert status["is_stale"] and not status["is_approved"]
+    # With the first representation injected, the later row wins at both gates.
+    monkeypatch.setattr(CA.BM, "benchmark_provenance_rec_keys", lambda session, keys: {f"{did}:x"})
+    assert SRV.extract_district(did)["accepted"][0]["school"] == "fms"
+    live = CA.load_closing_argument(s, did, record_drift_event=False)
+    assert live["bands"]["elementary"]["gross_minutes"] == 400
+    assert live["bands"]["elementary"]["sampling"]["n_sampled"] == 1
+    assert live["bands"]["elementary"]["satisfied"]["satisfied"]
+
+
 def test_gate7_preserves_accepted_winner_across_known_years(gov_session, monkeypatch):
-    """#1220: gate@7 detail must NOT change its accepted winner or band value when two known school
-    years exist for the same accepted school — neither with zero unresolved rows nor when an alias
-    unresolved row is dropped. Gate@8 keeps its existing year precedence untouched."""
+    """#1431: both gates use year precedence, with or without a #1220 audit entry."""
     import contextlib
     from infrastructure.acquisition.common import school_sampling as SS
     from infrastructure.acquisition.process_governance import server as SRV
@@ -776,9 +845,9 @@ def test_gate7_preserves_accepted_winner_across_known_years(gov_session, monkeyp
     for did, exp_dropped in [(did_clean, 0), (did_drop, 1)]:
         d7 = SRV.extract_district(did)
         assert len(d7["accepted"]) == 1
-        assert d7["accepted"][0]["gross_minutes"] == 400
-        assert d7["accepted"][0]["end_time"] == "14:40"
-        assert d7["bands"]["elementary"]["gross_minutes"] == 400
+        assert d7["accepted"][0]["gross_minutes"] == 420
+        assert d7["accepted"][0]["end_time"] == "15:00"
+        assert d7["bands"]["elementary"]["gross_minutes"] == 420
         assert d7["unresolved"] == []
         assert d7["dropped_unresolved_count"] == exp_dropped
         # Gate@8 keeps year precedence (2025-26 -> 420)

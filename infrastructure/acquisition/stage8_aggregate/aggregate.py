@@ -558,7 +558,14 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
         accepted.append(fact)
     return accepted, unresolved
 
-def merge_fact_runs(facts, *, with_superseded=False):
+def fact_school_key(f, roster_recs):
+    """#1431: never conflate a unique roster ID with an ambiguous or unmatched name."""
+    name, info = resolve_school_identity(f["school"], f["band"], roster_recs)
+    sid = (info or {}).get("school_id")
+    return f["band"], sid, None if sid else name
+
+
+def merge_fact_runs(facts, *, with_superseded=False, roster_recs=None, include_drop_candidates=False):
     """Cumulative Stage-7 truth across a district's production runs (REQ-122, #232): follow-up
     rounds FILL GAPS, they never regress solid signal advancing to Stage 8. `facts`: school_fact
     dicts from ANY number of runs, each carrying `extraction_id` (run order), `band`, `school`,
@@ -599,7 +606,7 @@ def merge_fact_runs(facts, *, with_superseded=False):
     backfill path. norm_school is idempotent, so re-normalizing current-vintage keys is a no-op."""
     groups = {}
     for f in facts:
-        groups.setdefault((f["band"], _norm_school(f["school"])), []).append(f)
+        groups.setdefault(fact_school_key(f, roster_recs), []).append(f)
     accepted, pending, superseded = [], [], []
     for rows in groups.values():
         acc = [f for f in rows if f["status"] == "accepted"]
@@ -622,6 +629,12 @@ def merge_fact_runs(facts, *, with_superseded=False):
             # earliest accepted stands among the survivors; min() is stable, so two rows from the
             # SAME run keep the first row seen (the strict-< behavior the PR #221 mutants pinned)
             accepted.append(min(survivors, key=lambda f: f["extraction_id"]))
+            if roster_recs:
+                name = _norm_school(accepted[-1]["school"])
+                superseded.extend(f for f in survivors if _norm_school(f["school"]) != name)
+                # Reviewers feed these name-only diagnostics to #1220's existing drop audit.
+                if include_drop_candidates and len(rows) > 1:
+                    pending.extend(merge_fact_runs(rows)[1])
         else:
             latest = max(f["extraction_id"] for f in rows)
             diagnostics = {}
@@ -688,12 +701,12 @@ def _claimed_bands(u):
 
 
 def drop_already_accepted_unresolved(accepted, unresolved, roster_recs):
-    """#1220 (V1 drop-only): keep `merge_fact_runs` unchanged, then drop any remaining unresolved
+    """#1220: drop any remaining unresolved
     row whose roster identity (`resolve_school_identity` -> `school_id`) is already accepted in any
     band the row claims (`_claimed_bands`: stored band for ordinary rows, all claimed bands for
     `band_disagreement`, matching the measured V1 rule) under a different stored name.
 
-    Does NOT re-key the merge or fold accepted facts (V2 is a separate decision). Only uniquely
+    Only uniquely
     resolved roster identities (`info.get("school_id")`) match — ambiguous, unmatched, and
     degenerate names stay in `unresolved`. Pure + deterministic; returns `(kept, dropped)` where
     `kept` preserves input order and each `dropped` entry records both match rules, claimed/matched
@@ -749,8 +762,8 @@ def drop_already_accepted_unresolved(accepted, unresolved, roster_recs):
     return kept, dropped
 
 
-def detect_year_conflicts(facts):
-    """#254 detect-and-flag: the (band, norm_school) groups whose ACCEPTED facts mix school-year
+def detect_year_conflicts(facts, *, roster_recs=None):
+    """#254 detect-and-flag: the merge groups whose ACCEPTED facts mix school-year
     knowledge — two different KNOWN years (which precedence resolves; `resolved` True) or a
     known/unknown mix (which COEXISTS unresolved; `resolved` False) — so the gate@8 reviewer sees
     every ambiguity, including the ones the automation handled. Each side carries its
@@ -761,9 +774,10 @@ def detect_year_conflicts(facts):
     for f in facts:
         if f["status"] != "accepted":
             continue
-        groups.setdefault((f["band"], _norm_school(f["school"])), []).append(f)
+        groups.setdefault(fact_school_key(f, roster_recs), []).append(f)
     out = []
-    for (band, nschool), rows in sorted(groups.items()):
+    for (band, _, name), rows in groups.items():
+        nschool = name if name is not None else _norm_school(rows[0]["school"])
         parsed = [parse_school_year(f.get("school_year")) for f in rows]
         known = {y for y in parsed if y is not None}
         n_unknown = sum(1 for y in parsed if y is None)
@@ -778,7 +792,7 @@ def detect_year_conflicts(facts):
                                "school_year": f.get("school_year"),
                                "gross": f.get("gross_minutes"),
                                "source_file": f.get("source_file")} for f in rows]})
-    return out
+    return sorted(out, key=lambda c: (c["band"], c["school"]))
 
 
 def degenerate_school_facts(accepted):

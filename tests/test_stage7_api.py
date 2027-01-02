@@ -89,7 +89,7 @@ def test_district_detail_shape(monkeypatch):
                           "band": "high", "params_json": "{}", "reason": "gap", "status": "pending",
                           "reviewed_by": None, "reviewed_at": None, "review_note": None, "created_at": "t"}])
     meta = _Result(rows=[{"nces": 5, "sbb": None}])            # #237 detector inputs (multi-school LEA)
-    _use(monkeypatch, _Con([ext, facts, meta, reqs]))
+    _use(monkeypatch, _Con([ext, facts, _Result(), meta, reqs]))
     body = client.get("/api/extract/district/D1").json()
     assert body["bands"]["elementary"]["gross_minutes"] == 360
     assert len(body["accepted"]) == 1 and len(body["unresolved"]) == 1
@@ -236,7 +236,7 @@ def test_contamination_sees_the_full_live_roster_at_gate7(monkeypatch):
          "method": "council_agree", "models_json": '["m1"]', "detail_json": None,
          "rec_key": "D1:bb", "source_file": "f"}])
     meta = _Result(rows=[{"nces": 1, "sbb": None}])   # single-school LEA, Stage-1 roster EMPTY
-    _use(monkeypatch, _Con([ext, facts, meta, _Result()]))
+    _use(monkeypatch, _Con([ext, facts, _Result(), meta, _Result()]))
     monkeypatch.setattr(SRV.SS_SAMPLING, "band_rosters_for_district",
                         lambda d: {"elementary": {"schools": ["Oak Elementary School",
                                                               "Maple Elementary School"]},

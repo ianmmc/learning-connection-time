@@ -467,10 +467,12 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # no slot are first-class unmatched-extras (the roster is an overlay, never a cage). Slots ride
     # per band in the artifact (and thus the frozen receipt) but stay OUT of fingerprint() — roster
     # drift must not stale an approval (the drift surface below reports it instead).
+    roster = SS.roster_recs_of(band_rosters)
     facts_by_band = {}
     for r in included_agg:
         facts_by_band.setdefault(r["band"], []).append(
-            {"school": r["school"], "rec_key": r.get("rec_key")})
+            {"school": r["school"], "rec_key": r.get("rec_key"),
+             "school_id": AGG.fact_school_key(r, roster)[1] if r["method"] != "human_added" else None})
 
     # #499 REQ-146: the band-grain fact — the band's INCLUDED combined-scope row (a blanket group
     # descriptor / council-stated scope, or a conjunction with resolved campuses). It attaches to
@@ -641,11 +643,14 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
 
     # #254: pair each year-superseded fact with the winner that displaced it — the reviewer must SEE
     # why the stale rows left the mode (no-silent-caps), with both years and both grosses side by side.
+    winners = {AGG.fact_school_key(f, roster): f for f in merged_accepted} if merged_superseded else {}
     superseded_out = []
     for f in (merged_superseded or []):
-        w = fact_of.get((f["band"], _norm(f["school"])))
-        win = w[0] if w else {}
+        win = winners.get(AGG.fact_school_key(f, roster), {})
+        ov = _override(f.get("human_determination"))
         superseded_out.append({
+            "has_human_determination": ov is not None,
+            "human_override": {k: ov.get(k) for k in ("start_time", "end_time")} if ov is not None else None,
             "band": f["band"], "school": f["school"],
             "school_year": f.get("school_year"), "gross": f.get("gross_minutes"),
             "start_time": f.get("start_time"), "end_time": f.get("end_time"),
@@ -655,7 +660,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                               "gross": win.get("gross_minutes"),
                               "source_file": win.get("source_file")}})
 
-    # #1220 (V1 drop-only): keep merge_fact_runs unchanged (no V2 re-key, no accepted-fact folding);
     # drop only unresolved rows whose live roster identity is already accepted in the same band, and
     # keep the count + per-row audit trail in negative_space (and thus the frozen approval receipt).
     unresolved_kept, dropped_unresolved = AGG.drop_already_accepted_unresolved(
@@ -929,6 +933,13 @@ def _evidence_from_handoffs(district_id, handoff_hashes):
     return by_hash_rk, by_rk
 
 
+def annotate_provenance(session, facts):
+    rec_keys = sorted({f["rec_key"] for f in facts if f.get("rec_key")})
+    injected = BM.benchmark_provenance_rec_keys(session, rec_keys) if rec_keys else set()
+    for f in facts:
+        f["benchmark_provenance"] = f.get("rec_key") in injected
+
+
 def load_closing_argument(session, district_id, *, record_drift_event=True):
     """Gather one district's ingredients from the gov DB working store + the immutable handoff on
     disk, and build its closing argument. `session` is a governance SQLAlchemy session/connection.
@@ -952,15 +963,15 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
     # Expected to flag NOTHING in normal operation (the historical harness runs were reclassified out
     # of run_kind='production' by the #662 migration, and gate@6 refuses a production freeze holding
     # an injected rep). It is the merge's own guarantee, independent of that guard holding.
-    rec_keys = sorted({f["rec_key"] for f in facts if f.get("rec_key")})
-    injected = BM.benchmark_provenance_rec_keys(session, rec_keys) if rec_keys else set()
-    for f in facts:
-        f["benchmark_provenance"] = f.get("rec_key") in injected
+    annotate_provenance(session, facts)
+    band_rosters = live_band_rosters(district_id)
+    roster = SS.roster_recs_of(band_rosters)
     # #254: with_superseded surfaces the year-superseded facts; the conflict detector runs on the
     # same raw cross-run rows (it needs group-level visibility the merged winners no longer carry).
     accepted, unresolved, superseded = AGG.merge_fact_runs(
-        AGG.order_unresolved_facts(facts), with_superseded=True)
-    year_conflicts = AGG.detect_year_conflicts(facts)
+        AGG.order_unresolved_facts(facts), with_superseded=True,
+        roster_recs=roster, include_drop_candidates=True)
+    year_conflicts = AGG.detect_year_conflicts(facts, roster_recs=roster)
 
     # Handoffs in RUN-chronological order (earliest extraction_id that referenced each hash) — the same
     # axis merge_fact_runs picks winners on, never lexicographic hash order (review round, PR #252).
@@ -1036,7 +1047,6 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
     # #253: the LIVE band-serving denominator roster (Ian, 2026-07-14: derive from ccd_sch live,
     # never freeze — the approval receipt snapshots it at sign-off). None (missing CCD files) falls
     # back to the clean-LEVEL denominator inside the builder, marked as such in the provenance.
-    band_rosters = live_band_rosters(district_id)
 
     # #499: the latest approval's frozen receipt — the roster-drift baseline (the last slot list a
     # human signed). Missing table / no approval / unparseable receipt all mean "no baseline".

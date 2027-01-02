@@ -227,6 +227,11 @@ def test_stage8_console_renders_supersession():
     assert.doesNotMatch(row, /restore-exclusion|data-feat="combined-scope"/);
     assert.match(window.renderSchool({excluded: {reason: "duplicate"}}, fact.band), /restore-exclusion/);
     const flags = window.renderNegativeSpace({combined_scope_facts: [fact]}, []);
+    const folded = window.renderNegativeSpace({superseded_facts: [
+        {school: "fms", band: "elementary", gross: 420, superseded_by: {school: "founders memorial", gross: 400}}
+    ]}, []);
+    assert.match(folded, /fms.*superseded by founders memorial/);
+    assert.doesNotMatch(folded, /NEWER school year/);
     assert.match(flags, /superseded by human-added All Elementary Schools/);
     assert.doesNotMatch(flags, /already excluded/);
     const band = {moved: true, approved_gross: 360, live_gross: 360, n_approved_schools: 1,
