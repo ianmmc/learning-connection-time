@@ -56,7 +56,7 @@ class TestBandClaimAndSampling:
         assert el["sampling"]["plurality_share"] == 1.0
         assert el["satisfied"]["basis"] == "plurality"
 
-    def test_missing_roster_tie_reports_support_for_claim(self):
+    def test_tie_keeps_largest_group_share(self):
         acc = [_fact("middle", name, gross) for name, gross in
                zip("abcd", [400, 400, 390, 390])]
         out = CA.build_closing_argument(
@@ -64,7 +64,8 @@ class TestBandClaimAndSampling:
             nces_by_level={"Middle": 4}, schools_by_band={}, band_rosters=None)
         mid = out["bands"]["middle"]
         assert mid["gross_minutes"] == 395 and mid["method"] == "mean_tiebreak"
-        assert mid["sampling"]["plurality_share"] == 0
+        # The mean is a fallback no school has to run; the share stays the largest group's (as on main).
+        assert mid["sampling"]["plurality_share"] == 0.5
 
     def test_frozen_votes_preserve_veto_and_confidence(self):
         acc = [_fact("middle", f"m{i}", g) for i, g in enumerate([400] * 5 + [390])]
@@ -82,7 +83,8 @@ class TestBandClaimAndSampling:
 
     @pytest.mark.parametrize("matched, extras, claim, share", [
         ([390] * 3, [420] * 4, 420, 0.0),
-        ([400] * 3, [390] * 3, 395, 0.0),
+        # A tie reports the largest group over ALL votes (3/6), never the matched-only 3/3.
+        ([400] * 3, [390] * 3, 395, 0.5),
         # Filtering dissent must not turn 5/9 or 4/7 into a new certification.
         ([400] * 5 + [390], [390] * 3, 400, 0.833),
         ([400] * 3 + [390] * 2, [400, 390], 400, 0.6),
@@ -488,10 +490,10 @@ class TestHumanAddedFacts:
         acc = [_fact("elementary", "Maple", 420), _fact("middle", "Oak", 410)]
         ha = self._ha("elementary", "Oak", "08:00", "14:00")
         before = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
-        # Same name in a different band must not change even the serialized receipt. Re-measured
-        # after #1222: the tied band's plurality share is now the share AT the band value (0.0).
+        # Same name in a different band must not change even the serialized receipt. Content is
+        # identical to main's; re-measured only because #1222 writes the sampling keys in another order.
         assert hashlib.sha256(json.dumps(before).encode()).hexdigest() == (
-            "d154b8d3b3a94e8e37bd8ee900cd94b722da2456e459ca3b0bfae76a29a5bfde")
+            "a8dc6ce7f46ff986c40415ecb426961edfa4626a136ce54157d3386002b38a4a")
         # Hand-added times are part of the fingerprint since #1416.
         assert CA.fingerprint(before) == "1d0b129179a38c40"
 
@@ -500,7 +502,7 @@ class TestHumanAddedFacts:
         b = after["bands"]["elementary"]
         assert b["gross_minutes"] == 390
         assert b["sampling"]["n_sampled"] == 2
-        assert b["sampling"]["plurality_share"] == 0.0
+        assert b["sampling"]["plurality_share"] == 0.5  # a tie keeps the largest group's share
         assert not b["satisfied"]["satisfied"]
         assert b["schools"][:-1] == before["bands"]["elementary"]["schools"]
         council = b["schools"][-1]
@@ -1450,7 +1452,7 @@ class TestFingerprintGoldenHash:
         band_schools = excl_out["bands"]["elementary"]["schools"]
         assert len(band_schools) == 5
         assert sum(1 for s in band_schools if s.get("excluded")) == 1
-        # Striking the third 400 creates a tie: the mode has half, the claimed mean none.
+        # Striking the third 400 creates a tie: the share stays the largest group's half.
         assert excl_out["bands"]["elementary"]["gross_minutes"] == 395
-        assert excl_out["bands"]["elementary"]["sampling"]["plurality_share"] == 0.0
+        assert excl_out["bands"]["elementary"]["sampling"]["plurality_share"] == 0.5
         assert SP.plurality_share(band_schools) == 0.5

@@ -525,7 +525,11 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                     # A conjunction or duplicate hand-add gets only one vote.
                     matched.remove(key)
                     sample.append(sc)
-        raw_plu = SP.plurality_share(sample, target_gross=b["gross_minutes"])
+        # A tie's mean is a fallback value no school has to run, so it keeps the largest group's
+        # share (Ian, 2027-01-02 on #1443); a real mode reports the support for that mode.
+        tied = b.get("method") == "mean_tiebreak"
+        raw_plu = (SP.plurality_share(b["schools"]) if tied
+                   else SP.plurality_share(sample, target_gross=b["gross_minutes"]))
         sampling = out_bands[band]["sampling"]
         n_total = sampling["n_total"]
         # #1341: both decisions use the same unrounded support; only the receipt rounds.
