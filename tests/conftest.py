@@ -50,7 +50,7 @@ def _guard_no_postgres_in_dbfree_tests(request):
     # already-open cached connection (real_db_connection opens once for the whole session), so an
     # unmarked test requesting one would slip past the patch. Requesting a real-DB fixture at all is
     # the violation — fail on the request, not the (possibly absent) connect call.
-    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session", "_govdb_schema"} \
+    real_db_fixtures = {"real_db_connection", "real_db_transaction", "gov_session", "_govdb_schema", "_govdb_target"} \
         .intersection(request.fixturenames)
     if real_db_fixtures:
         raise RuntimeError(
@@ -112,24 +112,110 @@ def _guard_no_postgres_in_dbfree_tests(request):
 
 # --- Governance Postgres fixture (REQ-103) ---
 
+def _create_govdb(conn, name):
+    import psycopg
+    from psycopg import sql
+    if not conn.execute("SELECT 1 FROM pg_database WHERE datname = %s", (name,)).fetchone():
+        try:
+            conn.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(name)))
+        except (psycopg.errors.DuplicateDatabase, psycopg.errors.UniqueViolation):
+            pass  # Another worker won; the real connection below must still succeed.
+        except psycopg.errors.InsufficientPrivilege:
+            from shlex import quote
+            pytest.exit("govdb: run once: docker exec lct_postgres createdb -U lct_user "
+                        f"-O {quote(conn.info.user)} -- {quote(name)}", returncode=1)
+
+
+def pytest_configure(config):
+    """Redirect before imports, even for file selection. Only open Postgres on first use."""
+    from functools import cache
+    import psycopg
+    from sqlalchemy.engine import make_url
+    from sqlalchemy.exc import ArgumentError
+    from infrastructure.acquisition.common import db as gdb
+
+    if config.getoption("numprocesses", default=0) and not hasattr(config, "workerinput"):
+        return  # xdist controller: workers must inherit the original settings.
+    name = os.getenv("GOVERNANCE_TEST_DB_NAME", "lct_governance_test")
+    try:
+        live = make_url(gdb.governance_url())
+    except (ArgumentError, ValueError):
+        pytest.exit("govdb: invalid governance URL.", returncode=1)
+    config.govdb_live, config.govdb_name = live.database, name
+    blocked = {live.database, gdb.CANONICAL_DB_NAME}
+    if (not live.database or not name or name in blocked | {"postgres", "template0", "template1"}
+            or {"dbname", "database"} & live.query.keys() or len(name.encode()) > 63
+            or any(c in name for c in "/?#%\0\r\n")):
+        pytest.exit("govdb: specify distinct live and test database names in the URL path "
+                    "and GOVERNANCE_TEST_DB_NAME.", returncode=1)
+    patcher = pytest.MonkeyPatch()
+    config.add_cleanup(patcher.undo)
+    patcher.setenv("GOVERNANCE_DB_NAME", name)
+    patcher.setenv("GOVERNANCE_DATABASE_URL", live.set(database=name).render_as_string(hide_password=False))
+    patcher.setattr(gdb, "_engine", None)
+    patcher.setattr(gdb, "_SessionLocal", None)
+    connect = psycopg.connect
+
+    @cache
+    def prepare():
+        admin = live.set(drivername="postgresql", database="template1" if live.database == "postgres" else "postgres")
+        with connect(admin.render_as_string(hide_password=False), autocommit=True) as conn:
+            _create_govdb(conn, name)
+
+    def guarded(conninfo="", **kwargs):
+        db = kwargs.get("dbname") or psycopg.conninfo.conninfo_to_dict(conninfo).get("dbname")
+        if db in blocked:
+            pytest.exit("govdb: refused live governance connection.", returncode=1)
+        try:
+            if db == name:
+                prepare()
+            conn = connect(conninfo, **kwargs)
+            actual = conn.info.dbname
+            if db == name:
+                with conn.transaction():
+                    with conn.cursor(row_factory=psycopg.rows.tuple_row) as cur:   # the caller's row_factory may be dict_row
+                        actual = cur.execute("SELECT current_database()").fetchone()[0]
+        except psycopg.Error as exc:
+            if db != name:
+                raise
+            pytest.exit(f"govdb: cannot open {name!r} ({type(exc).__name__}); check governance settings.", returncode=1)
+        if actual in blocked or (db == name and actual != name):
+            conn.close()
+            pytest.exit("govdb: wrong database; connection closed.", returncode=1)
+        return conn
+
+    async_connect = psycopg.AsyncConnection.connect
+
+    async def guarded_async(conninfo="", **kwargs):
+        db = kwargs.get("dbname") or psycopg.conninfo.conninfo_to_dict(conninfo).get("dbname")
+        if db != name:   # the async path is unused in this repo: allow the test database only, never a guess
+            pytest.exit("govdb: refused async connection to a database other than the test database.", returncode=1)
+        return await async_connect(conninfo, **kwargs)
+
+    patcher.setattr(psycopg, "connect", guarded)
+    patcher.setattr(psycopg.Connection, "connect", staticmethod(guarded))
+    patcher.setattr(psycopg.AsyncConnection, "connect", staticmethod(guarded_async))
+
+
 @pytest.fixture(autouse=True)
 def _bootstrap_govdb(request):
-    # Not every govdb test uses gov_session, and DB-free runs must never open Postgres.
     if request.node.get_closest_marker("govdb"):
         request.getfixturevalue("_govdb_schema")
 
 
 @pytest.fixture(scope="session")
-def _govdb_schema():
+def _govdb_target(pytestconfig):
+    from infrastructure.acquisition.common import db as gdb
+    engine = gdb.get_engine()
+    if engine.url.database != pytestconfig.govdb_name:
+        pytest.exit("govdb: wrong engine; refusing schema setup.", returncode=1)
+    return engine
+
+
+@pytest.fixture(scope="session")
+def _govdb_schema(_govdb_target):
     """Give the first govdb test the same schema regardless of collection order (#1391)."""
     from infrastructure.acquisition.common import db as gdb
-
-    try:
-        gdb.get_engine().connect().close()
-    except Exception:
-        # No database: import and prepare nothing, so each test skips, passes or fails exactly as
-        # it did before this fixture existed (measured: 4 failed, 32 passed, 453 skipped either way).
-        return False
     from infrastructure.acquisition.common import cache_ingest, district_status
     # The console registers every stage model before the precious migrations run.
     from infrastructure.acquisition.process_governance import server  # noqa: F401
@@ -140,7 +226,7 @@ def _govdb_schema():
     with gdb.session_scope() as con:
         cache_ingest.ensure_cache_schema(con)
         build_signals.ensure_signal_schema(con)
-    return True
+    return _govdb_target
 
 
 @pytest.fixture
@@ -148,16 +234,10 @@ def gov_session():
     """A Session on the ISOLATED governance Postgres DB (REQ-103), for unit tests that exercise the
     Stage-5 SQL against the real engine. Tests create CONNECTION-SCOPED TEMP tables on it (auto-
     dropped at close), so they never touch real governance data and need no cleanup. The session is
-    bound to a single checked-out connection so the temp tables are visible to every statement.
-    Skips cleanly if the governance DB isn't reachable (Docker down)."""
-    from sqlalchemy import text
+    bound to a single checked-out connection so the temp tables are visible to every statement."""
     from sqlalchemy.orm import Session
     from infrastructure.acquisition.common import db as gdb
-    try:
-        conn = gdb.get_engine().connect()
-        conn.execute(text("SELECT 1"))
-    except Exception as e:
-        pytest.skip(f"governance Postgres unavailable: {type(e).__name__}: {e}")
+    conn = gdb.get_engine().connect()
     sess = Session(bind=conn)
     try:
         yield sess

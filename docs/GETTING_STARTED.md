@@ -166,6 +166,11 @@ lint-imports                      # layering contracts — expect "5 kept, 0 bro
 flake8 . --count --select=E9,F63,F7,F82  # CI's BLOCKING lint — expect 0
 ```
 
+The govdb suite uses `lct_governance_test` (override with `GOVERNANCE_TEST_DB_NAME`) on the configured
+governance server, even with `GOVERNANCE_DATABASE_URL`. It creates the database if missing. If the
+local role lacks `CREATEDB`, run `docker exec lct_postgres createdb -U lct_user -O governance_user lct_governance_test`
+once. Setup fails rather than falling back to the live database.
+
 Why the skips differ (add `-rs` to see the reasons yourself):
 - **DB-free job** — 1 skip is common to both: the legacy-psycopg2 guard (psycopg2 absent everywhere now).
   CI skips **5 more**: the NCES CCD files not on disk (`test_school_sampling_253.py` golden count), the
