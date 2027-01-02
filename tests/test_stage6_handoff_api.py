@@ -66,9 +66,9 @@ def test_candidates_and_handoffs_lists():
 
 
 @pytest.mark.integration
-def test_candidates_badge_holds_pre_2017_tier_a_via_the_241_floor(gov_session, monkeypatch):
+def test_candidates_badge_holds_stale_tier_a_via_the_241_floor(gov_session, monkeypatch):
     """#241 (code-review fix): the n_send badge must NOT count an unlabeled tier-A record whose
-    content_school_year is pre-2017-18 — decide() HOLDs it, so it belongs in n_hold. Seeds three
+    content_school_year is below the floor — decide() HOLDs it, so it belongs in n_hold. Seeds three
     unlabeled tier-A records (rolled back) and checks the SQL mirrors the floor."""
     import contextlib
     import json as _json
@@ -97,8 +97,8 @@ def test_candidates_badge_holds_pre_2017_tier_a_via_the_241_floor(gov_session, m
         yield gov_session                      # same (uncommitted) txn, so the endpoint sees the seed
     monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
     row = {r["district_id"]: r for r in SRV.handoff_candidates()}[did]
-    assert row["n_send"] == 2                   # recent + unknown-year send; the pre-2017 one does NOT
-    assert row["n_hold"] == 1                   # the pre-2017-18 stale record is floor-held
+    assert row["n_send"] == 2                   # recent + unknown-year send; the stale one does NOT
+    assert row["n_hold"] == 1                   # the stale record is floor-held
     gov_session.rollback()
 
 

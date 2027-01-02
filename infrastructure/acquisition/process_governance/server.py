@@ -554,9 +554,9 @@ def stage5_districts(
     on the stored attention/facet columns; grouping is applied over the returned page.
 
     Error-review lanes (#516) — disagreement between the machine tier and the human label is the tuning
-    loop's fuel: `lane='fp'` = the money-leak queue (tier-A the human labeled `target_absent` — machine
-    would auto-send, human said absent); `lane='fn'` = the #211 reject-audit sample (tier-D rejects drawn
-    for a human to check for false negatives). A lane FOCUSES the list to districts that hold a matching
+    loop's fuel: `lane='fp'` = the tier-A disagreement queue (tier-A the human labeled `target_absent`; a
+    tier-versus-label list, not a count of sends); `lane='fn'` = the #211 reject-audit sample (tier-D
+    rejects drawn for a human to check for false negatives). A lane FOCUSES the list to districts that hold a matching
     record (not "filter URLs, keep districts" — a review queue wants only the districts with work)."""
     scol = _SORT_COLS.get(sort, "d.attention_score")
     order = "ASC" if dir == "asc" else "DESC"
@@ -584,7 +584,7 @@ def stage5_districts(
         # districts holding a match (a review queue, not the keep-districts-visible facet behavior).
         focus_rec = None
         if lane == "fp":
-            focus_rec = REL.MONEY_LEAK_WHERE           # the tier-A auto-send-but-human-called-absent rule (one home)
+            focus_rec = REL.TIER_A_DISAGREEMENT_WHERE  # the tier-A-but-human-called-absent rule (one home)
         elif lane == "fn":
             # ONE reject-audit draw per request, recomputed live (never cached) BY DESIGN — the sample must
             # reflect the CURRENT tier-D set (a re-tiered reject drops out). Single ix_record_tier-indexed
@@ -2076,9 +2076,10 @@ def _ingest_stage5_if_complete(batch: dict, on_event) -> None:
 def handoff_candidates():
     """Stage-5 districts available to dispatch, each with `n_send` (canonical records `release.decide`
     will SEND — labeled targets + unlabeled tier-A with a sendable rep (#1123), MINUS the #241
-    pre-2017-18 validity-floor holds),
+    validity-floor holds),
     `n_verified` (the human-labeled-target subset of n_send — what a `verified_only` dispatch sends), and
-    `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records). Mirrors
+    `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records and every
+    record a human marked unsure (#1124) or out of window (#674)). Mirrors
     decide()'s tier gate + #241 floor (the `:floor` bind is REL.VALIDITY_FLOOR_START — the single source
     of truth), so the badge reflects what dispatch actually sends, not the whole recall-biased funnel. It is
     a per-record UPPER BOUND: #107 prefer-recent may HOLD a further stale same-school sibling at dispatch
@@ -2137,8 +2138,9 @@ def handoff_candidates():
                     -- Per-record RELEASE FACTS, each computed ONCE (#855) in this inner projection
                     -- and only REFERENCED by the five FILTERs below — the query used to hand-copy
                     -- the out-of-window expression five times and the floor test four. They mirror
-                    -- release.decide(): `oow` (#674, its FIRST branch — a human out-of-window
-                    -- judgment HOLDS the record even when target-labeled), `is_target`, and the #241 pre-2017-18
+                    -- release.decide(): `human_hold` (its first two branches — a label marked unsure, #1124,
+                    -- or a human out-of-window judgment, #674, HOLDS the record whatever its primary
+                    -- label), `is_target`, and the #241
                     -- validity floor. This SQL and decide() are two expressions of one rule and a
                     -- review already caught them drifting once (#755), so they change together or
                     -- the badge lies about what a dispatch would actually send — pinned by the
@@ -2146,7 +2148,7 @@ def handoff_candidates():
                     -- against release.release_core, tests/test_release_core_parity.py (#1133).
                     SELECT f.district_id,
                       COUNT(*) FILTER (WHERE f.sendable) AS n_send,
-                      COUNT(*) FILTER (WHERE f.is_target AND NOT f.oow) AS n_verified,
+                      COUNT(*) FILTER (WHERE f.is_target AND NOT f.human_hold) AS n_verified,
                       COUNT(*) FILTER (WHERE f.held) AS n_hold,
                       -- #718: how many of n_send are `gt://` curation artifacts, which the Stage-9
                       -- wall guarantees production can NEVER receive. Without this split an
@@ -2167,21 +2169,22 @@ def handoff_candidates():
                       COUNT(*) FILTER (WHERE f.sendable AND f.is_gt) AS n_benchmark_only,
                       COUNT(*) FILTER (WHERE f.held AND f.is_gt) AS n_hold_gt
                     FROM (
-                      SELECT x.district_id, x.is_gt, x.oow, x.is_target,
-                             -- release_core(): oow → hold; target → send; unlabeled A with
+                      SELECT x.district_id, x.is_gt, x.human_hold, x.is_target,
+                             -- release_core(): human_hold → hold; target → send; unlabeled A with
                              -- nothing to send → reject (#1123); else send unless below the floor
                              -- (→ hold); unlabeled B/C → hold.
-                             (NOT x.oow AND (x.is_target OR (x.unlabeled AND x.tier = 'A'
+                             (NOT x.human_hold AND (x.is_target OR (x.unlabeled AND x.tier = 'A'
                                                              AND x.has_rep
                                                              AND NOT x.below_floor))) AS sendable,
-                             (x.oow OR (NOT x.is_target AND x.unlabeled AND (x.tier IN ('B', 'C')
+                             (x.human_hold OR (NOT x.is_target AND x.unlabeled AND (x.tier IN ('B', 'C')
                                                          OR (x.tier = 'A' AND x.has_rep
                                                              AND x.below_floor)))) AS held
                       FROM (
                         SELECT r.district_id, r.tier,
                                (r.url LIKE :gt) AS is_gt,
+                               COALESCE(l.status = :unsure, false) OR
                                CASE WHEN l.has_primary IS NULL THEN r.rec_key = ANY(:pending_holds)
-                                    ELSE l.out_of_window END AS oow,
+                                    ELSE l.out_of_window END AS human_hold,
                                COALESCE(l.primary_label = ANY(:targets), false) AS is_target,
                                NOT COALESCE(l.has_primary, l.primary_label <> '', false) AS unlabeled,
                                ({REL.HAS_SENDABLE_REP_WHERE}) AS has_rep,
@@ -2205,7 +2208,7 @@ def handoff_candidates():
                     GROUP BY district_id
                 ) ext ON ext.district_id = d.district_id
                 ORDER BY n_send DESC, n_hold DESC, d.district_id"""),
-            {"targets": targets, "nonswap": sorted(REL.NON_SWAPPABLE_SOURCES),
+            {"targets": targets, "unsure": REL.UNSURE_STATUS, "nonswap": sorted(REL.NON_SWAPPABLE_SOURCES),
              "floor": REL.VALIDITY_FLOOR_START, "pending_holds": pending_holds,
              "pending_below_floor": pending_below_floor,
              "gt": f"{BM.BENCHMARK_URL_SCHEME}%"}).mappings().all()

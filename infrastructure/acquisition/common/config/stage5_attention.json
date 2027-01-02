@@ -3,12 +3,13 @@
  "description": "Stage 5 ATTENTION weights + thresholds. Attention = 'where does my judgment move us forward?' \u2014 the INVERSE of automatable-confidence: it peaks at promising-but-unresolved records (strong schedule signal, weak/mixed text) and explicit follow-up flags, and troughs at clean obvious targets (a swift yes) and already-resolved records. Higher weight = more human attention. Tier-0 config-as-data: change a weight, re-ingest, and the harness re-scores the attention ordering against the labels.",
  "provenance": {
   "added": "2026-06-29",
-  "rationale": "initial attention model for the district-driven Stage-5 console rework (REQ-111 follow-on); bands derived with the user \u2014 flagged > image-only > signal/text-disagreement > buried-in-long-doc > ambiguous > clean-yes > resolved",
+  "rationale": "initial attention model for the district-driven Stage-5 console rework (REQ-111 follow-on); bands derived with the user \u2014 flagged > image-only > signal/text-disagreement > buried-in-long-doc > ambiguous > clean-yes > resolved; marked_unsure (#1124) weighs the same as a follow-up flag",
   "approved_by": "ian",
   "loop_tier": 0
  },
  "weights": {
   "manual_flag": 100,
+  "marked_unsure": 100,
   "image_only": 70,
   "signal_text_disagree": 65,
   "schedule_link_only": 60,

@@ -25,6 +25,8 @@ from infrastructure.acquisition.common.db import Base
 # Attachment and human work are independent: a missing record must not hide a backed-up judgment.
 LABEL_MATCH = "l.rec_key=r.rec_key"
 HAS_HUMAN_WORK = "(l.status IS NOT NULL AND l.status != 'unlabeled')"
+# "Mark reviewed — unsure": a person looked and could not decide, so a person still has to (#1124).
+UNSURE_STATUS = "unsure"
 
 
 class Label(Base):

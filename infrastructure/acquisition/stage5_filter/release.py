@@ -13,7 +13,8 @@ NO AI here — the descent is pure deterministic code (the Stage-5 binding const
 same function the console's "Generate / Release" button (and a future scheduler) will call.
 
 Release rule (tier-gated, Ian 2026-06-30): a record labeled with a TARGET label → **send**; a labeled
-non-target → **reject**. Unlabeled records are gated by their Stage-5 likelihood **tier**: **A → send**
+non-target → **reject**; a label marked **unsure** → **hold** for a human, whatever its primary label or
+tier (#1124). Unlabeled records are gated by their Stage-5 likelihood **tier**: **A → send**
 (auto-dispatch the confident targets), **B/C → hold** (a third decision — a maybe-target awaiting a human
 label at gate@5; never auto-spent on), **D → reject**. So cost is committed only on labeled targets +
 confident (tier-A) targets; the uncertain middle waits for judgment.
@@ -32,7 +33,7 @@ from infrastructure.acquisition.common import db as gdb  # noqa: E402  (governan
 from infrastructure.acquisition.common import receipts as RCPT  # noqa: E402  (REQ-164 audit receipts)
 from infrastructure.utilities import school_year as SY  # noqa: E402  (calendar-vocabulary SSOT; the #241 validity floor — NOT the LCT DB)
 from infrastructure.acquisition.stage5_filter import build_signals as BS  # noqa: E402  (TARGET_LABELS)
-from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK, UNSURE_STATUS
 from infrastructure.acquisition.common.timeutil import utcnow as _now
 
 RAW_DIR = paths.RAW_CAPTURES
@@ -44,13 +45,13 @@ HONEST_LABEL = "gross_bell_to_bell"   # REQ-055 — what the council's start/end
 # the SAME definition instead of re-inlining it (avoids drift if "canonical" ever changes). `r` = record.
 CANONICAL_RECORD_WHERE = "r.duplicate_of IS NULL AND (r.is_cluster_rep = 1 OR r.cluster_id IS NULL)"
 
-# The "money-leak" review population (#516 FP lane): a tier-A record — which `decide()` would AUTO-SEND on
-# the unlabeled path — that a human labeled `target_absent`. The machine would spend on a page the human
-# already judged to hold no schedule; the disagreement is exactly the false-send the tuning loop chases.
-# One home (like CANONICAL_RECORD_WHERE) so the console's FP-lane SQL can't drift from the tier-A auto-send
-# definition `decide()` encodes — if that definition changes (e.g. a new eligibility gate), update HERE.
+# The tier-A disagreement review population (#516 FP lane): a tier-A record that a human labeled
+# `target_absent`. It compares the machine's TIER with the human's label, not the release decision: no
+# money is at risk (the label already stops the send), and it also matches records the unlabeled path
+# would itself have rejected (nothing sendable) or held (below the validity floor) — #1314. The
+# disagreement is what the tuning loop learns from. One home so the console's FP-lane SQL can't drift.
 # `r` = record, `l` = its LEFT-JOINed label row.
-MONEY_LEAK_WHERE = "r.tier = 'A' AND l.primary_label = 'target_absent'"
+TIER_A_DISAGREEMENT_WHERE = "r.tier = 'A' AND l.primary_label = 'target_absent'"
 
 
 
@@ -289,9 +290,9 @@ def alternates(reps: list, exclude: set) -> list:
     return out
 
 
-# #241 pre-2017-18 VALIDITY FLOOR — a REQ-026 correctness guarantee, NOT a money lever (obs. 6). A doc
-# whose content school year predates the CRDC 2017-18 federal input we blend against breaks REQ-026's
-# ≤3-year span no matter how good its times look. Semantics = HOLD (suppress-to-review), never reject:
+# #241 VALIDITY FLOOR — a correctness guarantee, NOT a money lever (obs. 6). Bell schedules are accepted
+# from the current school year back to 2023-24, the first post-COVID year (#1006); a doc whose content
+# school year is older is out of range no matter how good its times look. Semantics = HOLD (suppress-to-review), never reject:
 # reversible, preserves a district whose ONLY evidence is old (Brashear's 2012-13 Timetracker). Applies
 # to the AUTO path only — an explicit human target label is the override.
 VALIDITY_FLOOR_START = SY.start_year(SY.BELL_VALIDITY_FLOOR_YEAR)
@@ -344,7 +345,7 @@ def year_start(content_school_year) -> int | None:
 
 
 def pre_validity_floor(content_school_year) -> bool:
-    """True iff a KNOWN content school year is older than the 2017-18 CRDC baseline. Unknown/absent/
+    """True iff a KNOWN content school year is older than `BELL_VALIDITY_FLOOR_YEAR`. Unknown/absent/
     malformed ⇒ False (coexists; never treated as oldest — the #254 unknown-year rule). Public because
     the gate@6 candidate badge (server.handoff_candidates) and the gate@5 calibration hook
     (gate_calibration) must mirror this same auto-HOLD to stay consistent with decide() — the SINGLE
@@ -355,7 +356,7 @@ def pre_validity_floor(content_school_year) -> bool:
 
 
 def release_core(label, out_of_window: bool, tier, content_school_year, has_sendable_rep: bool,
-                 screen_final=None) -> tuple:
+                 screen_final=None, *, unsure: bool = False) -> tuple:
     """The release rule's decision precedence, as a pure function of the record's discrete inputs —
     the ONE Python definition (#1133). `decide()` is this plus the `best_send`/`alternates` work; the
     gate@6 candidate counts (`server.handoff_candidates`) are its SQL twin, pinned to it row-for-row
@@ -365,7 +366,7 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     `human_held_out_of_window(facets)`; `tier` = the Stage-5 tier; `content_school_year` = the
     record's signal (the #241 floor is applied here, via `pre_validity_floor`, so the hold reason can
     name the year); `has_sendable_rep` = `bool(best_send(...))`, whose SQL twin is
-    `HAS_SENDABLE_REP_WHERE`.
+    `HAS_SENDABLE_REP_WHERE`; `unsure` = `label.status` is `UNSURE_STATUS`.
 
     `screen_final` is the Stage-5 screen's final verdict (None = no verdict, "keep", "reject"). It is
     INERT in this phase: every caller passes None, and None reproduces the pre-screen rule exactly.
@@ -373,8 +374,12 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     silently ignored."""
     if screen_final is not None:
         raise NotImplementedError("screen_final precedence is not wired yet (P2b, epic #1139)")
+    # #1124: "unsure" means a human still has to decide, so neither a primary label left on the row nor
+    # the tier may decide for them. Ahead of out-of-window (also a hold) so the reason says what is open.
+    if unsure:
+        return "hold", "human:marked-unsure"
     # #674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled
-    # — the only override that was missing. Deliberately FIRST: the whole defect was that the target
+    # — the only override that was missing. Deliberately before the labels: the whole defect was that the target
     # branch below returns unconditionally, so any check placed after it is unreachable for exactly
     # the population this protects. No automatic recency veto is introduced anywhere (#241 measured
     # that actively harmful: it removed 1 false-send while vetoing 17 real targets).
@@ -391,8 +396,8 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     # "a maybe-target awaiting your label," so the funnel + UI can surface it as the label queue.
     if tier == "A":
         if has_sendable_rep:
-            # #241 validity floor: a pre-2017-18 content school year HOLDS the auto-send for review
-            # (a REQ-026 correctness guard; ~0 money — obs. 6). The human overrides by labeling it a
+            # #241 validity floor: a content school year below the floor HOLDS the auto-send for review
+            # (a correctness guard; ~0 money — obs. 6). The human overrides by labeling it a
             # target (the branch above), which is what preserves a district whose only evidence is old.
             if pre_validity_floor(content_school_year):
                 return "hold", f"stale:pre-{SY.BELL_VALIDITY_FLOOR_YEAR}-validity-floor:{content_school_year}"
@@ -410,7 +415,8 @@ def decide(rec: dict) -> dict:
     reps = rec.get("reps") or []
     send = best_send(reps, sig, facets)
     decision, reason = release_core(rec.get("label"), human_held_out_of_window(facets), rec.get("tier"),
-                                    sig.get("content_school_year"), bool(send))
+                                    sig.get("content_school_year"), bool(send),
+                                    unsure=rec.get("label_status") == UNSURE_STATUS)
     if decision != "send":
         return {"decision": decision, "reason": reason, "send": [], "alternates": []}
     return {"decision": decision, "reason": reason, "send": send,
@@ -501,7 +507,7 @@ def load_district(session, district_id: str):
 
 
 _RECORD_COLS = ("""r.rec_key, r.url, r.tier, r.sort_score, r.category_hypothesis, r.signals_json, r.is_emergent,
-                   r.intended_schools_json, l.primary_label, l.facets_json""")
+                   r.intended_schools_json, l.primary_label, l.facets_json, l.status AS label_status""")
 _REP_COLS = ("source", "filename", "file_kind", "n_chars", "n_times", "usable")
 
 
@@ -521,7 +527,7 @@ def _shape_record(r, reps) -> dict:
         "category": r["category_hypothesis"], "signals": release_object(r["signals_json"]),
         "is_emergent": r["is_emergent"],
         "intended_schools": json.loads(r["intended_schools_json"] or "[]"),
-        "label": r["primary_label"], "facets": release_object(r["facets_json"]),
+        "label": r["primary_label"], "label_status": r["label_status"], "facets": release_object(r["facets_json"]),
         "reps": [{k: x[k] for k in _REP_COLS} for x in reps]}
 
 

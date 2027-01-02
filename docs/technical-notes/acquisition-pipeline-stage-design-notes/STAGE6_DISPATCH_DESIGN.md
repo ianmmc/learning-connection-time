@@ -233,8 +233,8 @@ unlabeled **tier-B/C** are **`hold`** (a *third* decision — a maybe-target awa
 **Verified-only mode** (a gate@6 toggle — §3E) narrows the send set to **labeled targets only**, holding the
 speculative tier-A auto-sends, for building a manually-verified, training-grade corpus.
 **Two more hold reasons since PR #529 (2026-07-16, school-year currency — §3G):** (a) the **#241 validity
-floor** — a record whose `content_school_year` predates 2017-18 holds with a
-`stale:pre-2017-18-validity-floor` reason (`release.pre_validity_floor`; REQ-026 correctness, overridable);
+floor** — a record whose `content_school_year` predates 2023-24 (raised from 2017-18 by #1006) holds with a
+`stale:pre-2023-24-validity-floor` reason (`release.pre_validity_floor`; overridable);
 (b) **prefer-recent** (`stage6_dispatch._prefer_recent_holds`, dispatch-time) — among send-eligible siblings
 covering the same school, only the newest school-year's doc sends; stale siblings hold (zero recall cost by
 construction — no fresher sibling ⇒ the old doc still sends).

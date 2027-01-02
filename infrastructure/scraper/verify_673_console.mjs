@@ -13,7 +13,7 @@
 //
 // The records (issue #673's own table, re-verified in the DB before this was written):
 //   3500127:47750e00fb  — the 2014-15 Parent-Student-Handbook, the ONLY record with a derived vintage;
-//                          below the 2017-18 validity floor. Human-target-labeled per the doctrine
+//                          below the validity floor. Human-target-labeled per the doctrine
 //                          ("the label carries SHAPE, not fitness-for-use"), so it may read SEND — the
 //                          vintage line, not the decision, is what this verifies.
 //   any None record      — vintage underivable from the URL (e.g. /apps/bell_schedules/…); must read

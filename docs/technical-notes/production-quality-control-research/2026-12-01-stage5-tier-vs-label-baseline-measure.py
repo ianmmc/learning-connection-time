@@ -149,7 +149,7 @@ def load():
             r["gt"] = BM.is_benchmark_url(r["url"])
             r["cohort"] = "BENCH" if did in bench_dids else "PRIMARY"
             # the machine's own decision: the live decide() with the human removed
-            r["auto"] = REL.decide({**r, "label": None, "facets": {}})["decision"]
+            r["auto"] = REL.decide({**r, "label": None, "label_status": None, "facets": {}})["decision"]
             recs.append(r)
     return {"n_all": n_all, "recs": recs, "orphans": orphans, "orphan_d": orphan_d,
             "bench_dids": bench_dids, "audit": audit}
@@ -266,7 +266,7 @@ def c3(D):
                   f"{'MEETS' if N and tn / len(N) >= BAR_SPEC else 'FAILS'}")
             print(f"     precision   {pct(tp, tp + fp)}   (false advances: {fp})")
         print("     reasons for auto 'hold' on labeled positives: "
-              f"{dict(Counter(REL.decide({**r, 'label': None, 'facets': {}})['reason'] for r in P if r['auto'] == 'hold'))}")
+              f"{dict(Counter(REL.decide({**r, 'label': None, 'label_status': None, 'facets': {}})['reason'] for r in P if r['auto'] == 'hold'))}")
     allrs = cohort_rows(D, "ALL")
     print(f"  auto decision mix over ALL canonical non-gt (labeled+unlabeled): "
           f"{dict(Counter(r['auto'] for r in allrs))}")

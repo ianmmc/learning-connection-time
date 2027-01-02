@@ -629,9 +629,9 @@ def _lane_recs(body):
 
 
 def test_fp_lane_is_tier_a_labeled_absent(client):
-    """The FP lane (money-leak queue) = tier-A records the human labeled `target_absent` — the machine
-    would auto-send but the human said absent. It FOCUSES the list to only those, excluding a tier-A
-    TARGET (a real send) and an unlabeled tier-C record."""
+    """The FP lane (tier-A disagreement queue) = tier-A records the human labeled `target_absent`,
+    whether or not the release rule would have sent them (#1314: this one has no representation). It
+    FOCUSES the list to only those, excluding a tier-A TARGET and an unlabeled tier-C record."""
     with gdb.session_scope() as con:
         con.execute(text("INSERT INTO record (rec_key,district_id,url,tier,is_cluster_rep) "
                          "VALUES (:rk,:d,'http://z/fp','A',1)"), {"rk": f"{DH}:fp", "d": DH})
