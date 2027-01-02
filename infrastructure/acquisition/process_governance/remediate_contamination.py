@@ -206,6 +206,10 @@ def main():
     gdb.init_precious_schema()
     with gdb.session_scope() as con:
         manifest = build_manifest(con, a.batch_id, a.district_id, domain)
+        already = manifest["domain"]["current"] not in ("", None)
+        if a.execute and (not already or a.force):
+            if conflict := BS.label_backup_conflict(con, paths.guard_tracked_backup(paths.LABELS_JSON)):
+                raise RuntimeError(conflict)
 
     print(json.dumps(manifest, indent=2))
 
@@ -219,7 +223,6 @@ def main():
     # Enforcing single-shot guard (not just a warning): once the domain is set, a scoped re-run
     # repopulates records/captures and applies fresh gate@5 labels — a SECOND --execute would purge
     # that good re-acquired data and null those labels. Refuse when the domain is already non-blank.
-    already = manifest["domain"]["current"] not in ("", None)
     if already and not a.force:
         print(f"\n⛔ REFUSING --execute: batch_district.domain is already {manifest['domain']['current']!r} "
               f"(not blank) — this district looks ALREADY remediated. A second run would purge re-acquired "

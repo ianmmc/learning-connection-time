@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 
 from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter.build_signals import export_labels, import_labels
 from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.utilities.db_url import PSYCOPG_CONNECT_ARGS
 
@@ -211,6 +212,94 @@ def _run(root, full):
     if full:
         return BS.ingest(root)
     return BS.ingest_batch(["111"], root, regenerate_filtered=False)
+
+
+@pytest.mark.parametrize("action", ["direct", "cascade", "reset", "export", "remediate"])
+def test_missing_backup_row_refuses_before_write(ingest_db, tmp_path, monkeypatch, action):
+    import sys
+    from fastapi.testclient import TestClient
+    from infrastructure.acquisition.process_governance import remediate_contamination as remedy, server
+
+    did = uuid4().hex
+    rep, member = f"{did}:rep", f"{did}:member"
+    missing = rep if action == "direct" else member
+    backup = tmp_path / "labels.json"
+    backup.write_text(json.dumps([{"rec_key": missing, "status": "unsure", "note": "keep"}]))
+    original = backup.read_bytes()
+    monkeypatch.setattr(server, "LABELS_JSON", backup)
+    monkeypatch.setattr(server, "_refresh_filtered", lambda *args: None)
+    monkeypatch.setattr(BS, "export_labels", export_labels)
+    with BS.gdb.session_scope() as s:
+        BS.ensure_signal_schema(s)
+        s.execute(text("INSERT INTO district (district_id, name, state) VALUES (:d,'ZZ','CA')"), {"d": did})
+        s.execute(text("INSERT INTO record (rec_key, district_id, cluster_id, is_cluster_rep, tier, sort_score) "
+                       "VALUES (:rep, :d, :d, 1, 'D', 0.11), (:member, :d, :d, 0, 'D', 0.11)"),
+                  {"rep": rep, "member": member, "d": did})
+        if missing != rep:
+            s.execute(text("INSERT INTO label (rec_key, status) VALUES (:k, 'labeled')"), {"k": rep})
+        rows = s.execute(text("SELECT * FROM label")).all()
+
+    if action in ("export", "remediate"):
+        with pytest.raises(RuntimeError) as exc:
+            if action == "export":
+                with BS.gdb.session_scope() as s:
+                    export_labels(s, backup)
+            else:
+                monkeypatch.setattr(sys, "argv", ["prog", "--execute"])
+                monkeypatch.setattr(remedy.paths, "LABELS_JSON", backup)
+                monkeypatch.setattr(remedy, "build_manifest", lambda *args: {"domain": {"current": ""}})
+                monkeypatch.setattr(remedy, "_write_restore_point", lambda m: pytest.fail("restore point"))
+                remedy.main()
+        message = str(exc.value)
+    else:
+        client = TestClient(server.app)
+        if action == "reset":
+            response = client.post("/api/reset-labels", json={"scope": "district", "target_id": did})
+        else:
+            response = client.post(f"/api/label/{rep}", json={
+                "primary_label": "school_bell_table", "status": "labeled", "note": "replacement"})
+        assert response.status_code == 409, response.text
+        message = response.json()["detail"]
+    assert "1 " in message and missing in message and "full Stage 5 ingest" in message
+    assert backup.read_bytes() == original
+    with BS.gdb.session_scope() as s:
+        assert s.execute(text("SELECT * FROM label")).all() == rows
+        assert s.execute(text("SELECT COUNT(*) FROM calibration_event WHERE district_id=:d"),
+                         {"d": did}).scalar() == 0
+
+
+def test_export_allows_intentional_reset(ingest_db, tmp_path):
+    backup = tmp_path / "labels.json"
+    key = uuid4().hex
+    with BS.gdb.session_scope() as s:
+        s.execute(text("INSERT INTO label (rec_key, status) VALUES (:k, 'labeled')"), {"k": key})
+        assert export_labels(s, backup) == 1
+        assert BS.reset_labels_bulk(s, [key], "2026-12-31T00:00:00Z") == 1
+        assert export_labels(s, backup) == 0
+    assert backup.read_bytes() == b"[]"
+
+
+@pytest.mark.parametrize("full", [False, True])
+def test_backup_guard_after_restore(ingest_db, tmp_path, monkeypatch, full):
+    backup = tmp_path / "labels.json"
+    monkeypatch.setattr(BS, "import_labels", lambda s: import_labels(s, backup))
+    monkeypatch.setattr(BS, "export_labels", lambda s: export_labels(s, backup))
+    did, other = uuid4().hex, uuid4().hex
+    _seed(tmp_path, did)
+    backup.write_text(json.dumps([{"rec_key": f"{d}:h0", "status": "unsure"} for d in (did, other)]
+                                 + [{"rec_key": "ignored", "status": "unlabeled"}]))
+    original = backup.read_bytes()
+    with pytest.raises(RuntimeError, match=f"1 .*{other}:h0"):
+        if full:
+            BS.ingest(tmp_path)
+        else:
+            BS.ingest_batch([did], tmp_path, regenerate_filtered=False)
+    assert backup.read_bytes() == original
+    with BS.gdb.session_scope() as s:
+        assert not s.execute(text("SELECT rec_key FROM label")).all()
+    _seed(tmp_path, other)
+    BS.ingest(tmp_path)
+    assert {r["rec_key"] for r in json.loads(backup.read_text())} == {f"{d}:h0" for d in (did, other)}
 
 
 @pytest.mark.parametrize("full", [False, True])

@@ -322,7 +322,7 @@ def _cleanup(con):
 
 
 @pytest.fixture
-def client():
+def client(tmp_path, monkeypatch):
     try:
         gdb.get_engine().connect().close()
     except Exception as e:
@@ -330,6 +330,7 @@ def client():
     from fastapi.testclient import TestClient
     from infrastructure.acquisition.process_governance import server
     from infrastructure.acquisition.stage5_filter import build_signals as BS
+    monkeypatch.setattr(server, "LABELS_JSON", tmp_path / "labels.json")
     gdb.init_precious_schema()                 # creates calibration_event too (PR #217)
     with gdb.session_scope() as con:
         BS.ensure_signal_schema(con)
