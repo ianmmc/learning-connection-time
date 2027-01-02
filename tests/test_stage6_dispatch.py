@@ -2,6 +2,7 @@
 `dispatched` state_event, and the `dispatch_handoff` orchestration (freeze -> write -> record),
 stopping at — not crossing — the Stage 6->7 seam (no paid calls).
 """
+import contextlib
 import json
 
 import pytest
@@ -21,7 +22,15 @@ def test_handoff_model_columns():
 
 
 # --------------------------- orchestration (monkeypatched; no DB) ---------------------------
-def test_dispatch_handoff_freezes_writes_and_records(tmp_path, monkeypatch):
+@pytest.fixture
+def publish(monkeypatch):
+    monkeypatch.setattr(BR, "latest_handoff", lambda *a: None)
+    monkeypatch.setattr(BR.gdb, "session_scope", lambda: contextlib.nullcontext(None))
+    monkeypatch.setattr(BR.DS, "export_status", lambda session: None)
+    return lambda doc, path: BR.publish_dispatch(doc, root=path.parent)
+
+
+def test_dispatch_handoff_freezes_writes_and_records(tmp_path, monkeypatch, publish):
     reps = [{"source": "extracted", "filename": "extracted.txt", "file_kind": "text",
              "n_chars": 1200, "n_times": 4, "usable": 1}]
     records = [{"rec_key": "a", "url": "u", "tier": "A", "category": None,
@@ -46,6 +55,7 @@ def test_dispatch_handoff_freezes_writes_and_records(tmp_path, monkeypatch):
     doc, path = BR.dispatch_handoff(session=None, district_ids=["0100810"],
                                     created_by="ian", root=tmp_path)
 
+    publish(doc, path)
     # the immutable artifact was actually written, and matches the returned doc
     assert path.exists()
     assert json.loads(path.read_text())["handoff_hash"] == doc["handoff_hash"]
@@ -56,7 +66,7 @@ def test_dispatch_handoff_freezes_writes_and_records(tmp_path, monkeypatch):
     assert captured["path"] == path and captured["actor"] == "ian"
 
 
-def test_dispatch_writes_per_district_capture_receipt(tmp_path, monkeypatch):
+def test_dispatch_writes_per_district_capture_receipt(tmp_path, monkeypatch, publish):
     """REQ-164: dispatch drops a per-district gate@6 audit receipt into the capture dir, pointing at
     the authoritative handoff file."""
     from infrastructure.acquisition.common import paths
@@ -87,6 +97,7 @@ def test_dispatch_writes_per_district_capture_receipt(tmp_path, monkeypatch):
     doc, path = BR.dispatch_handoff(session=None, district_ids=["6660066"],
                                     created_by="ian", root=tmp_path)
 
+    publish(doc, path)
     cap = RCPT.latest_receipt("6660066", "", "stage6_dispatch")
     assert cap is not None and ".py-" in cap.name
     d = json.loads(cap.read_text())
@@ -94,7 +105,7 @@ def test_dispatch_writes_per_district_capture_receipt(tmp_path, monkeypatch):
     assert d["handoff_file"] == path.name and d["handoff_hash"] == doc["handoff_hash"]
 
 
-def test_dispatch_handoff_is_immutable_on_repeat(tmp_path, monkeypatch):
+def test_dispatch_handoff_is_immutable_on_repeat(tmp_path, monkeypatch, publish):
     monkeypatch.setattr(REL, "load_district",
                         lambda s, did: {"district_id": did, "name": "X", "district_dir": f"{did}_x",
                                         "labeled_topology": "per_school",
@@ -108,9 +119,9 @@ def test_dispatch_handoff_is_immutable_on_repeat(tmp_path, monkeypatch):
     monkeypatch.setattr(BR, "record_dispatch", lambda *a, **k: None)
     # freeze the clock so both calls produce the same filename, proving write() refuses to overwrite
     monkeypatch.setattr("infrastructure.acquisition.stage6_handoff.handoff._now", lambda: "2026-06-30T00:00:00Z")
-    BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path)
+    publish(*BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path))
     with pytest.raises(FileExistsError):
-        BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path)
+        publish(*BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path))
 
 
 def test_dispatch_handoff_refuses_an_empty_effective_selection(tmp_path, monkeypatch):
@@ -169,7 +180,7 @@ def _fake_release(monkeypatch):
     monkeypatch.setattr(BR.BM, "benchmark_provenance_rec_keys", lambda s, k: set())  # #679, same reason
 
 
-def test_status_backup_exports_only_after_the_file_write_succeeds(tmp_path, monkeypatch):
+def test_status_backup_exports_only_after_the_file_write_succeeds(tmp_path, monkeypatch, publish):
     """Issue #39: dispatch_handoff used to export district_status.json from flushed-not-committed
     events BEFORE the handoff file write — a write failure rolled the DB back but left phantom
     `dispatched` events baked into the git-tracked backup. The export must run truly last."""
@@ -186,10 +197,10 @@ def test_status_backup_exports_only_after_the_file_write_succeeds(tmp_path, monk
 
     monkeypatch.setattr(BR.HND, "write", boom)
     with pytest.raises(OSError):
-        BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path)
+        publish(*BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path))
     assert exports == []
 
     # (b) the file write succeeds -> exactly one export, after it
     monkeypatch.setattr(BR.HND, "write", orig_write)
-    BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path)
+    publish(*BR.dispatch_handoff(session=None, district_ids=["0100810"], root=tmp_path))
     assert exports == [1]

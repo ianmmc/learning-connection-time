@@ -13,6 +13,7 @@ from typing import NamedTuple
 from infrastructure.acquisition.common import benchmark as BM
 from infrastructure.acquisition.common import calibration as CAL
 from infrastructure.acquisition.common import catalog_prices as CP
+from infrastructure.acquisition.common import db as gdb
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import extraction_delta as XD
 from infrastructure.acquisition.common import paths
@@ -530,6 +531,7 @@ def insert_handoff_row(session, doc: dict, path) -> str:
     hid = HND.handoff_filename(doc)[:-5]   # the file stem (strip '.json')
     cost = doc.get("cost") or {}
     session.add(Handoff(
+        frozen_json=json.dumps(doc),
         handoff_id=hid, handoff_hash=doc["handoff_hash"], created_at=doc["created_at"],
         created_by=doc.get("created_by", "human"), status="dispatched", path=paths.to_stored(path),
         n_districts=len(doc.get("districts", [])), n_reps=cost.get("n_reps", 0),
@@ -550,9 +552,7 @@ def _record_dispatched_events(session, doc: dict, actor: str, metas: dict) -> No
     no separate snapshot to update). Carries the district's real name (from `metas`, not a possibly-empty
     current_state lookup), the frozen fingerprints, and the handoff hash. A pure checkpoint event
     (stage=NULL), so it never moves furthest_stage. The district_status.json backup is NOT refreshed
-    here (issue #39): these events are flushed-not-committed, and dispatch_handoff writes the immutable
-    file after this — an export now could bake phantom `dispatched` events into the backup if the file
-    write then failed and the DB rolled back. The export runs LAST, in dispatch_handoff."""
+    here (issue #39): these events are flushed-not-committed. Export follows publication after commit."""
     ts = HND._now()
     for d in doc.get("districts", []):
         did = d["district_id"]
@@ -580,6 +580,7 @@ def _record_dispatched_events(session, doc: dict, actor: str, metas: dict) -> No
 def record_dispatch(session, doc: dict, path, actor: str = "human", metas: dict = None) -> str:
     """Persist a dispatch atomically on `session`: the precious handoff index row + the per-district
     `dispatched` state_events (real district names from `metas`)."""
+    HND.require_new(path)  # refuse a pre-existing file before committing, too
     hid = insert_handoff_row(session, doc, path)
     _record_dispatched_events(session, doc, actor, metas or {})
     return hid
@@ -592,12 +593,23 @@ def observe_dispatch_prices(session, doc, catalog):
         CP.record_prices(session, entries, ids, doc["created_at"])
 
 
+def latest_handoff(session, hh):
+    return session.query(Handoff.path, Handoff.frozen_json).filter_by(handoff_hash=hh).order_by(
+        Handoff.created_at.desc(), Handoff.handoff_id.desc()).first()
+
+
+def unpublished_handoff(session, hh, root):
+    row = latest_handoff(session, hh)
+    if row and row.frozen_json and not paths.resolve_handoff_file(row.path, root=root or HND.DEFAULT_ROOT):
+        return json.loads(row.frozen_json)
+
+
 def dispatch_handoff(session, district_ids, created_by: str = "human", root=None,
                      councils=None, cost_model=None, overrides=None, verified_only=False,
                      dispatch_type=BM.DISPATCH_PRODUCTION, bundle=None, redo=False, catalog=None):
     """Freeze + record a dispatch (up to — not including — the paid Stage-7 calls): build the package
     from the DB release decision, freeze it, RECORD the index row + state events (atomic on `session`),
-    then write the immutable file LAST — so any DB failure rolls back cleanly with no orphaned record,
+    then the caller runs publish_dispatch AFTER commit — so a DB failure leaves no orphaned file,
     and a same-identity collision (FileExistsError) leaves the prior dispatch intact. `verified_only` =
     gate@6 training-grade mode (labeled targets only), frozen into the doc's identity. `redo` (#717)
     likewise: it changes WHICH reps compose, so it must be frozen into the identity — a dispatch that
@@ -629,21 +641,26 @@ def dispatch_handoff(session, district_ids, created_by: str = "human", root=None
     assert_dispatch_type_allowed(session, package)
     catalog_check = HND.check_liveness(package, councils, catalog)    # #1120: refuse a delisted model
     doc = HND.freeze(package, councils, fingerprints, created_by=created_by, catalog_check=catalog_check)
+    if prior := unpublished_handoff(session, doc["handoff_hash"], root):
+        return prior, Path(root or HND.DEFAULT_ROOT) / HND.handoff_filename(prior)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
-    record_dispatch(session, doc, path, actor=created_by, metas=metas)
     observe_dispatch_prices(session, doc, catalog)
-    HND.write(doc, root=root)            # the immutable file LAST (commit-order: DB record, then disk)
+    record_dispatch(session, doc, path, actor=created_by, metas=metas)
+    return doc, path
+
+
+def publish_dispatch(doc, root=None):
+    path = HND.write(doc, root=root)
     _stage6_capture_receipts(doc, path)  # REQ-164: per-district audit receipt pointing at the handoff
     # district_status.json refresh runs TRULY LAST (issue #39): only after the file write succeeded —
-    # if write() had raised, the session would roll back and an earlier export would have baked
-    # phantom `dispatched` events into the git-tracked backup. Best-effort, as everywhere: the DB is
+    # no phantom `dispatched` events baked into the git-tracked backup. Best-effort, as everywhere: the DB is
     # authoritative and the backup regenerates on the next save/export.
     try:
-        DS.export_status(session)
+        with gdb.session_scope() as session:
+            DS.export_status(session)
     except Exception as e:
         print(f"[warn] district_status.json backup refresh failed after dispatch "
               f"({type(e).__name__}: {e}); the DB is authoritative — re-export later")
-    return doc, path
 
 
 def _stage6_capture_receipts(doc: dict, handoff_path: Path) -> None:

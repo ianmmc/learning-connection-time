@@ -143,6 +143,8 @@ _PRECIOUS_ALTERS = [
     # explicitly by the #617 backfill, never by this default.
     "ALTER TABLE dispatch_draft ADD COLUMN IF NOT EXISTS dispatch_type text NOT NULL DEFAULT 'production'",
     "ALTER TABLE handoff ADD COLUMN IF NOT EXISTS dispatch_type text NOT NULL DEFAULT 'production'",
+    "ALTER TABLE handoff ADD COLUMN IF NOT EXISTS frozen_json varchar",
+    "ALTER TABLE extraction ADD COLUMN IF NOT EXISTS receipt_json text",
     # #617 Phase 2c: the DECLARED redo lever. Deliberately NULLABLE with NO default and NO backfill —
     # NULL means "not declared" and common/batch_types.redoes_attempted falls back to the historical
     # `batch_type == 'follow-up'` rule, so every existing batch (batch_00000's frozen gt:// artifacts

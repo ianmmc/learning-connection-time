@@ -88,7 +88,8 @@ def test_partial_run_does_not_advance_prices(price_session, monkeypatch, tmp_pat
     write = R7.write_district_receipt
     _mock_env(monkeypatch, already=set())
     monkeypatch.setattr(R7.gdb, "session_scope", lambda: contextlib.nullcontext(s))
-    monkeypatch.setattr(R7, "write_district_receipt", lambda *a, **k: write(*a, root=tmp_path, **k))
+    monkeypatch.setattr(R7, "write_district_receipt", write)
+    monkeypatch.setattr(R7.paths, "ACQUISITION", tmp_path)
     monkeypatch.setattr(R7.paths, "RAW_CAPTURES", tmp_path / "caps")
     row = {"id": "m1", "pricing": {"prompt": "0.000001", "completion": "0.000002"}}
     R7.CP.record_prices(s, {"m1": row}, ["m1"], "2026-01-01T00:00:00Z")
@@ -105,7 +106,7 @@ def test_partial_run_does_not_advance_prices(price_session, monkeypatch, tmp_pat
     failed = R7.run_council_streaming(DOC, persist=True)
     flag, = failed["price_flags"]
     assert flag in capsys.readouterr().out
-    assert json.loads(next(tmp_path.glob("*.json")).read_text())["price_flags"] == [flag]
+    assert json.loads(next((tmp_path / "extractions").glob("*.json")).read_text())["price_flags"] == [flag]
     assert s.scalar(text("SELECT count(*) FROM catalog_price_observation")) == 1
     monkeypatch.setattr(R7, "_run_district", _fake_pd)
     assert R7.run_council_streaming(DOC, persist=True)["price_flags"] == [flag]

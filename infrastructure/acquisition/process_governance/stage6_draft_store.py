@@ -313,11 +313,7 @@ def freeze_draft(sess, draft_id: str, actor: str, expected_identity: str | None 
     this function only supplies the trigger (a persisted draft_id) instead of an ephemeral selection.
     Sets the draft's lifecycle fields IN THE SAME transaction as the freeze (the caller's session): the
     DB side commits atomically — the draft can never read 'dispatched' without the handoff row + state
-    events, or vice versa. The DISK side is dispatch_handoff's deliberate #143 ordering (DB statements
-    first, file write last, so a file-write failure rolls the DB back cleanly); the residual window is
-    the reverse: if the file write succeeds but the outer commit then fails, an orphaned handoff file
-    remains on disk and an identical re-freeze 409s on HND.write's FileExistsError until the orphan is
-    deleted by hand. Narrow, detectable (a 409 with no matching `handoff` row), accepted.
+    events, or vice versa. The caller publishes the frozen document only after commit (#1409).
 
     Staleness (issue #37, relocated not reinvented): if `expected_identity` is given, rebuild the package
     the same way `to_view` did and compare BEFORE freezing — a stale identity 409s exactly as today's

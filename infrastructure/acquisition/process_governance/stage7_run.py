@@ -68,6 +68,14 @@ def load_handoff(path) -> dict:
     return json.loads(Path(path).read_text())
 
 
+def load_recorded_handoff(stored_path):
+    """Never substitute a different dispatch with the same price-independent hash."""
+    try:
+        return load_handoff(paths.resolve_handoff_file(stored_path) or paths.DATA_ROOT / stored_path)
+    except (FileNotFoundError, IsADirectoryError) as exc:
+        raise FileNotFoundError(f"Missing committed handoff {stored_path}; check handoff.frozen_json for recovery") from exc
+
+
 def resolve_content(district_dir: str, rec_key: str, file: str, kind: str = "text"):
     """The rep's on-disk content (RAW_CAPTURES/<district_dir>/captures/<hash>/<file>). `hash` is the
     hex tail of `rec_key` — the same path gate@6's `inspect` serves. Text reps → the file text;
@@ -870,10 +878,12 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
         gov.record(did, (pd.get("telemetry") or {}).get("cost_usd", 0.0))
         results["districts"][did] = pd
         if persist:
-            rp = write_district_receipt(pd, hh, catalog_check=catalog_check, price_flags=results.get("price_flags"))
+            flags = results.get("price_flags")
+            rp, payload = district_receipt(pd, hh, catalog_check, flags)
             with gdb.session_scope() as s:
                 persist_run_session(s, {"handoff_hash": hh, "run_kind": run_kind,
-                                        "catalog_check": catalog_check, "districts": {did: pd}},
+                                        "catalog_check": catalog_check, "districts": {did: pd},
+                                        "receipt_json": json.dumps(payload)},
                                     created_by=created_by, receipt_path=rp)
                 # Request-more-evidence, same txn — PRODUCTION only (#148 review): the console's
                 # pending counts + detail cards are district-scoped across all handoffs, so a probe's
@@ -890,6 +900,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
                 # Only the last successful district can acknowledge the full run's prices.
                 if entries and results["districts"].keys() == by_district.keys() - done:
                     CP.record_prices(s, entries, ids, observed_at)
+            write_district_receipt(pd, hh, path=rp, catalog_check=catalog_check, price_flags=flags)
         _print_district_progress(did, pd, gt_data)
         if on_district:
             on_district(did, pd)
@@ -1000,16 +1011,21 @@ def write_receipt(results: dict, *, root=None) -> str:
     return str(path)
 
 
-def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None, price_flags=None) -> str:
+def district_receipt(pd, handoff_hash, catalog_check, price_flags, root=None, path=None):
+    d = Path(root) if root else (paths.ACQUISITION / "extractions")
+    path = Path(path) if path else d / f"extraction_{handoff_hash or 'nohash'}_{pd['district_id']}_{_fs_ts()}.json"
+    return path, {"handoff_hash": handoff_hash, "district": pd,
+                  **({"price_flags": price_flags} if price_flags else {}),
+                  **({"catalog_check": catalog_check} if catalog_check else {})}
+
+
+def write_district_receipt(pd: dict, handoff_hash: str, *, root=None, catalog_check=None, price_flags=None, path=None) -> str:
     """One district's run as an immutable receipt (`extraction_<hash>_<did>_<ts>.json`), written the
     moment the district completes — durable independent of the rest of the batch (the streaming path).
     ALSO drops a per-district capture-dir audit receipt (REQ-164) pointing at this authoritative file."""
-    d = Path(root) if root else (paths.ACQUISITION / "extractions")
-    d.mkdir(parents=True, exist_ok=True)
-    path = d / f"extraction_{handoff_hash or 'nohash'}_{pd['district_id']}_{_fs_ts()}.json"
-    paths.atomic_write_json(path, {"handoff_hash": handoff_hash, "district": pd,    # crash-safe (was write_text)
-                                   **({"price_flags": price_flags} if price_flags else {}),
-                                   **({"catalog_check": catalog_check} if catalog_check else {})})
+    path, payload = district_receipt(pd, handoff_hash, catalog_check, price_flags, root, path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    paths.atomic_write_json(path, payload)
     _stage7_capture_receipt(pd, handoff_hash, path, price_flags)
     return str(path)
 
@@ -1136,7 +1152,7 @@ def persist_run_session(s, results: dict, *, created_by: str = "auto:stage7",
                 "kinds": tel.get("degraded_kinds", {}),
                 "unassessable": tel.get("overflow_unassessable", 0),
             } if (tel.get("degraded_reps") or tel.get("overflow_unassessable")) else {}),
-            receipt_path=paths.to_stored(receipt_path))   # DATA_ROOT-relative (#1114)
+            receipt_json=results.get("receipt_json"), receipt_path=paths.to_stored(receipt_path))
         s.add(ex)
         s.flush()   # assign extraction_id
         for f in pd["accepted"]:

@@ -25,6 +25,7 @@ class Handoff(gdb.Base):
     created_by: Mapped[str] = mapped_column(String, default="human")
     status: Mapped[str] = mapped_column(String, default="dispatched")   # draft | approved | dispatched (gate@6)
     path: Mapped[str] = mapped_column(String)                           # the immutable file path
+    frozen_json: Mapped[str | None] = mapped_column(String)  # #1409: absent on legacy rows
     n_districts: Mapped[int] = mapped_column(Integer, default=0)
     n_reps: Mapped[int] = mapped_column(Integer, default=0)
     total_usd: Mapped[float] = mapped_column(Float, default=0.0)

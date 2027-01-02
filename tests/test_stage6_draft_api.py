@@ -155,7 +155,9 @@ def test_set_verified_only_never_records_the_draft_id_as_a_district():
             con.execute(text("DELETE FROM dispatch_draft WHERE draft_id=:d"), {"d": draft_id})
 
 
-def test_dispatch_freeze_returns_summary(monkeypatch):
+def test_dispatch_freeze_returns_summary(monkeypatch, tmp_path):
+    monkeypatch.setattr(SRV.HND6, "DEFAULT_ROOT", tmp_path)
+    monkeypatch.setattr(SRV.H6.DS, "export_status", lambda s: None)
     monkeypatch.setattr(SRV.gdb, "session_scope", _fake_scope)
     doc = {"handoff_hash": "abc123", "created_at": "2026-07-13T00:00:00Z",
            "verified_only": False, "districts": [{"district_id": "0100810"}],
@@ -165,6 +167,7 @@ def test_dispatch_freeze_returns_summary(monkeypatch):
     assert r.status_code == 200
     body = r.json()
     assert body["handoff_hash"] == "abc123" and body["draft_id"] == "draft_00001"
+    assert (tmp_path / SRV.HND6.handoff_filename(doc)).is_file()
     assert body["n_reps"] == 1 and body["n_districts"] == 1
 
 
