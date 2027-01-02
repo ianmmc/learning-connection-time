@@ -314,7 +314,7 @@ def run_batch(batch: dict, *, actor: str = "auto:stage4", on_event=None) -> dict
         # `failed` process event (so status shows it, retriable after investigation) with a
         # distinct `inconsistent` outcome in the results, while the rest of the batch runs.
         todo, skipped, quarantined = C4.reconcile(districts, registry,
-                                                  redo=BT.redoes_attempted(batch))
+                                                  redo=BT.redoes_attempted(batch), batch_id=batch_id)
         results = []
         for q in quarantined:
             problems = "; ".join(q.get("inconsistency") or [])

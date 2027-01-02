@@ -147,7 +147,8 @@ def check_file_consistency(district: dict) -> list[str]:
     return problems
 
 
-def reconcile(districts: list[dict], registry: dict, *, redo: bool = False) -> tuple[list, list, list]:
+def reconcile(districts: list[dict], registry: dict, *, redo: bool = False,
+              batch_id: str | None = None) -> tuple[list, list, list]:
     """Filesystem is truth, same shape as Stage 2/3 reconcile() -- plus the file-existence
     check above, run ONLY on districts about to be processed (an already-done district is
     not gated retroactively). Returns (todo, skipped, quarantined): a quarantined district
@@ -158,7 +159,9 @@ def reconcile(districts: list[dict], registry: dict, *, redo: bool = False) -> t
     `redo=True` (a follow-up batch, issue #174): 'processed.json exists' must not skip -- the
     district's captures.json is now the prior+delta UNION, and process_district rebuilds
     processed.json from it in full (local CPU only; the old file is renamed aside), so the
-    processed manifest stays complete. Consistency check + control-failure halt unchanged."""
+    processed manifest stays complete. Consistency check + control-failure halt unchanged.
+
+    `batch_id` stamps the reconciled event (#577); None on the CLI path, which has no batch."""
     todo, skipped, quarantined = [], [], []
     for d in districts:
         did = d["district_id"]
@@ -181,7 +184,8 @@ def reconcile(districts: list[dict], registry: dict, *, redo: bool = False) -> t
         if done_on_disk and not redo:
             if not reg_says_done:
                 DS.record_stage(registry, did, d["name"], d["state"], stage=4,
-                                 stage_name="process", outcome="reconciled_from_disk")
+                                 stage_name="process", outcome="reconciled_from_disk",
+                                 batch_id=batch_id)
             skipped.append(d)
             continue
         problems = check_file_consistency(d)
