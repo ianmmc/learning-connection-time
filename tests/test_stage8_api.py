@@ -629,6 +629,21 @@ def test_the_write_runs_after_the_approval_session_commits():
     assert "_incorporate_after_approval" in after
 
 
+def test_detail_explains_all_votes_veto(monkeypatch):
+    from pathlib import Path
+    band = {"gross_minutes": 400, "sampling": {"n_sampled": 6, "plurality_share": 0.833},
+            "schools": [{"gross": g} for g in [400] * 5 + [390] * 4]}
+    ca = {"district_id": "D1", "bands": {"middle": band}}
+    _use(monkeypatch, _Con([]))
+    monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    monkeypatch.setattr(SRV.APV8, "decision_status", lambda *a, **kw: {})
+    monkeypatch.setattr(SRV, "_gate8_decision_extras", lambda *a: (None, None, None))
+    detail = client.get("/api/aggregate/district/D1").json()
+    assert detail["closing_argument"]["bands"]["middle"]["sampling"]["all_votes_share"] == 5 / 9
+    js = (Path(SRV.__file__).parent / "static/stage8.js").read_text()
+    assert "pct(s.all_votes_share)" in js
+
+
 def test_detail_reports_what_the_write_did(monkeypatch):
     """#682: approval and incorporation are two records — the detail view carries both, and a district
     written from facts that have since MOVED reads as written-but-not-current."""

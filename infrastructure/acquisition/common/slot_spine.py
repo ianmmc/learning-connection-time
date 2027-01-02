@@ -349,20 +349,35 @@ SATISFIED_MIN_PLURALITY = 0.60
 SATISFIED_MIN_SAMPLED = 3
 
 
-def plurality_share(schools):
-    """Unrounded modal share of a band's accepted schools (top_count / len(grosses)), or None.
+def plurality_share(schools, *, target_gross=None):
+    """Unrounded support for the claimed minutes (default: the sample's mode), or None.
     Threshold checks compare against this raw ratio; round to 3 decimals for display/storage only."""
     grosses = [s.get("gross") for s in (schools or [])
                if s.get("gross") is not None and not s.get("excluded")]
     if not grosses:
         return None
-    top = Counter(grosses).most_common(1)[0][1]
-    return top / len(grosses)
+    counts = Counter(grosses)
+    support = counts[target_gross] if target_gross is not None else max(counts.values())
+    return support / len(grosses)
 
 
 def meets_plurality_threshold(share, min_plurality=SATISFIED_MIN_PLURALITY):
     """Single threshold predicate for plurality >= min_plurality on an unrounded share (#1341)."""
     return share is not None and share >= min_plurality
+
+
+def with_all_votes(stats, schools):
+    """Recover the unrounded veto from the receipt's schools, not a second stored ratio."""
+    return {**stats, "all_votes_share": plurality_share(schools)}
+
+
+def _has_plurality(st, min_sampled, min_plurality):
+    # #1222: filtering dissent can raise support. The old threshold is a veto only,
+    # including on conflict advice that could otherwise newly clear a blanket.
+    share = st.get("plurality_share")
+    return ((st.get("n_sampled") or 0) >= min_sampled
+            and meets_plurality_threshold(share, min_plurality)
+            and meets_plurality_threshold(st.get("all_votes_share", share), min_plurality))
 
 
 def band_satisfied(stats, band_fact, conflicts, *, min_coverage=SATISFIED_MIN_COVERAGE,
@@ -379,7 +394,8 @@ def band_satisfied(stats, band_fact, conflicts, *, min_coverage=SATISFIED_MIN_CO
 
     stats: {n_slots, n_filled, n_projected, n_sampled, plurality_share} — slot stats merged with
     the band's sampling context (n_slots may be 0/absent when the CCD roster is unavailable —
-    arm (a) simply cannot fire; the honest degradation).
+    arm (a) simply cannot fire; the honest degradation). Use with_all_votes on receipt schools:
+    when present, all_votes_share must also clear min_plurality for arm (b).
     conflicts: the band's slot_conflicts rows (rung/leans) — any with rung 'unresolved' blocks (c)."""
     st = stats or {}
     thresholds = {"min_coverage": min_coverage, "min_plurality": min_plurality,
@@ -389,8 +405,7 @@ def band_satisfied(stats, band_fact, conflicts, *, min_coverage=SATISFIED_MIN_CO
         cov = ((st.get("n_filled") or 0) + (st.get("n_projected") or 0)) / n_slots
         if cov >= min_coverage:
             return {"satisfied": True, "basis": "coverage", "thresholds": thresholds}
-    n, plu = st.get("n_sampled") or 0, st.get("plurality_share")
-    if n >= min_sampled and meets_plurality_threshold(plu, min_plurality):
+    if _has_plurality(st, min_sampled, min_plurality):
         return {"satisfied": True, "basis": "plurality", "thresholds": thresholds}
     if band_fact and not any(c.get("rung") == "unresolved" for c in (conflicts or [])):
         return {"satisfied": True, "basis": "band_fact", "thresholds": thresholds}
@@ -424,10 +439,11 @@ def resolve_slot_conflict(direct, band_fact, band_stats, *, exceptions=None,
     direct     : {"gross", "school", "school_year"} — the slot's directly-observed fact.
     band_fact  : {"gross", "school_year", ...} — the blanket.
     band_stats : {"n_sampled", "plurality_share", "gross_minutes"} — the band's mode context.
+                 As in band_satisfied, all_votes_share can veto rung (a) when supplied.
     Returns {"rung", "leans": "direct"|"band_fact"|None, "note"}."""
     st = band_stats or {}
     n, plu, mode = st.get("n_sampled") or 0, st.get("plurality_share"), st.get("gross_minutes")
-    if n >= min_sampled and meets_plurality_threshold(plu, min_plurality) and mode is not None:
+    if _has_plurality(st, min_sampled, min_plurality) and mode is not None:
         # Format from the 3-decimal rounded share so the note matches the band panel's display (#1341).
         plu_disp = round(plu, 3)
         if direct.get("gross") == mode and band_fact.get("gross") != mode:

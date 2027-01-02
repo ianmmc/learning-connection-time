@@ -479,6 +479,24 @@ class TestCampusShorthand:
         assert by_id["104"]["slot_state"] == "unfilled"
 
 
+def test_plurality_support_for_claimed_gross():
+    schools = [{"gross": g} for g in (390, 400, 400)]
+    assert SP.plurality_share(schools, target_gross=400) == 2 / 3
+    assert SP.plurality_share(schools, target_gross=390) == 1 / 3
+    assert SP.plurality_share(schools[:2], target_gross=395) == 0
+
+
+def test_all_votes_veto_both_plurality_decisions():
+    stats = {"gross_minutes": 400, "n_sampled": 6, "plurality_share": 5 / 6,
+             "all_votes_share": 5 / 9}
+    direct, blanket = {"gross": 400}, {"gross": 390}
+    assert not SP.band_satisfied(stats, None, [])["satisfied"]
+    assert SP.resolve_slot_conflict(direct, blanket, stats)["rung"] == "unresolved"
+    stats["all_votes_share"] = 0.6
+    assert SP.band_satisfied(stats, None, [])["basis"] == "plurality"
+    assert SP.resolve_slot_conflict(direct, blanket, stats)["rung"] == "sample_sufficiency"
+
+
 class TestBandSatisfied:
     """REQ-149: satisfied ⇔ coverage OR concentration OR clean blanket; thresholds ride along."""
 
