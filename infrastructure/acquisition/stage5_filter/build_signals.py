@@ -673,6 +673,7 @@ def cluster_district(items: list, splits: set):
     splits: rec_keys the human forced to stand alone (never merged). Returns
     {rec_key: (cluster_id_or_None, is_rep, cluster_size)} via connected components over
     Jaccard >= CLUSTER_THRESHOLD. Singletons get cluster_id None (no badge in the UI)."""
+    splits = splits | {rk for rk, sh, *_ in items if not sh}
     parent = {rk: rk for rk, *_ in items}
 
     def find(x):
