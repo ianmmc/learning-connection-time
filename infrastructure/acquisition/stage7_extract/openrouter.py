@@ -195,6 +195,8 @@ class CallResult:
     #                                      reports it per call (a model's price and output vary by
     #                                      provider). Not part of Stage 7's receipt row (`_call_record`
     #                                      builds that field by field).
+    error_class: Optional[str] = None
+    error_code: int | str | None = None
 
     @property
     def truncated(self) -> bool:
@@ -358,6 +360,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             msg = _error_detail(e)
             return CallResult(model=model, ok=False, content="".join(parts), latency_ms=_ms(t0),
                               error=msg, error_kind=classify_error(status, msg),
+                              error_class=type(e).__name__, error_code=status,
                               generation_id=gen_id, max_tokens_sent=mt)
         except (openai.APITimeoutError, openai.APIConnectionError) as e:
             # #948: openai >= 3.14 raises these for a transport failure while ITERATING the stream too, not
@@ -367,6 +370,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             # for a failed attempt — so it stays what it was before the SDK change: a per-call miss.
             return CallResult(model=model, ok=False, content="".join(parts), latency_ms=_ms(t0),
                               error=_error_detail(e), error_kind="transient" if not parts else "other",
+                              error_class=type(e).__name__,
                               generation_id=gen_id, max_tokens_sent=mt)
         except openai.APIError as e:
             # #958: OpenRouter's mid-stream error EVENT ({"error": {...}} on an HTTP 200 stream) is raised
@@ -377,6 +381,7 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             msg = _error_detail(e)
             return CallResult(model=model, ok=False, content="".join(parts), latency_ms=_ms(t0),
                               error=f"mid-stream: {msg}", error_kind=classify_error(None, msg),
+                              error_class=type(e).__name__, error_code=e.code,
                               generation_id=gen_id, max_tokens_sent=mt)
         except Exception as e:  # noqa: BLE001 — any other SDK/parse error is a per-call miss, not a halt
             return CallResult(model=model, ok=False, content="".join(parts), latency_ms=_ms(t0),
@@ -395,6 +400,8 @@ def call(request_body: dict, *, api_key: Optional[str] = None, timeout: int = DE
             # the upstream model refused). Same ONE classification rule as the HTTP-400 branch —
             # hardcoding 'transient' here was the one error path #709's marker could not reach.
             return CallResult(ok=False, error=f"mid-stream: {msg}",
+                              error_class="stream_error",
+                              error_code=mid_err.get("code") if isinstance(mid_err, dict) else None,
                               error_kind=classify_error(None, msg), **common)
         return CallResult(ok=True, **common)
 

@@ -13,7 +13,8 @@
     "caps": {
       "type": "object",
       "required": ["per_district_usd", "per_district_total_usd", "per_run_usd", "max_request_rounds",
-                   "screen_per_district_usd", "screen_per_run_usd", "screen_max_consecutive_voter_errors"],
+                   "screen_per_district_usd", "screen_per_run_usd", "screen_max_consecutive_voter_errors",
+                   "stage7_max_transient_pages_per_voter"],
       "properties": {
         "per_district_usd": {"type": ["number", "null"], "exclusiveMinimum": 0},
         "per_district_total_usd": {"type": ["number", "null"], "exclusiveMinimum": 0},
@@ -21,7 +22,8 @@
         "max_request_rounds": {"type": ["integer", "null"], "minimum": 0},
         "screen_per_district_usd": {"type": "number", "exclusiveMinimum": 0},
         "screen_per_run_usd": {"type": "number", "exclusiveMinimum": 0},
-        "screen_max_consecutive_voter_errors": {"type": "integer", "minimum": 1}
+        "screen_max_consecutive_voter_errors": {"type": "integer", "minimum": 1},
+        "stage7_max_transient_pages_per_voter": {"type": "integer", "minimum": 1}
       },
       "additionalProperties": false
     }

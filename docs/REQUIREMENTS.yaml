@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -2996,7 +2996,7 @@ requirements:
       CAVEAT for whoever authors the AC (2026-07-16 doc-tower audit): this REQ predates the finding that Stage-6 eligibility is a UNION (`tier==A OR human_label in target-shapes`) — see STAGE5_FILTER_DESIGN.md §3a obs. 5. Author the AC against that current rule, not the older tier-only framing. Also note #83 shares the Stage-6 eligibility seam with #515 (confounder vetoes): #83 NARROWS eligibility to one hub rep; #515 VETOES confounders out of it. Same file, different intent — sequence them."
 
   - id: REQ-117
-    description: "Stage 7 (Extract): execute a frozen gate@6 handoff's paid OpenRouter council calls per representation, parse per-school {start_time,end_time,grade_level,school_name} facts (REQ-054 read-times invariant), reach cross-family per-school consensus (±15 min, REQ-056) with a 3rd-family judge on disagreement, and persist per-school facts to a GOVERNANCE-DB working table (school_fact) — NEVER the LCT DB (Stage 9 is the only promoter, and it admits only non-benchmark-PROVENANCE facts — REQ-169). gate@7 reviews extraction results + council requests/recommendations."
+    description: "Stage 7 (Extract): execute a frozen gate@6 handoff's paid OpenRouter council calls per representation, parse per-school {start_time,end_time,grade_level,school_name} facts (REQ-054 read-times invariant), reach cross-family per-school consensus (±15 min, REQ-056) with a 3rd-family judge on disagreement or exhausted transient voter failure with one surviving answer, and persist per-school facts to a GOVERNANCE-DB working table (school_fact) — NEVER the LCT DB (Stage 9 is the only promoter, and it admits only non-benchmark-PROVENANCE facts — REQ-169). gate@7 reviews extraction results + council requests/recommendations."
     type: functional
     priority: must
     status: tested
@@ -3004,7 +3004,7 @@ requirements:
       - "stage7_extract is an independent stage package (common-only imports, import-linter KEPT); the cross-stage orchestration (Stage 6 request assembly + Stage 8 consensus) lives in the app layer (process_governance/stage7_run.py), mirroring stage6_dispatch.py — MET"
       - "The OpenRouter client (stage7_extract/openrouter.py) is gated on OPENROUTER_API_KEY, streams via SSE, captures usage tokens + cost telemetry + generation_id, and raises BillingAuthError on 401/402 (halt) while returning transient errors per-call — MET"
       - "The model-output parser (stage7_extract/parse.py) tolerates markdown fences + truncated JSON (salvage) + drops prompt-example-leak rows; the council reads TIMES only and deterministic code computes gross = end-start + the per-band mode (REQ-054/REQ-042) — MET"
-      - "Consensus is cross-family on the per-school (start,end) pair within ±15 min (REQ-056), judge re-reads the page on disagreement; per-district band value = the exact mode over accepted per-school gross (REQ-055 gross bell-to-bell) — MET"
+      - "Consensus is cross-family on the per-school (start,end) pair within ±15 min (REQ-056); the judge re-reads the page on disagreement or exhausted transient voter failure with one surviving answer. The receipt exposes district, record, representation, voter, error class/code and attempts for Council Lab. At the configured distinct-page limit for one voter in a run (default 2), halt before further calls, naming the voter and retaining spend and receipt without publishing an extraction for the interrupted district. Per-district band value = the exact mode over accepted per-school gross (REQ-055 gross bell-to-bell) — MET"
       - "Per-school facts persist to a governance-DB table with a stage=7 state_event + gate@7; benchmark output is never Stage-9-written — MET. RE-SCOPED 2026-07-25 (epic #617): the rule is the PROVENANCE of the facts (the (handoff x district) that produced them), not the district's batch membership — see REQ-169. The prior district-keyed form permanently refused all 27 batch_00000 districts, including facts from later honest production runs"
       - "A validation harness scores per-school + per-band output vs gt_curation gt_proposals.json (±15 min) for batch_00000 — MET: full-batch run scored 95.2% band / 99.3% per-school (text), 88.5%/98.1% (image), 24 districts / 83 reps"
       - "The council run is durable and resumable (per-district persistence, not end-of-batch) — MET (run_council_streaming)"
@@ -3023,7 +3023,7 @@ requirements:
       - tests/test_stage7_requests.py
       - tests/test_stage7_api.py
     created: "2026-07-02T00:00:00Z"
-    updated: "2026-07-03T00:00:00Z"
+    updated: "2027-01-02T10:36:00Z"
     notes: "Design/present-state: STAGE7_EXTRACT_DESIGN.md §0 (rewritten present-state-first). Council extraction, GT scoring, durability/resume, the request-more-evidence detect/persist/review engine, and the gate@7 console are all built and validated against real batch_00000 data. Reuses stage6_handoff.requests/prompts (assembly) + stage8_aggregate.aggregate (consensus/mode). The two family maps (aggregate.py short-name vs councils.py full-id) were unified into common.model_families keyed on full OpenRouter ids (single source of truth; grimp-verified importers). Remaining work (request-loop execution; Council Lab items) tracked on GitHub: #80 (Council Lab), #81 (spray A/B), #82 (image-council judge not vision-capable)."
 
   - id: REQ-118

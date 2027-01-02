@@ -55,6 +55,14 @@ def test_958_mid_stream_error_event_is_classified_by_the_one_rule(monkeypatch):
     assert res.content == "partial " and res.error.startswith("mid-stream: ") and "4096" in res.error
 
 
+def test_exhausted_stream_error_preserves_sdk_class_and_provider_code(monkeypatch):
+    body = F.sse(F.chunk(error={"message": "upstream hiccup", "code": 502}, finish_reason="error"), "[DONE]")
+    calls = F.patch_real_stream(monkeypatch, OR, [body])
+    res = OR.call(BODY)
+    assert len(calls) == 1 + OR.TRANSIENT_RETRIES
+    assert res.error_class == "APIError" and str(res.error_code) == "502"
+
+
 def test_958_mid_stream_error_event_without_context_wording_is_transient_and_retried(monkeypatch):
     body = F.sse(F.chunk("partial "), F.chunk(error={"message": "upstream hiccup", "code": 502}, finish_reason="error"), "[DONE]")
     calls = F.patch_real_stream(monkeypatch, OR, [body, OK_STREAM])

@@ -134,6 +134,8 @@ def reaggregate_receipt(receipt_path: str, *, dry_run: bool = False) -> dict:
                         "kinds": pd["telemetry"]["degraded_kinds"],
                         "unassessable": pd["telemetry"]["overflow_unassessable"]},
            "persisted": False}
+    if old.get("halted"):
+        return {**out, "halted": old["halted"]}  # incomplete evidence: never publish a replay
     if dry_run:
         return out
 
