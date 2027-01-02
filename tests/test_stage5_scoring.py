@@ -572,8 +572,9 @@ def _migrated_rows():
 
 
 def test_migrate_labels_v21_real_run_works_on_fresh_v20_state():
-    sess = _FakeSess(_v20_rows())
+    sess = _FakeSess([("d:1", "school_bell_schedule", "[]", '{"out_of_window":"yes"}'), _v20_rows()[1]])
     moves = BS.migrate_labels_v21(sess, dry_run=False)
+    assert [(u["has_primary"], u["out_of_window"]) for u in sess.updates] == [(True, True), (True, False)]
     assert sum(moves.values()) == 2
     assert len(sess.updates) == 2                     # both rows updated
 

@@ -380,6 +380,7 @@ def test_label_save_never_touches_legacy_flags_json(client):
         con.execute(text("UPDATE label SET flags_json=:fj WHERE rec_key=:rk"),
                     {"fj": legacy, "rk": f"{DL}:r"})
         con.execute(UPSERT_LABEL, {
+            "has_primary": True, "out_of_window": False,
             "rec_key": f"{DL}:r", "primary_label": "school_bell_table",
             "facets_json": json.dumps({"needs_vision": "yes"}),
             "note": "", "status": "labeled", "updated_at": "2026-07-01T00:00:00Z"})
@@ -408,6 +409,13 @@ def test_label_cascade_strips_pages_from_members(client, monkeypatch):
     monkeypatch.setattr(server.BS, "export_labels", lambda *a, **k: 0)
     monkeypatch.setattr(server, "_refresh_filtered", lambda *a, **k: None)
     rep, mem = f"{DH}:crep", f"{DH}:cmem"
+    writes = []
+    from sqlalchemy import event
+
+    def capture(conn, clause, multiparams, params, options):
+        if clause is server.UPSERT_LABEL:
+            writes.append(params["rec_key"])
+
     with gdb.session_scope() as con:
         con.execute(text("""INSERT INTO record (rec_key, district_id, url, tier, is_cluster_rep,
             cluster_id, cluster_size) VALUES (:rk,:d,'http://z/rep','A',1,'ZZCL',2)"""),
@@ -415,17 +423,28 @@ def test_label_cascade_strips_pages_from_members(client, monkeypatch):
         con.execute(text("""INSERT INTO record (rec_key, district_id, url, tier, is_cluster_rep,
             cluster_id, cluster_size) VALUES (:rk,:d,'http://z/mem','A',0,'ZZCL',2)"""),
             {"rk": mem, "d": DH})
-    facets = {"schedule_table": "yes", "_where": "handbook", "_pages": "12-14", "_pages_list": [12, 13, 14]}
-    r = client.post(f"/api/label/{rep}", json={"primary_label": "school_bell_table",
-                                               "facets": facets, "status": "labeled"})
+        con.execute(text("UPDATE record SET signals_json=:raw WHERE rec_key=:rk"),
+                    {"rk": rep, "raw": '{"extra":' + "9" * 5000 + '}'})
+    facets = {"schedule_table": "yes", "_where": "handbook", "_pages": "12-14",
+              "_pages_list": [12, 13, 14], "out_of_window": "yes"}
+    engine = gdb.get_engine()
+    event.listen(engine, "before_execute", capture)
+    try:
+        r = client.post(f"/api/label/{rep}", json={"primary_label": "school_bell_table",
+                                                   "facets": facets, "status": "labeled"})
+    finally:
+        event.remove(engine, "before_execute", capture)
+    assert writes == [mem, rep]  # Same lock order as backfill_label_inputs.
     assert r.status_code == 200 and r.json()["cascaded"] == 1
     with gdb.session_scope() as con:
+        assert con.scalar(text("SELECT count(*) FROM label WHERE rec_key IN (:r,:m) "
+                               "AND has_primary AND out_of_window"), {"r": rep, "m": mem}) == 2
         rep_f = json.loads(con.execute(text("SELECT facets_json FROM label WHERE rec_key=:rk"),
                                        {"rk": rep}).scalar())
         mem_f = json.loads(con.execute(text("SELECT facets_json FROM label WHERE rec_key=:rk"),
                                        {"rk": mem}).scalar())
     assert rep_f == facets                                        # the representative keeps its pages
-    assert mem_f == {"schedule_table": "yes", "_where": "handbook"}   # members get the shared answers only
+    assert mem_f == {"schedule_table": "yes", "_where": "handbook", "out_of_window": "yes"}
 
 
 # ----------------------------- #228 reset labels -----------------------------
@@ -501,9 +520,10 @@ def test_reset_record_returns_to_unlabeled(client, monkeypatch):
     body = r.json()
     assert body["reset"] == 1 and body["records"] == 1 and body["district_id"] == DL and body["scope"] == "record"
     with gdb.session_scope() as con:
-        row = con.execute(text("SELECT status, primary_label, facets_json, note FROM label WHERE rec_key=:rk"),
+        row = con.execute(text("SELECT status, primary_label, facets_json, note, has_primary, out_of_window "
+                               "FROM label WHERE rec_key=:rk"),
                           {"rk": f"{DL}:r"}).fetchone()
-    assert tuple(row) == ("unlabeled", None, None, None)
+    assert tuple(row) == ("unlabeled", None, None, None, False, False)
 
 
 def test_reset_keeps_the_row_never_deletes_it(client, monkeypatch):

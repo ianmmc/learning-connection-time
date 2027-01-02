@@ -43,13 +43,6 @@ const LOCATION = [
 // human needs a way to say "right shape, wrong instance" that does NOT corrupt the shape label.
 // Ticking this HOLDS the record from release even though it is target-labeled (release.decide's
 // first branch). HOLD, never reject: reversible, and the label survives as training signal.
-// Mirrors release.pre_validity_floor / the server's `:floor` bind — the #241 pre-2017-18 CRDC
-// baseline. UNKNOWN vintage (null) is NOT below the floor: that is #642's gap (vintage is derived
-// from URL/filename strings and never opens the document), and treating unknown as old would
-// re-introduce the veto #241 measured harmful. It is surfaced as "unknown" instead, which is the
-// state a human most needs to see.
-const VALIDITY_FLOOR = "2017-18";
-const belowFloor = (cy) => !!cy && String(cy) < VALIDITY_FLOOR;
 const VINTAGE = [
   ["out_of_window", "Out of the approved year window — hold from release (keeps the shape label)"],
 ];
@@ -1027,6 +1020,7 @@ function renderPanel(d) {
   // #850's bug was exactly a wrong spelling of this path (a phantom payload-root read that was
   // always undefined), so every consumer below uses this binding, never the path itself.
   const vintage = s.content_school_year;
+  const belowFloor = d.below_floor;
   const sig = `<div class="sig-grid">
     <span class="k">tier</span><span class="v">${d.tier}</span>
     <span class="k">times (total / in-window)</span><span class="v">${s.n_times} / ${s.n_times_in_window}</span>
@@ -1038,8 +1032,8 @@ function renderPanel(d) {
     <span class="k">roster school names hit</span><span class="v">${s.roster_school_names_hit}</span>
     <span class="k" title="${DEFS.out_of_window}">content school year (#673)</span><span class="v" data-feat="vintage-readout">${
       vintage
-        ? (belowFloor(vintage)
-            ? `<b class="warn">${vintage}</b> — BELOW the ${VALIDITY_FLOOR} validity floor`
+        ? (belowFloor
+            ? `<b class="warn">${vintage}</b> — BELOW the ${d.validity_floor} validity floor`
             : vintage)
         : `<span class="muted">unknown</span> — derived from the URL/filename only; the document is never opened (#642), so an old page with a year-free URL reads as acceptable vintage`
     }</span>
@@ -1074,7 +1068,7 @@ function renderPanel(d) {
   // every record — the 2014-15 TAOS handbook included — rendered "unknown". Caught by the first
   // run of verify_673_console.mjs, the render check #673 was left open for. Pinned DB-free by
   // tests/test_673_vintage_surface.py (which forbids the payload-root spelling outright).
-  const vintChecks = VINTAGE.map(([id, t]) => check(id, t, belowFloor(vintage))).join("");
+  const vintChecks = VINTAGE.map(([id, t]) => check(id, t, belowFloor)).join("");
   const whereSel = `<select id="facetWhere" class="facet-where">${
     FACET_WHERE.map((w) => `<option value="${w}" ${savedFacets._where === w ? "selected" : ""}>${w || "where? (optional)"}</option>`).join("")}</select>`;
   const pageInput = `<input id="facetPage" class="facet-page" type="text" placeholder="pages, e.g. 4, 7-9" value="${savedFacets._pages || ""}"/>`;

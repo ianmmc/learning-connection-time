@@ -483,6 +483,7 @@ def _seed_district(sess, did, district_dir):
         "INSERT INTO district (district_id, name, district_dir, labeled_topology, nces_school_count, n_records) "
         "VALUES (:d, 'Test', :dir, 'per_school', 3, 1)"), {"d": did, "dir": district_dir})
     sess.execute(BS.INSERT_RECORD, {
+        "year_start": None,
         "rec_key": f"{did}:h1", "district_id": did, "district_dir": district_dir, "url": "http://x/a",
         "hash": "h1", "kind": "html", "final_url": None, "content_hash": "ch1", "duplicate_of": None,
         "tier": "A", "sort_score": 50.0, "category_hypothesis": "school_bell_table",

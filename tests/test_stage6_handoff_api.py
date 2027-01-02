@@ -82,6 +82,7 @@ def test_candidates_badge_holds_pre_2017_tier_a_via_the_241_floor(gov_session, m
     for h, csy in [("stale", "2012-13"), ("recent", "2025-26"), ("noyear", None)]:
         sig = {"n_times": 4, **({"content_school_year": csy} if csy else {})}
         gov_session.execute(BS.INSERT_RECORD, {
+            "year_start": SRV.REL.year_start(csy),
             "rec_key": f"{did}:{h}", "district_id": did, "district_dir": "cand241_dir", "url": f"http://x/{h}",
             "hash": h, "kind": "html", "final_url": None, "content_hash": h, "duplicate_of": None,
             "tier": "A", "sort_score": 50.0, "category_hypothesis": "school_bell_table",
@@ -115,6 +116,7 @@ def _seed_release_district(gov_session, did, records):
     for h, url, tier, label, facets in records:
         rk = f"{did}:{h}"
         gov_session.execute(BS.INSERT_RECORD, {
+            "year_start": SRV.REL.year_start("2025-26"),
             "rec_key": rk, "district_id": did, "district_dir": ddir, "url": url,
             "hash": h, "kind": "html", "final_url": None, "content_hash": h, "duplicate_of": None,
             "tier": tier, "sort_score": 50.0, "category_hypothesis": "school_bell_table",
@@ -122,11 +124,10 @@ def _seed_release_district(gov_session, did, records):
             "intended_schools_json": "[]", "candidate_tools_json": "[]", "is_emergent": 0})
         gov_session.execute(BS.INSERT_REP, BS._rep(rk, "capture:text", "page.txt", "text", 900, 4, 1))
         if label is not None or facets is not None:
-            gov_session.execute(_text(
-                "INSERT INTO label (rec_key, primary_label, facets_json, status) "
-                "VALUES (:rk, :pl, :fj, 'labeled')"),
-                {"rk": rk, "pl": label,
-                 "fj": facets if isinstance(facets, str) or facets is None else _json.dumps(facets)})
+            raw = facets if isinstance(facets, str) or facets is None else _json.dumps(facets)
+            gov_session.execute(SRV.UPSERT_LABEL, {
+                "rec_key": rk, "primary_label": label, "facets_json": raw, "status": "labeled",
+                "note": None, "updated_at": None, **SRV.REL.label_inputs(label, raw)})
 
 
 def _candidates_row(gov_session, monkeypatch, did):
@@ -184,8 +185,8 @@ def test_candidates_mirror_decide_on_the_out_of_window_hold_674_854(gov_session,
 @pytest.mark.integration
 def test_candidates_survive_a_malformed_facets_json_row_857(gov_session, monkeypatch):
     """#857: `::jsonb` on malformed text RAISES in Postgres, and it would fail the whole gate@6
-    aggregate — every district's counts — not one row. The guarded expression reads such a row as
-    NOT held (the Python twin `harness.parse_facets` survives the same shape, #199), so the query
+    aggregate — every district's counts — not one row. The writer stores such a row as
+    NOT held (the Python parser survives the bad shape), so the query
     answers and the record still counts by its label."""
     did = "CAND857"
     _seed_release_district(gov_session, did, [

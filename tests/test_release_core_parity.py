@@ -108,6 +108,7 @@ def test_release_core_and_candidates_sql_agree_on_every_row(gov_session, monkeyp
             "INSERT INTO district (district_id, name, district_dir, labeled_topology, nces_school_count, "
             "n_records) VALUES (:d, 'T', :dd, 'per_school', 1, 1)"), {"d": did, "dd": ddir})
         gov_session.execute(BS.INSERT_RECORD, {
+            "year_start": REL.year_start(csy),
             "rec_key": rk, "district_id": did, "district_dir": ddir, "url": f"http://x/{did}",
             "hash": did, "kind": "html", "final_url": None, "content_hash": did, "duplicate_of": None,
             "tier": tier, "sort_score": 50.0, "category_hypothesis": "school_bell_table",
@@ -125,6 +126,8 @@ def test_release_core_and_candidates_sql_agree_on_every_row(gov_session, monkeyp
                  "fj": json.dumps({"out_of_window": "yes"}) if oow else None})
         expected[did] = (REL.release_core(label, oow, tier, csy, has_rep), label, oow,
                          (state, oow, tier, csy, shape))
+
+    # Raw inserts and restored rows can be visible before the Python backfill.
 
     @contextlib.contextmanager
     def _scope():
@@ -158,3 +161,93 @@ def test_release_core_and_candidates_sql_agree_on_every_row(gov_session, monkeyp
     decisions = {v[0][0] for v in expected.values()}
     assert decisions == {"send", "hold", "reject"}     # the sweep reached every outcome
     assert not mismatches, f"{len(mismatches)} mismatches, e.g. {mismatches[:5]}"
+
+
+@pytest.mark.govdb
+@pytest.mark.integration
+@pytest.mark.parametrize("upgrade", [True, False], ids=["schema-only-upgrade", "raw-insert"])
+def test_migrated_release_inputs_preserve_rows_and_match_python(gov_session, monkeypatch, tmp_path, upgrade):
+    s = gov_session
+    s.execute(text("CREATE SCHEMA zz_1144_scratch"))
+    s.execute(text("SET LOCAL search_path TO zz_1144_scratch"))
+    db = SRV.gdb
+    db.Base.metadata.create_all(s.connection())
+    BS.ensure_signal_schema(s)
+    if upgrade:
+        s.execute(text("ALTER TABLE record DROP COLUMN year_start"))
+        s.execute(text("ALTER TABLE label DROP COLUMN has_primary, DROP COLUMN out_of_window"))
+    added = {"year_start", "has_primary", "out_of_window"}
+    columns = {t: ", ".join(c for c in s.execute(text(f"SELECT * FROM {t} LIMIT 0")).keys() if c not in added)
+               for t in ("record", "label")}
+
+    def snapshot():
+        return ([s.execute(text(f"SELECT {cols} FROM {t} ORDER BY rec_key")).all()
+                 for t, cols in columns.items()], REL.district_fingerprints(s, "H0"))
+
+    # PostgreSQL jsonb rejects some valid Python inputs. Keep a recognizable decision
+    # alongside each hostile field so dropping the entire object is observable.
+    extras = ["NaN", "Infinity", r'"\ud800"', r'"\u0000"', json.dumps("[" * 2000),
+              "9" * 5000, "[" * 2000 + "]" * 2000]
+    signals = [json.dumps({"content_school_year": y}) for y in
+               ("2016-17", "2017-18", "", "12-13", "2016-18", None)] + ["{", "[]"]
+    signals += ['{"content_school_year":"2016-17","extra":' + x + '}' for x in extras]
+    facets = [None, "{"] + ['{"out_of_window":"yes","extra":' + x + '}' for x in extras]
+    expected = {}
+    for i, (raw, fj, label) in enumerate(itertools.product(
+            signals, facets, ["", "school_bell_table", "target_absent"])):
+        did = f"H{i}"
+        params = {"d": did, "sig": raw, "fj": fj, "pl": label}
+        s.execute(text("INSERT INTO district (district_id, name) VALUES (:d, 'fixture')"), params)
+        s.execute(text("INSERT INTO record (district_id, rec_key, tier, signals_json, url) "
+                       "VALUES (:d, :d, 'A', :sig, 'http://x')"), params)
+        s.execute(text("INSERT INTO label (rec_key, primary_label, facets_json, status, flags_json, note) "
+                       "VALUES (:d, :pl, :fj, 'labeled', '[]', 'keep')"), params)
+        s.execute(BS.INSERT_REP, BS._rep(did, *REP_SHAPES["text"][0][0]))
+        year = REL.release_object(raw).get("content_school_year")
+        held = REL.human_held_out_of_window(REL.release_object(fj))
+        expected[did] = REL.release_core(label, held, "A", year, True)[0]
+
+    s.execute(text("INSERT INTO label (rec_key, primary_label, facets_json) "
+                   "VALUES ('detached', 'school_bell_table', :fj)"), {"fj": '{"out_of_window":"yes"}'})
+    @contextlib.contextmanager
+    def scope():
+        yield s
+
+    monkeypatch.setattr(db, "session_scope", scope)
+
+    def check_counts():
+        counts = SRV.handoff_candidates()
+        assert all(r["n_send"] + r["n_hold"] <= 1 for r in counts)
+        assert {r["district_id"]: "send" if r["n_send"] else "hold" if r["n_hold"] else "reject"
+                for r in counts} == expected
+
+    before = snapshot()
+    for _ in range(2):
+        db.execute_ddl_if_needed(s, db._PRECIOUS_ALTERS)
+        BS.ensure_signal_schema(s)
+        check_counts()  # Schema-only callers and interrupted upgrades expose this state.
+        BS.backfill_record_years(s)
+        assert s.scalar(text("SELECT year_start FROM record WHERE rec_key='H0'")) == 2016
+        check_counts()  # A restored label can be read before the first label batch.
+        BS.backfill_label_inputs(s)
+        assert snapshot() == before
+        check_counts()
+    assert s.execute(text("SELECT has_primary, out_of_window FROM label "
+                          "WHERE rec_key='detached'")).one() == (True, True)
+    records = REL.load_districts_records(s, list(expected))
+    assert {k: REL.decide(v[0])["decision"] for k, v in records.items()} == expected
+    for i in range(6):
+        detail = SRV.record(f"H{i * len(facets) * 3}")
+        assert detail["below_floor"] is (i == 0)
+        assert detail["validity_floor"] == REL.SY.BELL_VALIDITY_FLOOR_YEAR
+    assert REL.human_held_out_of_window(REL.release_object(r'{"out_of_window":"yes","x":"\u0000"}'))
+
+    src = tmp_path / "labels.json"
+    src.write_text(json.dumps([{"rec_key": "detached", "primary_label": "", "facets_json": "{}"}]))
+    assert BS.import_labels(s, src) == 1
+    assert s.execute(text("SELECT has_primary, out_of_window FROM label "
+                          "WHERE rec_key='detached'")).one() == (False, False)
+
+
+def test_non_text_release_input_has_no_evidence():
+    assert REL.release_object(123) == {}
