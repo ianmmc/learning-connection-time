@@ -23,7 +23,7 @@ import collections
 import json
 from datetime import datetime, timezone
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import parse_qsl, urlencode, urlparse
 
 from infrastructure.acquisition.common import batch_guard as BG
 from infrastructure.acquisition.common import batch_types as BT
@@ -367,11 +367,29 @@ def district_outcome(roster: list) -> str:
     return "found_partial"
 
 
-def _normalize_url(u: str) -> str:
-    return host_of(u) + urlparse(u).path.rstrip("/")
+_DOCUMENT_PARAMS = {"id", "itemid", "fileid", "urec_id", "pageid"}
+_NOISE_PARAMS = {"page_no", "start", "eventdate", "view", "accessibility"}
+_PARAM_LIMIT, _NAME_LIMIT = 100, 64
 
 
-def flatten(roster: list) -> list:
+def _normalize_url(u: str, *, unclassified=None) -> str:
+    """Stage 2 comparison only: never rewrite the URL used for capture (#1359)."""
+    host, parsed = host_of(u), urlparse(u)
+    key = host + parsed.path.rstrip("/")
+    document = []
+    for name, value in parse_qsl(parsed.query, keep_blank_values=True):
+        param = name.lower()
+        if param in _DOCUMENT_PARAMS:
+            document.append((param, value))
+        elif param in _NOISE_PARAMS or param.startswith("utm_"):
+            continue
+        elif unclassified is not None:
+            unclassified(host, param, u)
+    document.sort(key=lambda pair: pair[0])  # preserve order within a repeated name
+    return key + ("?" + urlencode(document) if document else "")
+
+
+def flatten(roster: list, *, unclassified=None) -> list:
     """Dedup kept candidates across schools by normalized URL -- collapses a hub page into
     one shared capture target automatically, independent of any topology label (topology
     classification itself was dropped -- see ACQUISITION_PIPELINE.md Stage 2).
@@ -396,7 +414,7 @@ def flatten(roster: list) -> list:
                 if not g["kept"]:
                     continue
                 tool = g.get("provider") or fallback_tool
-                k = _normalize_url(g["url"])
+                k = _normalize_url(g["url"], unclassified=unclassified)
                 entry = dedup.setdefault(k, {"url": g["url"], "schools": [], "tools": []})
                 if r["school"] not in entry["schools"]:
                     entry["schools"].append(r["school"])
@@ -593,12 +611,35 @@ def write_discovery(district: dict, roster: list, batch_id: str, *, merge: bool 
         # attempt history, not where auditors look.
         discovery_doc["geo_discovery"] = old_geo
 
-    new_candidates = flatten(roster)
+    prior = prior_disc if merge else {}
+    counts = collections.Counter()
+    seen = set()
+    dropped = prior.get("unclassified_query_params_dropped", 0)
+
+    def tally(host, name, url=None, count=1):
+        nonlocal dropped
+        key = (host, name.lower()[:_NAME_LIMIT])
+        if not name:
+            return
+        if key not in counts and len(counts) >= _PARAM_LIMIT:
+            dropped += count
+            return
+        if url is not None:  # Distinct URLs within this round, including losing hits and seeds.
+            if (key, url) in seen:
+                return
+            seen.add((key, url))
+        counts[key] += count
+
+    for entry in prior.get("unclassified_query_params", []):
+        tally(entry["host"], entry["name"], count=entry["count"])
+    new_candidates = flatten(roster, unclassified=tally)
     if merge:
         for c in new_candidates:      # inline round provenance: which batch discovered this URL
             c["batch_id"] = batch_id  # (old candidates keep their entries verbatim, unstamped)
     if old_candidates:
-        have_old = {_normalize_url(c["url"]) for c in old_candidates}
+        # Only legacy receipts need their surviving URLs tallied from candidates.
+        legacy = None if "unclassified_query_params" in prior else tally
+        have_old = {_normalize_url(c["url"], unclassified=legacy) for c in old_candidates}
         candidates = old_candidates + [c for c in new_candidates
                                        if _normalize_url(c["url"]) not in have_old]
     else:
@@ -609,9 +650,17 @@ def write_discovery(district: dict, roster: list, batch_id: str, *, merge: bool 
     # no Stage-3 change. Dormant today (no producer of seed_urls), wired for when the judge feeds them.
     have = {_normalize_url(c["url"]) for c in candidates}
     for u in district.get("seed_urls") or []:
-        if _normalize_url(u) not in have:
+        key = _normalize_url(u, unclassified=tally)
+        if key not in have:
             candidates.append({"url": u, "schools": [], "tools": ["seed_7to3"]})
-            have.add(_normalize_url(u))
+            have.add(key)
+    if counts:
+        discovery_doc["unclassified_query_params"] = [
+            {"host": host, "name": name, "count": count}
+            for (host, name), count in sorted(counts.items())
+        ]
+    if dropped:
+        discovery_doc["unclassified_query_params_dropped"] = dropped
     candidates_doc = {
         "district_id": district["district_id"],
         "name": district["name"],

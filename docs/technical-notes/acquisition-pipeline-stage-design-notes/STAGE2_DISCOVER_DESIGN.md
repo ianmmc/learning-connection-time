@@ -128,7 +128,14 @@ in §5's 2026-06-23 entries). They're superseded for routine use by `headless.py
   domain reaching Stage 2, `gate_urls`'s pre-check now short-circuits before `gate()`'s unscoped branch is
   ever reached (§5's 2026-07-11/12 entry).
 - **`flatten()`** dedups all kept URLs across schools by normalized URL, collapsing a shared hub page into
-  one capture target listing all its schools. Each candidate's `tools[]` records the **true serving
+  one capture target listing all its schools. Flatten, merge-redo and seeds share `_normalize_url`
+  (#1359): host and trailing-slash-stripped path plus allow-listed document parameters, never
+  known noise. Other parameters are omitted and tallied in `discovery.json` under
+  `unclassified_query_params` (distinct input URLs per round, including losing URLs). Keep the
+  first 100 host/name pairs per district, skipping empty names and using the first 64 lowercase
+  characters. Count excess observations in `unclassified_query_params_dropped`. Merge carries
+  both tallies forward; only without a prior tally do old candidates contribute directly.
+  The winning URL is never rewritten. Each candidate's `tools[]` records the **true serving
   provider** per URL — `"brightdata"` / `"serper"` (whichever the Wave-1 cascade actually used) or
   `"claude_websearch"` (Wave 2). Preferred source is the **per-URL** `provider` key `run_wave1` stamps
   onto each gated entry (`provider_by_url`, #341) — so a widen-strategy school whose queries failed over
