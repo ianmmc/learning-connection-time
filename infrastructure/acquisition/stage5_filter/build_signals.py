@@ -31,7 +31,7 @@ from infrastructure.acquisition.common import paths  # noqa: E402  (single sourc
 from infrastructure.acquisition.common import config_loader  # noqa: E402  (Stage 5 keyword knobs — REQ-088/093)
 from infrastructure.acquisition.common import db as gdb  # noqa: E402  (isolated governance Postgres engine/session — REQ-103)
 from infrastructure.acquisition.common import cache_ingest as CI  # noqa: E402  (shared cross-stage cache schema + UPSERTs — REQ-103c, now common/)
-from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK, LABEL_MATCH
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK, LABEL_MATCH, UNSURE_STATUS
 from infrastructure.acquisition.stage5_filter import attention as AT  # noqa: E402  (the district-driven attention score)
 from infrastructure.acquisition.stage5_filter import combiner as COMB  # noqa: E402  (V2 labeling-function combiner — REQ-113)
 from infrastructure.utilities import school_year as SY  # noqa: E402  (calendar-vocabulary SSOT; the content_school_year read — #107, NOT the LCT DB)
@@ -808,7 +808,7 @@ def recompute_attention(s, district_id: str, cfg: dict = None) -> dict:
                   COALESCE(l.status, 'unlabeled') AS status
            FROM record r LEFT JOIN label l ON l.rec_key=r.rec_key
            WHERE r.district_id=:did"""), {"did": district_id}).mappings().all()
-    canon_atts, n_unlabeled = [], 0
+    canon_atts, n_unlabeled, n_unsure = [], 0, 0
     for r in rows:
         sig = release.release_object(r["signals_json"])
         att = AT.record_attention(sig, r["tier"], r["status"], cfg, has_flag=r["rec_key"] in flagged)
@@ -818,8 +818,10 @@ def recompute_attention(s, district_id: str, cfg: dict = None) -> dict:
             canon_atts.append(att)
             if r["status"] == "unlabeled":
                 n_unlabeled += 1
+            elif r["status"] == UNSURE_STATUS:
+                n_unsure += 1
     n_labeled = len(canon_atts) - n_unlabeled
-    pipeline_state = "untouched" if n_labeled == 0 else "complete" if n_unlabeled == 0 else "partial"
+    pipeline_state = "untouched" if n_labeled == 0 else "complete" if n_unlabeled + n_unsure == 0 else "partial"
     dist = AT.district_attention(canon_atts, cfg, has_district_flag=district_flagged)
     s.execute(text(
         """UPDATE district SET attention_score=:sc, attention_reasons_json=:rj, pipeline_state=:ps,

@@ -41,8 +41,8 @@ const LOCATION = [
 // AXIS 4 (#673/#674): FITNESS FOR USE, not shape and not location. The labeling doctrine requires a
 // correctly-shaped schedule to be target-labeled even when its vintage makes it unusable — so the
 // human needs a way to say "right shape, wrong instance" that does NOT corrupt the shape label.
-// Ticking this HOLDS the record from release even though it is target-labeled (release.decide's
-// first branch). HOLD, never reject: reversible, and the label survives as training signal.
+// Ticking this HOLDS the record from release even though it is target-labeled (release.decide
+// checks it before the label). HOLD, never reject: reversible, and the label survives as training signal.
 const VINTAGE = [
   ["out_of_window", "Out of the approved year window — hold from release (keeps the shape label)"],
 ];
@@ -91,7 +91,8 @@ const short = (u) => (u || "").replace(/^https?:\/\//, "").slice(0, 40);
 // no grouping, attention-first. View-state persists across stage switches + reloads (localStorage), and
 // can be saved as named presets (DB-backed). The batch is gone here; the district is the unit.
 const ATTN_REASON = {   // dominant reason -> {label, tone} for the rationale chips
-  manual_flag: ["⚑ flagged", "r-flag"], image_only: ["image-only", "r-image"],
+  manual_flag: ["⚑ flagged", "r-flag"], marked_unsure: ["marked unsure", "r-flag"],
+  image_only: ["image-only", "r-image"],
   signal_text_disagree: ["signal≠text", "r-disagree"], schedule_link_only: ["link-only", "r-linkonly"],
   buried_long_doc: ["buried in doc", "r-buried"],
   ambiguous: ["ambiguous", "r-amb"], clean_target: ["clean yes", "r-clean"],
@@ -1260,7 +1261,7 @@ function buildGlossary() {
       <li><b>Axis 1</b> — pick the target's <b>shape</b> (or “target not present” / “unusable”).
         <b>Axis 2</b> — check any <b>confounding signals present</b> (multi-select). <b>Axis 3</b> — mark where it hides
         (footer / handbook page / needs-vision). A “flagged” hint means a detector suspected it — you confirm or ignore. Autosaves.</li>
-      <li>Not sure? “Mark reviewed — unsure” records that you looked but couldn't decide (distinct from un-reviewed).</li>
+      <li>Not sure? “Mark reviewed — unsure” records that you looked but couldn't decide (distinct from un-reviewed). The record is held from release and stays in the follow-up queue until someone decides.</li>
       <li>Duplicates link to the canonical — label the canonical once.</li></ul>
     <h4>Likelihood tiers (script-assigned, sortable)</h4>
     <dl>${Object.entries(TIER_DEF).map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join("")}</dl>

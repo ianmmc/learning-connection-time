@@ -1175,7 +1175,7 @@ requirements:
       - "#241 validity floor: pre-2017-18 content (breaks REQ-026's blend window against the CRDC 2017-18 baseline) is HELD for review on the auto path (suppress-to-review, reversible), NOT rejected — an explicit human target label overrides"
       - "#107 prefer-recent (Stage-6 dispatch): among send-eligible siblings covering the same school, the most recent is dispatched and the stale ones HELD (available for a cheap 7->6 re-dispatch); ZERO recall cost by construction"
       - Records the decision + reason for audit
-      - "#674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled. The check runs FIRST in release.decide() — deliberately, because the target-label branch returns unconditionally, so any check placed after it is unreachable for exactly the population this protects. This adds no automatic veto anywhere: #241 measured that actively harmful (removes 1 false-send while vetoing 17 real targets)"
+      - "#674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled. The check runs BEFORE the label branches in release.decide() — deliberately, because the target-label branch returns unconditionally, so any check placed after it is unreachable for exactly the population this protects. This adds no automatic veto anywhere: #241 measured that actively harmful (removes 1 false-send while vetoing 17 real targets)"
     tests:
       - "tests/test_release.py::test_stale_pre_2017_tier_a_is_held_by_validity_floor"
       - "tests/test_release.py::test_human_target_label_overrides_the_stale_floor"
@@ -2607,7 +2607,7 @@ requirements:
     acceptance_criteria:
       - filtered.json is a regenerable projection of the governance DB (content = f(labels, signals, config)); NO AI in the descent
       - Per district, every CANONICAL record (non-duplicate; cluster rep or singleton) appears with decision (send|reject) + reason — a traceable, self-explaining artifact, not just the send subset
-      - Release rule — a TARGET-labeled record sends; a labeled non-target rejects; unlabeled records fall to a recall-biased auto-filter (reject only tier D / no-rep) as a documented fallback
+      - Release rule — a record a human marked unsure HOLDS for a human whatever its primary label or tier (#1124), and is never counted as human-verified; otherwise a TARGET-labeled record sends; a labeled non-target rejects; unlabeled records fall to a recall-biased auto-filter (reject only tier D / no-rep) as a documented fallback
       - "One best representation per sent record — densest usable text by default, over the SENDABLE pool only (release.sendable_text_reps: excludes chrome header/footer/nav and page slices, i.e. release.NON_SWAPPABLE_SOURCES — #837/#862); the image on visual_text_gap / human target_image_only; the PDF + harvest_pages for handbooks"
       - Each sent record also carries its ALTERNATE candidate representations (the other usable reps) so Stage 6 / gate@6 can swap the representation (added 2026-06-27)
       - Each filtered.json carries per-district (config,labels,data) fingerprints (staleness), labeled topology, NCES denominator, completeness counts, a coarse cost estimate, and the honest gross_bell_to_bell label
@@ -2842,7 +2842,7 @@ requirements:
       view (the console's origin) brought onto the current architecture, kept deliberately district-driven
       (the batch dissolves here). (1) ATTENTION ENGINE: stage5_filter/attention.py + config/stage5_attention.json
       — attention = the INVERSE of automatable-confidence ('where my judgment moves us forward', NOT
-      target-likelihood; a clean tier-A is LOW). {score, reasons[]} per record (manual_flag / image_only /
+      target-likelihood; a clean tier-A is LOW). {score, reasons[]} per record (manual_flag / marked_unsure / image_only /
       signal_text_disagree / buried_long_doc / ambiguous / clean_target / low_signal / resolved), rolled up
       per district by build_signals.recompute_attention() at ingest + every label/split save; stored on
       record/district (+ pipeline_state / n_unlabeled / n_flagged). Config-as-data, frontier-compatible (the
@@ -2859,7 +2859,7 @@ requirements:
     priority: should
     status: tested
     acceptance_criteria:
-      - attention.py scores a record {score, reasons[]} from signals+tier+label+flag (inverted-confidence: clean tier-A low, image_only/signal_text_disagree/buried high, resolved 0); district rollup uses a capped volume nudge + a district-flag floor
+      - attention.py scores a record {score, reasons[]} from signals+tier+label+flag (inverted-confidence: clean tier-A low, image_only/signal_text_disagree/buried high, resolved 0; a record marked unsure is NOT resolved — it scores as a follow-up flag and keeps its district out of `complete`, #1124); district rollup uses a capped volume nudge + a district-flag floor
       - recompute_attention() runs at ingest (full + incremental) AND on every label/split save; attention_score/reasons + pipeline_state/n_unlabeled/n_flagged are stored on record/district
       - GET /api/stage5/districts groups by district facets, filters by record facets (district stays visible) + hide_resolved, sorts (attention/name/enrollment/schools/recent/first_seen) asc|desc, paginated — all SQL on stored columns
       - Follow-up flags (FollowupFlag, precious + JSON-backed) floor a district/record's attention; saved views (SavedView) CRUD; the left pane re-fetches on view-show (window.loadStage5)

@@ -15,11 +15,12 @@ shows (and the greppable diagnostic). Rolled up per district so the left pane so
 Config-as-data + harness-measurable: weights/thresholds live in common/config/stage5_attention.json.
 """
 from infrastructure.acquisition.common import config_loader
+from infrastructure.acquisition.stage5_filter.models import UNSURE_STATUS
 
 # Highest human-attention first. The DOMINANT reason (first applicable in this order) sets the score;
 # all applicable reasons travel in reasons[] for the chips.
-REASON_ORDER = ["manual_flag", "image_only", "signal_text_disagree", "schedule_link_only",
-                "buried_long_doc", "ambiguous", "clean_target", "low_signal", "resolved"]
+REASON_ORDER = ["manual_flag", "marked_unsure", "image_only", "signal_text_disagree",
+                "schedule_link_only", "buried_long_doc", "ambiguous", "clean_target", "low_signal", "resolved"]
 
 
 def load_config() -> dict:
@@ -42,6 +43,9 @@ def record_reasons(sig: dict, tier: str, label_status: str | None, *, has_flag: 
     reasons: list = []
     if has_flag:
         reasons.append("manual_flag")           # an active directive outranks everything, even if labeled
+    if label_status == UNSURE_STATUS:
+        reasons.append("marked_unsure")         # reviewed but undecided: release holds it for a human (#1124)
+        return reasons
     if resolved:
         # a resolved record is done — it contributes no further attention (a flag still shows on top)
         reasons.append("resolved")

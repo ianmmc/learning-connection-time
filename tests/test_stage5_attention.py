@@ -9,6 +9,7 @@ yes), while promising-but-unresolved records (image-only, signal/tier disagreeme
 and explicit flags score HIGH.
 """
 import json
+import re
 
 import pytest
 from sqlalchemy import text
@@ -65,6 +66,20 @@ class TestRecordAttention:
     def test_resolved_zeros_out(self):
         a = AT.record_attention(CLEAN, "A", "labeled", _cfg())
         assert a["reasons"] == ["resolved"] and a["score"] == 0
+
+    def test_marked_unsure_is_a_follow_up_not_resolved(self):
+        """#1124: release holds an unsure record for a human, so the queue must not call it done."""
+        cfg = _cfg()
+        for tier in ("A", "D"):
+            a = AT.record_attention(JUNK, tier, "unsure", cfg)
+            assert a["reasons"] == ["marked_unsure"] and a["score"] == cfg["weights"]["manual_flag"]
+        assert AT.record_attention(JUNK, "A", "unsure", cfg, has_flag=True)["reasons"] == ["manual_flag", "marked_unsure"]
+
+    def test_every_reason_has_a_weight_and_a_console_label(self, app_js):
+        block = app_js.split("const ATTN_REASON = {", 1)[1].split("};", 1)[0]
+        assert re.findall(r"(\w+): \[", block) == AT.REASON_ORDER
+        assert set(_cfg()["weights"]) == set(AT.REASON_ORDER)
+        assert 'marked_unsure: ["marked unsure"' in block
 
     def test_flag_overrides_even_resolved(self):
         a = AT.record_attention(CLEAN, "A", "labeled", _cfg(), has_flag=True)
@@ -140,6 +155,19 @@ def test_recompute_attention_all_labeled_is_complete(gov_session):
     BS.recompute_attention(gov_session, "d2")
     drow = gov_session.execute(text("SELECT attention_score, pipeline_state, n_unlabeled FROM district WHERE district_id='d2'")).first()
     assert drow[0] == 0 and drow[1] == "complete" and drow[2] == 0
+
+
+@pytest.mark.govdb   # #201
+def test_recompute_attention_unsure_keeps_the_district_open(gov_session):
+    """#1124: every record reviewed but one marked unsure -> not `complete` ("Hide resolved" would hide it)."""
+    _temp_schema(gov_session)
+    gov_session.execute(text("INSERT INTO district (district_id) VALUES ('d4')"))
+    _add_record(gov_session, "d4", "d4:a", "A", CLEAN, "labeled")
+    _add_record(gov_session, "d4", "d4:b", "D", JUNK, "unsure")
+    from infrastructure.acquisition.stage5_filter import build_signals as BS
+    out = BS.recompute_attention(gov_session, "d4")
+    drow = gov_session.execute(text("SELECT pipeline_state, n_unlabeled FROM district WHERE district_id='d4'")).one()
+    assert tuple(drow) == ("partial", 0) and out["reasons"] == ["marked_unsure"]
 
 
 @pytest.mark.govdb   # #201

@@ -8,8 +8,8 @@ endpoint's per-district counts are read back as that record's decision (n_send=1
 hold, neither -> reject). The Python side runs `decide()` over the same rows through the real loader
 and `release_core` directly on the discrete inputs; all three must agree.
 
-The label-status axis pins that BOTH sides ignore `label.status` today; #1124 changes that in P3, on
-both sides together.
+The label-status axis pins that BOTH sides hold a label marked unsure, whatever primary label is left on
+the row and whatever the tier (#1124).
 
 ONE known, named disagreement (#1150): a record whose ONLY sendable rep is a page slice. best_send
 reaches a slice through `select_slice(signals, facets)`, which SQL cannot evaluate, so
@@ -56,7 +56,7 @@ def _is_known_slice_gap(state, oow, tier, csy, shape):
     """The #1150 rows: unlabeled, not held out of window, tier A, slice-only — Python sends (or
     floor-holds) on the slice, the SQL sees nothing sendable and rejects."""
     return (shape in SLICE_ONLY_SHAPES and not oow and tier == "A"
-            and (state == NO_ROW or state[0] is None))
+            and state == NO_ROW)
 
 
 def _truth_table():
@@ -124,7 +124,8 @@ def test_release_core_and_candidates_sql_agree_on_every_row(gov_session, monkeyp
                 "INSERT INTO label (rec_key, primary_label, facets_json, status) VALUES (:rk, :pl, :fj, :st)"),
                 {"rk": rk, "pl": label, "st": status,
                  "fj": json.dumps({"out_of_window": "yes"}) if oow else None})
-        expected[did] = (REL.release_core(label, oow, tier, csy, has_rep), label, oow,
+        expected[did] = (REL.release_core(label, oow, tier, csy, has_rep,
+                                           unsure=state != NO_ROW and state[1] == "unsure"), label, oow,
                          (state, oow, tier, csy, shape))
 
     # Raw inserts and restored rows can be visible before the Python backfill.
@@ -154,10 +155,12 @@ def test_release_core_and_candidates_sql_agree_on_every_row(gov_session, monkeyp
     gov_session.rollback()
 
     assert len(expected) == len(table) == 1320
-    # #1150, asserted not skipped: 2 slice shapes x 2 unlabeled states x 3 school years, each one
+    # #1150, asserted not skipped: 2 slice shapes x 1 unlabeled state x 3 school years, each one
     # Python send (or floor hold) vs SQL reject
-    assert len(slice_gap) == 12
+    assert len(slice_gap) == 6
     assert all(sql_d == "reject" and py_d in ("send", "hold") for _, sql_d, py_d in slice_gap), slice_gap
+    unsure = [v[0] for v in expected.values() if v[3][0] != NO_ROW and v[3][0][1] == "unsure"]
+    assert unsure and set(unsure) == {("hold", "human:marked-unsure")}
     decisions = {v[0][0] for v in expected.values()}
     assert decisions == {"send", "hold", "reject"}     # the sweep reached every outcome
     assert not mismatches, f"{len(mismatches)} mismatches, e.g. {mismatches[:5]}"

@@ -13,7 +13,8 @@ NO AI here — the descent is pure deterministic code (the Stage-5 binding const
 same function the console's "Generate / Release" button (and a future scheduler) will call.
 
 Release rule (tier-gated, Ian 2026-06-30): a record labeled with a TARGET label → **send**; a labeled
-non-target → **reject**. Unlabeled records are gated by their Stage-5 likelihood **tier**: **A → send**
+non-target → **reject**; a label marked **unsure** → **hold** for a human, whatever its primary label or
+tier (#1124). Unlabeled records are gated by their Stage-5 likelihood **tier**: **A → send**
 (auto-dispatch the confident targets), **B/C → hold** (a third decision — a maybe-target awaiting a human
 label at gate@5; never auto-spent on), **D → reject**. So cost is committed only on labeled targets +
 confident (tier-A) targets; the uncertain middle waits for judgment.
@@ -32,7 +33,7 @@ from infrastructure.acquisition.common import db as gdb  # noqa: E402  (governan
 from infrastructure.acquisition.common import receipts as RCPT  # noqa: E402  (REQ-164 audit receipts)
 from infrastructure.utilities import school_year as SY  # noqa: E402  (calendar-vocabulary SSOT; the #241 validity floor — NOT the LCT DB)
 from infrastructure.acquisition.stage5_filter import build_signals as BS  # noqa: E402  (TARGET_LABELS)
-from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
+from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK, UNSURE_STATUS
 from infrastructure.acquisition.common.timeutil import utcnow as _now
 
 RAW_DIR = paths.RAW_CAPTURES
@@ -355,7 +356,7 @@ def pre_validity_floor(content_school_year) -> bool:
 
 
 def release_core(label, out_of_window: bool, tier, content_school_year, has_sendable_rep: bool,
-                 screen_final=None) -> tuple:
+                 screen_final=None, *, unsure: bool = False) -> tuple:
     """The release rule's decision precedence, as a pure function of the record's discrete inputs —
     the ONE Python definition (#1133). `decide()` is this plus the `best_send`/`alternates` work; the
     gate@6 candidate counts (`server.handoff_candidates`) are its SQL twin, pinned to it row-for-row
@@ -365,7 +366,7 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     `human_held_out_of_window(facets)`; `tier` = the Stage-5 tier; `content_school_year` = the
     record's signal (the #241 floor is applied here, via `pre_validity_floor`, so the hold reason can
     name the year); `has_sendable_rep` = `bool(best_send(...))`, whose SQL twin is
-    `HAS_SENDABLE_REP_WHERE`.
+    `HAS_SENDABLE_REP_WHERE`; `unsure` = `label.status` is `UNSURE_STATUS`.
 
     `screen_final` is the Stage-5 screen's final verdict (None = no verdict, "keep", "reject"). It is
     INERT in this phase: every caller passes None, and None reproduces the pre-screen rule exactly.
@@ -373,8 +374,12 @@ def release_core(label, out_of_window: bool, tier, content_school_year, has_send
     silently ignored."""
     if screen_final is not None:
         raise NotImplementedError("screen_final precedence is not wired yet (P2b, epic #1139)")
+    # #1124: "unsure" means a human still has to decide, so neither a primary label left on the row nor
+    # the tier may decide for them. Ahead of out-of-window (also a hold) so the reason says what is open.
+    if unsure:
+        return "hold", "human:marked-unsure"
     # #674: an explicit human out-of-window judgment HOLDS the record even when it is target-labeled
-    # — the only override that was missing. Deliberately FIRST: the whole defect was that the target
+    # — the only override that was missing. Deliberately before the labels: the whole defect was that the target
     # branch below returns unconditionally, so any check placed after it is unreachable for exactly
     # the population this protects. No automatic recency veto is introduced anywhere (#241 measured
     # that actively harmful: it removed 1 false-send while vetoing 17 real targets).
@@ -410,7 +415,8 @@ def decide(rec: dict) -> dict:
     reps = rec.get("reps") or []
     send = best_send(reps, sig, facets)
     decision, reason = release_core(rec.get("label"), human_held_out_of_window(facets), rec.get("tier"),
-                                    sig.get("content_school_year"), bool(send))
+                                    sig.get("content_school_year"), bool(send),
+                                    unsure=rec.get("label_status") == UNSURE_STATUS)
     if decision != "send":
         return {"decision": decision, "reason": reason, "send": [], "alternates": []}
     return {"decision": decision, "reason": reason, "send": send,
@@ -501,7 +507,7 @@ def load_district(session, district_id: str):
 
 
 _RECORD_COLS = ("""r.rec_key, r.url, r.tier, r.sort_score, r.category_hypothesis, r.signals_json, r.is_emergent,
-                   r.intended_schools_json, l.primary_label, l.facets_json""")
+                   r.intended_schools_json, l.primary_label, l.facets_json, l.status AS label_status""")
 _REP_COLS = ("source", "filename", "file_kind", "n_chars", "n_times", "usable")
 
 
@@ -521,7 +527,7 @@ def _shape_record(r, reps) -> dict:
         "category": r["category_hypothesis"], "signals": release_object(r["signals_json"]),
         "is_emergent": r["is_emergent"],
         "intended_schools": json.loads(r["intended_schools_json"] or "[]"),
-        "label": r["primary_label"], "facets": release_object(r["facets_json"]),
+        "label": r["primary_label"], "label_status": r["label_status"], "facets": release_object(r["facets_json"]),
         "reps": [{k: x[k] for k in _REP_COLS} for x in reps]}
 
 

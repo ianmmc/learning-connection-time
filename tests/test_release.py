@@ -575,6 +575,18 @@ def test_labeled_pages_of_handles_str_dict_and_junk():
     assert BS.labeled_pages_of({"buried_handbook": "yes"}) == []    # facet without a range
 
 
+# --------------------- #1124: a label marked unsure is a HOLD for a human ---------------------
+def test_marked_unsure_holds_whatever_the_primary_label_or_tier():
+    reps = [_text_rep("p.txt", n_times=5)]
+    for label in ("school_bell_table", "target_absent", None):
+        for tier in ("A", "B", "D"):
+            for facets in ({}, {"out_of_window": "yes"}):
+                d = R.decide(_rec(label=label, label_status="unsure", tier=tier, reps=reps, facets=facets))
+                assert (d["decision"], d["reason"], d["send"]) == ("hold", "human:marked-unsure", []), (label, tier)
+    assert R.decide(_rec(label="school_bell_table", label_status="labeled", reps=reps))["decision"] == "send"
+    assert R.decide(_rec(label="target_absent", label_status="labeled", reps=reps))["decision"] == "reject"
+
+
 # --------------------- #674: the human's out-of-window HOLD (Option 1 + 3) ---------------------
 class TestOutOfWindowHold674:
     """#674 — the human override was one-directional. #241 let a target label force-SEND a

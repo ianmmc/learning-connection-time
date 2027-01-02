@@ -672,7 +672,8 @@ def c4(written):
             S6._hub_priority_holds, S6._sibling_variant_holds = orig_hub, orig_sib
         # full mask (today's code, no screen substitute): label + facets blanked before decide()
         orig_load = REL.load_district_records
-        REL.load_district_records = lambda sess, d: [{**r, "label": None, "facets": {}} for r in orig_load(sess, d)]
+        REL.load_district_records = lambda sess, d: [{**r, "label": None, "label_status": None, "facets": {}}
+                                                      for r in orig_load(sess, d)]
         try:
             for did in per:
                 out = S6.district_release_input(s, did, redo=True)
