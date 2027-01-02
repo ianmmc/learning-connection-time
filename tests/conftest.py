@@ -244,7 +244,8 @@ def gov_session():
         yield sess
     finally:
         sess.close()
-        outer.rollback()
+        if outer.is_active:
+            outer.rollback()
         conn.close()
 
 
