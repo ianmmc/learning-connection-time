@@ -55,6 +55,7 @@ class Extraction(gdb.Base):
     n_accepted: Mapped[int] = mapped_column(Integer, default=0)
     n_unresolved: Mapped[int] = mapped_column(Integer, default=0)
     receipt_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    receipt_json: Mapped[str | None] = mapped_column(Text)  # #1409: streaming recovery
     # #822: the run's degradation rollup — {"n": reps degraded, "kinds": {kind: count},
     # "unassessable": reps whose overflow could not be assessed}. ALWAYS written (an undegraded run
     # stores `{}`), because the whole point is that a structurally impossible call must never be

@@ -14,6 +14,12 @@ from infrastructure.acquisition.process_governance import server as SRV
 client = TestClient(SRV.app)
 
 
+@pytest.fixture(autouse=True)
+def _isolated_handoffs(tmp_path, monkeypatch):
+    monkeypatch.setattr(SRV.HND6, "DEFAULT_ROOT", tmp_path)
+    monkeypatch.setattr(SRV.DS, "export_status", lambda s: None)
+
+
 @contextlib.contextmanager
 def _fake_scope():
     yield "SESS"

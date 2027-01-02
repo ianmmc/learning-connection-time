@@ -130,12 +130,16 @@ def handoff_filename(doc: dict) -> str:
     return f"handoff_{doc['handoff_hash']}_{ts}.json"
 
 
+def require_new(out: Path) -> None:
+    if Path(out).exists():
+        raise FileExistsError(f"immutable handoff already exists: {out}")
+
+
 def write(doc: dict, root=None) -> Path:
     """Write the frozen doc immutably (refuses to overwrite an existing handoff file)."""
     root = Path(root or DEFAULT_ROOT)
     root.mkdir(parents=True, exist_ok=True)
     out = root / handoff_filename(doc)
-    if out.exists():
-        raise FileExistsError(f"immutable handoff already exists: {out}")
+    require_new(out)
     paths.atomic_write_json(out, doc)
     return out

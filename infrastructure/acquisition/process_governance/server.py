@@ -2293,6 +2293,7 @@ async def handoff_dispatch(payload: dict):
         # empty effective selection) is operator input — a clean 400, never an unhandled 500. The
         # draft-flow twin at /api/dispatch/{id}/freeze already did this.
         raise HTTPException(400, str(e))
+    H6.publish_dispatch(doc)
     cost = doc.get("cost") or {}
     return {"handoff_id": HND6.handoff_filename(doc)[:-5], "handoff_hash": doc["handoff_hash"],
             "verified_only": bool(doc.get("verified_only")),
@@ -2341,7 +2342,7 @@ def handoff_detail(handoff_id: str):
             "SELECT COUNT(*) FROM extraction WHERE handoff_hash = :h"), {"h": row["handoff_hash"]}).scalar()
         job = _EXTRACT_JOBS.get(row["handoff_hash"])
     try:
-        doc = R7.load_handoff(paths.resolve_handoff_file(row["path"], row["handoff_hash"]) or row["path"])
+        doc = R7.load_recorded_handoff(row["path"])
     except (OSError, ValueError) as e:
         raise HTTPException(404, f"handoff file unreadable: {e}")
     return {**dict(row), "origin": origin, "n_extracted": n_extracted,
@@ -2524,6 +2525,7 @@ async def dispatch_freeze(draft_id: str, payload: dict):
     except FileExistsError:
         raise HTTPException(409, "an identical handoff was just dispatched (same content within the "
                                  "same second) — the prior one stands; retry in a moment if intended")
+    H6.publish_dispatch(doc)
     cost = doc.get("cost") or {}
     return {"draft_id": draft_id, "handoff_id": HND6.handoff_filename(doc)[:-5],
            "handoff_hash": doc["handoff_hash"], "verified_only": bool(doc.get("verified_only")),
@@ -2579,8 +2581,7 @@ async def extract_run(handoff_hash: str, payload: dict):
     payload = payload or {}
     actor = payload.get("actor", "ian")
     with gdb.session_scope() as con:
-        row = con.execute(text("SELECT path, status FROM handoff WHERE handoff_hash = :h"),
-                          {"h": handoff_hash}).mappings().first()
+        row = H6.latest_handoff(con, handoff_hash)
     if not row:
         raise HTTPException(404, f"no such handoff {handoff_hash}")
     existing = _EXTRACT_JOBS.get(handoff_hash)
@@ -2603,7 +2604,7 @@ async def extract_run(handoff_hash: str, payload: dict):
 
     def _work():
         try:
-            doc = R7.load_handoff(paths.resolve_handoff_file(row["path"], handoff_hash) or row["path"])
+            doc = R7.load_recorded_handoff(row.path)
             summ = R7.run_council_streaming(doc, persist=True, created_by=actor, on_district=_on_district)
             failed = summ.get("failed") or []
             job["summary"] = {"n_districts": len(summ.get("districts", {})),

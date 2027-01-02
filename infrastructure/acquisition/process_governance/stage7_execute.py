@@ -1111,11 +1111,11 @@ def _bundle_alternate(s, district_id: str, actor: str, root, catalog=None) -> di
     # Commit-order (#143, mirrors dispatch_handoff): every DB statement FIRST (index row +
     # state_events + the directive flips), the immutable file LAST — a DB failure rolls back cleanly
     # with no orphaned file. The district_status backup refresh is post-commit (below), never here.
-    H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
     H6.observe_dispatch_prices(s, doc, catalog)
+    H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
     _flip(s, swept, doc["handoff_hash"])          # ALL bundled directives -> one executed_ref = one round
-    HND.write(doc, root=root)
     return {"ok": True, "handoff_hash": doc["handoff_hash"], "path": str(path),
+            "_frozen": doc,
             "n_bundled": len(selections), "swept": swept, "skipped": skipped,
             "alt_files": [a["file"] for _, a in selections]}
 
@@ -1127,7 +1127,7 @@ def _run_bundle_or_own(work_fn, session):
     export_status reads the current_state view; a failure there must never poison the load-bearing
     dispatch transaction)."""
     if session is not None:
-        return work_fn(session, None)
+        return {k: v for k, v in work_fn(session, None).items() if k != "_frozen"}
     catalog = MC.load_catalog()          # #1160: the network fetch happens BEFORE any transaction opens
     gdb.init_precious_schema()
     with gdb.session_scope() as s:
@@ -1135,6 +1135,7 @@ def _run_bundle_or_own(work_fn, session):
         if not out.get("ok"):
             s.rollback()
     if out.get("ok"):
+        HND.write(out.pop("_frozen"), root=Path(out["path"]).parent)
         try:
             with gdb.session_scope() as s2:
                 DS.export_status(s2)
@@ -1173,6 +1174,13 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
                 f"record {rec_key} carries benchmark provenance (an injected representation) — it "
                 f"terminates at gate@7 and must not be re-dispatched as production work. Recover "
                 f"the band from a representation this district discovered honestly."}
+    params = json.dumps({"file": file, "origin": "gate8_recover_band"})
+    prior = s.query(M7.ExtractionRequest).filter_by(
+        district_id=district_id, target=rec_key, band=band, params_json=params,
+        status="executed", route=RQ.ROUTE_ALT_REP).order_by(M7.ExtractionRequest.request_id.desc()).first()
+    if prior and (doc := H6.unpublished_handoff(s, prior.executed_ref, root)):
+        return {"ok": True, "_frozen": doc, "handoff_hash": prior.executed_ref, "request_id": prior.request_id,
+                "file": file, "path": str(Path(root or HND.DEFAULT_ROOT) / HND.handoff_filename(doc)), "next": "trigger the extraction from the Stage 6 (Dispatch) console — the new dispatch is listed there; results then land at gate@7 (paid, budget-gated)"}
     b = BUD.load_budget()
     used = _executed_rounds_76(s, district_id)
     if b.rounds_exhausted(used):
@@ -1213,17 +1221,17 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     req = M7.ExtractionRequest(
         district_id=district_id, handoff_hash=rec.get("handoff_hash") or "", altitude="representation",
         route=RQ.ROUTE_ALT_REP, target=rec_key, band=band,
-        params_json=json.dumps({"file": file, "origin": "gate8_recover_band"}),
+        params_json=params,
         reason=f"gate@8 recover-band (#473): {band} empty; sibling bands extracted from this rep",
         status="approved", reviewed_by=actor)
     s.add(req)
     s.flush()
     # Commit-order (#143): every DB statement first, the immutable file last.
-    H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
     H6.observe_dispatch_prices(s, doc, catalog)
+    H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
     _flip(s, [req.request_id], doc["handoff_hash"])
-    HND.write(doc, root=root)
     return {"ok": True, "handoff_hash": doc["handoff_hash"], "path": str(path),
+            "_frozen": doc,
             "request_id": req.request_id, "file": file,
             "next": "trigger the extraction from the Stage 6 (Dispatch) console — the new dispatch is listed there; results then land at gate@7 (paid, budget-gated)"}
 
