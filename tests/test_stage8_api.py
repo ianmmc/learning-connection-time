@@ -2,6 +2,7 @@
 (closing-argument assembly, approval record) is unit-tested in test_closing_argument / test_stage8_approval,
 and exercised end-to-end by the Playwright self-verify against the live DB."""
 import contextlib
+import json
 
 from fastapi.testclient import TestClient
 
@@ -82,6 +83,28 @@ def test_decision_409_when_facts_moved_after_review(monkeypatch):
                     json={"disposition": "approved", "expected_fingerprint": "stale" + live_fp})
     assert r.status_code == 409
     assert "changed after you loaded" in r.json()["detail"]
+
+
+def test_equal_duration_hand_add_shift_stales_approval_and_review_token(monkeypatch):
+    _use(monkeypatch, _Con([]))
+    school = {"school": "oak", "gross": 360, "start_time": "08:00", "end_time": "14:00",
+              "human_added": {"source_url": "https://example.invalid/a", "reason": "Published schedule"}}
+    ca = {"district_id": "D1", "bands": {"high": {"gross_minutes": 360, "schools": [school]}}}
+    approved = {"disposition": "approved", "receipt_json": json.dumps(ca),
+                "facts_fingerprint": SRV.CA8.fingerprint(ca)}
+    monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    monkeypatch.setattr(SRV.APV8, "latest_decision", lambda con, did, with_receipt: approved.copy())
+    monkeypatch.setattr(SRV, "_gate8_decision_extras", lambda *args: (None, None, None))
+    before = client.get("/api/aggregate/district/D1").json()
+    assert before["decision"]["is_approved"]
+
+    school.update(start_time="08:30", end_time="14:30")
+    after = client.get("/api/aggregate/district/D1").json()
+    assert after["fingerprint"] != before["fingerprint"]
+    assert after["decision"]["is_stale"] and not after["decision"]["is_approved"]
+    r = client.post("/api/aggregate/decision/D1",
+                    json={"disposition": "approved", "expected_fingerprint": before["fingerprint"]})
+    assert r.status_code == 409
 
 
 def test_override_requires_fact_id_and_reason():
