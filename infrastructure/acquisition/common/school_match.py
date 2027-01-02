@@ -15,6 +15,9 @@ would otherwise fragment the cross-run merge key with no backfill path.)
 import functools
 import re
 import unicodedata
+from urllib.parse import urlsplit
+
+from infrastructure.acquisition.common.discover import _host_matches
 
 # LEVEL/TYPE words — safe to strip ANYWHERE in the name: they never carry the distinguishing part of
 # a school's identity ("Marion High School" == "Marion"). Includes the ES/MS/HS abbreviations real
@@ -316,6 +319,35 @@ def _acronyms(raw_name: str) -> set:
         if cut and len(cut) > 1:
             out.add("".join(t[0] for t in cut))
     return out
+
+
+def corroborating_school_slug(url, raw_names):
+    """#776: only a school branch or dedicated subdomain can corroborate a name-in-lieu."""
+    try:
+        parsed = urlsplit(url or "")
+        host = (parsed.hostname or "").rstrip(".")
+    except ValueError:
+        return None
+    if parsed.scheme not in ("http", "https") or not host:
+        return None
+    labels = host.split(".")
+    assets = ("thrillshare.com", "cloudfront.net", "amazonaws.com", "5il.co", "edl.io", "apptegy.net")
+    if (set(re.split(r"[.-]", host)) & {"cdn", "assets", "files"}
+            or any(_host_matches(host, suffix) for suffix in assets)):
+        return None
+    branch = re.match(r"^/o/([^/]+)", parsed.path)
+    if branch:
+        slug = branch[1]
+    # Without a public suffix list, don't infer subdomains under k12.<state>.us.
+    elif len(labels) >= 3 and labels[0] != "www" and not (labels[-3] == "k12" and labels[-1] == "us"):
+        slug = labels[0]
+    else:
+        return None
+    key = norm_school_strict(slug).replace(" ", "")
+    if key and any(key == norm_school_strict(name).replace(" ", "")
+                   or slug.lower() in _acronyms(name) for name in raw_names):
+        return slug
+    return None
 
 
 def resolve_school_identity(name, band, roster_recs):

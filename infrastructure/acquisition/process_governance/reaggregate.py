@@ -105,7 +105,7 @@ def reaggregate_receipt(receipt_path: str, *, dry_run: bool = False) -> dict:
     hh, old = doc.get("handoff_hash"), doc["district"]
     did = old["district_id"]
 
-    ctx = S7R.consensus_context_for_district(
+    ctx = S7R.record_consensus_context(
         did, _labels_for_recs([r.get("rec_key") for r in old.get("reps", [])]))
     reps = [_rebuild_rep(r, ctx) for r in old.get("reps", [])]
     accepted = [f for r in reps for f in r["accepted"]]

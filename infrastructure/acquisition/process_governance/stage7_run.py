@@ -321,12 +321,27 @@ def consensus_context_for_district(did: str, labels_by_rec: dict) -> dict:
             "roster_recs": roster_recs}
 
 
+def record_consensus_context(did: str, labels_by_rec: dict) -> dict:
+    """Production and replay only: enrich the DB-free context with advisory record URLs."""
+    ctx = consensus_context_for_district(did, labels_by_rec)
+    if ctx and ctx.get("roster_recs"):
+        try:
+            with gdb.session_scope() as s:
+                urls = dict(s.execute(text(
+                    "SELECT rec_key, url FROM record WHERE district_id = :d"), {"d": did}).fetchall())
+            ctx["urls_by_rec"] = urls
+        except Exception as e:  # noqa: BLE001 — retain all earlier rungs offline
+            print(f"[consensus-context] URL lookup failed for {did} ({type(e).__name__})", flush=True)
+    return ctx
+
+
 def _rep_consensus_context(ctx: dict, rec_key: str) -> dict:
     """The per-rep slice consensus_school_facts takes: band_grain iff THIS record's human label is
     district_hub_by_band (band referents are that label's expected grain, #707)."""
     if not ctx:
         return None
     return {"band_grain": (ctx.get("labels_by_rec") or {}).get(rec_key) == "district_hub_by_band",
+            "url": (ctx.get("urls_by_rec") or {}).get(rec_key),
             "roster_by_band": ctx.get("roster_by_band") or {},
             "roster_recs": ctx.get("roster_recs") or {}}
 
@@ -857,7 +872,7 @@ def run_council_streaming(doc: dict, *, use_judge: bool = True, persist: bool = 
             pd = _run_district(did, _district_name(doc, did), by_district[did], councils,
                                ddirs.get(did), use_judge,
                                early_exit_bands=ms_targets.get(did), ms_params=ms_params,
-                               ctx=consensus_context_for_district(did, labels_by_rec))
+                               ctx=record_consensus_context(did, labels_by_rec))
         except HALTING_EXCEPTIONS:
             raise                       # halt — never degrade a billing/auth failure to a skip (#189)
         except Exception as e:  # noqa: BLE001
