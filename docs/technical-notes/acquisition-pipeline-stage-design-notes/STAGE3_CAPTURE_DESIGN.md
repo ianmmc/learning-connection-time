@@ -100,7 +100,10 @@ capture itself happens on the Node side: `runCapture()` calls `seedFromPriorCapt
 .mjs) to seed each district's in-memory record set + `seen` set from its prior round's `captures.json`
 before dispatching any new fetches, so a follow-up only re-hits the URL delta (new/changed candidates), not
 every URL again. One rule governs replacement: **a prior record with `ok === false` whose URL is a
-candidate again this round is dropped, not carried** — the retry's fresh record replaces it rather than
+candidate again this round is replaced unless it is a one-attempt error** (`security_block` or
+`needs_oauth_reauth`). A security block in any manifest bars the host for that district, including
+the root probe, across schemes, case and leading `www.`; other subdomains are distinct. Skips are
+non-retryable even at deadline. For eligible failures the retry's fresh record replaces the old one rather than
 sitting behind it forever; every other prior record (successes, and failures not being retried) is kept
 verbatim. The manifest `writeVersioned()` writes at the end of a follow-up run is therefore the **union** of
 the prior round's records plus this round's new/replaced ones, never a slice — Stage 5 does a per-district
@@ -617,7 +620,7 @@ branch AND the render branch (a challenge records `err='security_block'`, saves 
 scans no anchors); `updateSecurityState` implements the district circuit breaker (3 consecutive
 challenges → halt; remaining URLs record a NON-retryable security_block variant — deliberately not
 `not_attempted`, which #116 would re-hammer); and a pre-capture probe GETs each district's dominant
-planned host first (a challenged probe halts the district at one request of IP exposure; a clean
+eligible host first (a challenged probe now bars that host at one request of IP exposure; a clean
 probe is necessary-not-sufficient — the breaker is the guarantee). Security-blocked districts are
 ineligible for the 5→1 geo escalation (stage5_followup): the domain was fine, the WAF said no —
 manual triage only. Tests: capture_security.test.mjs (the real Millard interstitial is the fixture).

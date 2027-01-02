@@ -17,7 +17,7 @@ because they're precious/persistent and stable. label/cluster_split/followup_fla
 to version-controlled JSON and re-imported on ingest — that JSON remains the engine-independent,
 git-diffable source of truth; these tables are the queryable live copy.
 """
-from sqlalchemy import Boolean, CheckConstraint, Float, Index, Integer, String
+from sqlalchemy import Boolean, CheckConstraint, Float, Index, Integer, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.acquisition.common.db import Base
@@ -40,6 +40,9 @@ class Label(Base):
     # facets_json (REQ-114): the V2 facet questionnaire — detector-mirroring tri-state answers + a structured
     # 'where' + harvest_pages_labeled. Additive to primary_label; precious + JSON-backed like the rest.
     facets_json: Mapped[str | None] = mapped_column(String)
+    # NULL distinguishes pre-#1144 rows awaiting Python backfill from an empty primary.
+    has_primary: Mapped[bool | None] = mapped_column(Boolean, server_default=text("NULL"))
+    out_of_window: Mapped[bool] = mapped_column(Boolean, default=False, server_default=text("false"))
     note: Mapped[str | None] = mapped_column(String)
     # server_default mirrors the original sqlite `DEFAULT 'unlabeled'` so the ingest's raw
     # `INSERT INTO label (rec_key)` gets the default at the DB (not just the ORM) — REQ-103.

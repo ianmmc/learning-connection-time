@@ -176,6 +176,8 @@ async def _lifespan(app):
     except Exception as e:
         print(f"[warn] could not init batch schema at startup ({type(e).__name__}: {e}); "
               f"start Docker (lct_postgres) — queue endpoints will error until then")
+    else:
+        BS.migrate_release_inputs()
     yield
     with _SUBPROC_GUARD:
         live = list(_SUBPROCESSES)
@@ -245,7 +247,7 @@ def record(rec_key: str):
                        WHERE r.cluster_id=:cid ORDER BY r.is_cluster_rep DESC, {REL.record_order()}"""),
                     {"cid": r["cluster_id"]}).mappings():
                 members.append(dict(m))
-        signals = json.loads(r["signals_json"])
+        signals = REL.release_object(r["signals_json"])
         # category_hypothesis is returned but the FRONTEND keeps it hidden until labeled, to avoid
         # anchoring the human's judgment (methodological choice — see the design note).
         return {
@@ -253,6 +255,8 @@ def record(rec_key: str):
             "final_url": r["final_url"], "district_dir": r["district_dir"], "tier": r["tier"],
             "category_hypothesis": r["category_hypothesis"], "duplicate_of": r["duplicate_of"],
             "content_hash": r["content_hash"], "signals": signals, "representations": reps,
+            "below_floor": REL.pre_validity_floor(signals.get("content_school_year")),
+            "validity_floor": SY.BELL_VALIDITY_FLOOR_YEAR,
             "label": label, "cluster_id": r["cluster_id"], "is_cluster_rep": r["is_cluster_rep"],
             "cluster_size": r["cluster_size"], "cluster_members": members,
             "intended_schools": json.loads(r["intended_schools_json"] or "[]"),
@@ -265,10 +269,13 @@ def record(rec_key: str):
 # column is an inert archive — never written here (a save must not touch it; the v2.1 UI has no
 # flags controls, and writing payload.get("flags", []) wiped historical values on every save).
 UPSERT_LABEL = text(
-    """INSERT INTO label (rec_key, primary_label, facets_json, note, status, updated_at)
-       VALUES (:rec_key, :primary_label, :facets_json, :note, :status, :updated_at)
+    """INSERT INTO label (rec_key, primary_label, facets_json, note, status, updated_at,
+                          has_primary, out_of_window)
+       VALUES (:rec_key, :primary_label, :facets_json, :note, :status, :updated_at,
+               :has_primary, :out_of_window)
        ON CONFLICT (rec_key) DO UPDATE SET
          primary_label=excluded.primary_label,
+         has_primary=excluded.has_primary, out_of_window=excluded.out_of_window,
          facets_json=excluded.facets_json, note=excluded.note, status=excluded.status,
          updated_at=excluded.updated_at""")
 
@@ -325,23 +332,27 @@ async def save_label(rec_key: str, payload: dict):
         ts = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         # facets (REQ-114): the V2 questionnaire — a dict of detector-mirroring tri-state answers +
         # structured where + harvest_pages_labeled. Stored as JSON; cascades to cluster members like the label.
-        vals = {"primary_label": payload.get("primary_label"),
-                "facets_json": json.dumps(payload.get("facets")) if payload.get("facets") is not None else None,
-                "note": payload.get("note", ""),
-                "status": payload.get("status", "labeled"), "updated_at": ts}
-        con.execute(UPSERT_LABEL, {"rec_key": rec_key, **vals})
+        def label_values(facets):
+            primary = payload.get("primary_label")
+            raw = json.dumps(facets) if facets is not None else None
+            return {"primary_label": primary, "facets_json": raw, **REL.label_inputs(primary, raw),
+                    "note": payload.get("note", ""), "status": payload.get("status", "labeled"), "updated_at": ts}
+
+        vals = label_values(payload.get("facets"))
         # Cluster cascade: labeling the REPRESENTATIVE applies the same label to its (unsplit)
         # members, so a near-dup cluster is labeled once. Split members already have cluster_id
         # cleared, so they're naturally excluded. Member facets drop the rep-specific page-range
         # keys (issue #64) — the representative keeps them.
-        cascaded = 0
+        keys = [rec_key]
         if rec["cluster_id"] and rec["is_cluster_rep"]:
-            mf = cascade_facets(payload.get("facets"))
-            member_vals = {**vals, "facets_json": json.dumps(mf) if mf is not None else None}
-            for (m,) in con.execute(text("SELECT rec_key FROM record WHERE cluster_id=:cid AND rec_key!=:rk"),
-                                    {"cid": rec["cluster_id"], "rk": rec_key}).fetchall():
-                con.execute(UPSERT_LABEL, {"rec_key": m, **member_vals})
-                cascaded += 1
+            member_vals = label_values(cascade_facets(payload.get("facets")))
+            # Lock in backfill_label_inputs order, including the representative.
+            keys = con.execute(text("SELECT rec_key FROM record WHERE cluster_id=:cid AND rec_key!=:rk "
+                                    "UNION ALL SELECT :rk ORDER BY rec_key"),
+                               {"cid": rec["cluster_id"], "rk": rec_key}).scalars().all()
+        for key in keys:
+            con.execute(UPSERT_LABEL, {"rec_key": key, **(vals if key == rec_key else member_vals)})
+        cascaded = len(keys) - 1
         BS.recompute_labeled_topology(con, rec["district_id"])
         BS.recompute_attention(con, rec["district_id"])   # label/split changed canonical/resolved state -> refresh attention
         # gate@5 calibration (REQ-121/#210): log the shadow-mode record for this human label — the
@@ -2063,7 +2074,7 @@ def handoff_candidates():
     pre-2017-18 validity-floor holds),
     `n_verified` (the human-labeled-target subset of n_send — what a `verified_only` dispatch sends), and
     `n_hold` (unlabeled tier-B/C awaiting a gate@5 label, PLUS the floor-held tier-A records). Mirrors
-    decide()'s tier gate + #241 floor (the `:floor` bind is SY.BELL_VALIDITY_FLOOR_YEAR — the single source
+    decide()'s tier gate + #241 floor (the `:floor` bind is REL.VALIDITY_FLOOR_START — the single source
     of truth), so the badge reflects what dispatch actually sends, not the whole recall-biased funnel. It is
     a per-record UPPER BOUND: #107 prefer-recent may HOLD a further stale same-school sibling at dispatch
     time (a cross-record decision this per-record count can't show). Reuses release.CANONICAL_RECORD_WHERE.
@@ -2089,6 +2100,17 @@ def handoff_candidates():
     # _TARGET_IN froze the vocabulary at import time AND string-interpolated it into the SQL.
     targets = sorted(BS.TARGET_LABELS)
     with gdb.session_scope() as con:
+        # A raw insert can arrive after startup. Read pending inputs and counts
+        # from one snapshot, without turning a GET into a writer of human data.
+        if not con.in_transaction():
+            con.connection(execution_options={"isolation_level": "REPEATABLE READ"})
+        pending_holds = [rk for rk, raw in con.execute(text(
+            "SELECT rec_key, facets_json FROM label WHERE has_primary IS NULL"))
+            if REL.human_held_out_of_window(REL.release_object(raw))]
+        # NULL can mean undated or not backfilled yet, including after schema-only setup.
+        pending_below_floor = [rk for rk, raw in con.execute(text(
+            "SELECT rec_key, signals_json FROM record WHERE year_start IS NULL AND signals_json IS NOT NULL"))
+            if REL.pre_validity_floor(REL.release_object(raw).get("content_school_year"))]
         rows = con.execute(text(
             f"""SELECT d.district_id, d.name, d.state, d.labeled_topology, d.batch_id,
                        COALESCE(t.n_send, 0) AS n_send, COALESCE(t.n_verified, 0) AS n_verified,
@@ -2111,9 +2133,7 @@ def handoff_candidates():
                     -- and only REFERENCED by the five FILTERs below — the query used to hand-copy
                     -- the out-of-window expression five times and the floor test four. They mirror
                     -- release.decide(): `oow` (#674, its FIRST branch — a human out-of-window
-                    -- judgment HOLDS the record even when target-labeled; the SQL spelling lives
-                    -- in release.OUT_OF_WINDOW_WHERE beside its Python twin, and is GUARDED
-                    -- against malformed facets_json, #857), `is_target`, and the #241 pre-2017-18
+                    -- judgment HOLDS the record even when target-labeled), `is_target`, and the #241 pre-2017-18
                     -- validity floor. This SQL and decide() are two expressions of one rule and a
                     -- review already caught them drifting once (#755), so they change together or
                     -- the badge lies about what a dispatch would actually send — pinned by the
@@ -2149,18 +2169,18 @@ def handoff_candidates():
                              (NOT x.oow AND (x.is_target OR (x.unlabeled AND x.tier = 'A'
                                                              AND x.has_rep
                                                              AND NOT x.below_floor))) AS sendable,
-                             (x.oow OR (x.unlabeled AND (x.tier IN ('B', 'C')
+                             (x.oow OR (NOT x.is_target AND x.unlabeled AND (x.tier IN ('B', 'C')
                                                          OR (x.tier = 'A' AND x.has_rep
                                                              AND x.below_floor)))) AS held
                       FROM (
                         SELECT r.district_id, r.tier,
                                (r.url LIKE :gt) AS is_gt,
-                               ({REL.OUT_OF_WINDOW_WHERE}) AS oow,
+                               CASE WHEN l.has_primary IS NULL THEN r.rec_key = ANY(:pending_holds)
+                                    ELSE l.out_of_window END AS oow,
                                COALESCE(l.primary_label = ANY(:targets), false) AS is_target,
-                               (l.primary_label IS NULL) AS unlabeled,
+                               NOT COALESCE(l.has_primary, l.primary_label <> '', false) AS unlabeled,
                                ({REL.HAS_SENDABLE_REP_WHERE}) AS has_rep,
-                               (COALESCE(r.signals_json::jsonb->>'content_school_year', '9999-99')
-                                  < :floor) AS below_floor
+                               COALESCE(r.year_start < :floor, r.rec_key = ANY(:pending_below_floor)) AS below_floor
                         FROM record r LEFT JOIN label l ON l.rec_key = r.rec_key
                         WHERE {REL.CANONICAL_RECORD_WHERE}
                       ) x
@@ -2181,7 +2201,8 @@ def handoff_candidates():
                 ) ext ON ext.district_id = d.district_id
                 ORDER BY n_send DESC, n_hold DESC, d.district_id"""),
             {"targets": targets, "nonswap": sorted(REL.NON_SWAPPABLE_SOURCES),
-             "floor": SY.BELL_VALIDITY_FLOOR_YEAR,
+             "floor": REL.VALIDITY_FLOOR_START, "pending_holds": pending_holds,
+             "pending_below_floor": pending_below_floor,
              "gt": f"{BM.BENCHMARK_URL_SCHEME}%"}).mappings().all()
         return [dict(r) for r in rows]
 
@@ -2665,16 +2686,47 @@ FROM (
 GROUP BY district_id"""
 
 
+def _cumulative_fact_counts(con, district_ids: list[str]) -> dict[str, tuple[int, int]]:
+    """#1220: cumulative (n_accepted, n_unresolved) per district via the SAME production-facts ->
+    merge_fact_runs -> drop_already_accepted_unresolved projection used by the gate@7 and gate@8
+    detail views, so queue badges and ordering never disagree with the opened district."""
+    if not district_ids:
+        return {}
+    rows = con.execute(text(
+        "SELECT f.district_id, f.fact_id, f.extraction_id, f.band, f.school, f.status, "
+        "f.method, f.detail_json, f.identity_json, f.school_year "
+        "FROM school_fact f "
+        "JOIN extraction e ON e.extraction_id = f.extraction_id "
+        "WHERE f.district_id = ANY(:dids) AND e.run_kind = 'production' "
+        "ORDER BY f.district_id, f.extraction_id, f.fact_id"),
+        {"dids": list(district_ids)}).mappings().all()
+    by_did: dict[str, list[dict]] = {}
+    for r in rows:
+        by_did.setdefault(r["district_id"], []).append(dict(r))
+    out: dict[str, tuple[int, int]] = {}
+    for did, dfacts in by_did.items():
+        accepted, unresolved = AGG.merge_fact_runs(AGG.order_unresolved_facts(dfacts))
+        try:
+            br = SS_SAMPLING.band_rosters_for_district(did)
+        except Exception:
+            br = None
+        kept_unresolved, _ = AGG.drop_already_accepted_unresolved(
+            accepted, unresolved, SS_SAMPLING.roster_recs_of(br))
+        out[did] = (len(accepted), len(kept_unresolved))
+    return out
+
+
 @app.get("/api/extract/districts")
 def extract_districts():
     """gate@7 left pane: districts with a Stage-7 extraction. `handoff_hash`/`cost_usd`/`created_at`
     are the LATEST run's header; `n_accepted`/`n_unresolved` are CUMULATIVE distinct (band, school)
     counts across ALL production runs (REQ-122/#232 — the latest-run rollup columns made a district
     whose scoped retry yielded 0 read as a total failure). A pair counts unresolved only if NO run
-    ever accepted it — the same rule as AGG.merge_fact_runs. Attention-first (most pending requests,
-    then most unresolved). Excludes PROBE runs (`run_kind='probe'` — the vision-council A/B from
-    image_handoff_variant, not a production dispatch), which are experiments, not a review surface
-    (#148)."""
+    ever accepted it — the same rule as AGG.merge_fact_runs, plus the #1220 V1 roster-identity
+    unresolved drop so queue counts and ordering agree with the detail view. Attention-first (most
+    pending requests, then most unresolved). Excludes PROBE runs (`run_kind='probe'` — the
+    vision-council A/B from image_handoff_variant, not a production dispatch), which are experiments,
+    not a review surface (#148)."""
     with gdb.session_scope() as con:
         rows = con.execute(text(
             f"""SELECT e.district_id, e.handoff_hash,
@@ -2694,7 +2746,13 @@ def extract_districts():
                           FROM extraction_request GROUP BY district_id) rq
                  ON rq.district_id = e.district_id
                ORDER BY n_pending DESC, n_unresolved DESC, e.district_id""")).mappings().all()
-        return [dict(r) for r in rows]
+        out = [dict(r) for r in rows]
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        out.sort(key=lambda r: (-r["n_pending"], -r["n_unresolved"], r["district_id"]))
+        return out
 
 
 def _district_loop_ctx(con, district_id: str) -> dict:
@@ -2799,14 +2857,18 @@ def extract_district(district_id: str):
         facts = con.execute(text(
             # every production run's facts, each carrying its run id + handoff (per-fact provenance
             # a reviewer can trace); the pure merge picks the per-(band,school) winner (REQ-122).
-            "SELECT f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.start_time, "
-            "f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, f.rec_key, "
-            "f.source_file, f.identity_json FROM school_fact f "
+            # f.fact_id and f.identity_json feed the #1220 unresolved-tie order + audit trail and
+            # are projected out of the public accepted/unresolved lists below to keep row shapes
+            # stable. f.school_year is deliberately omitted to preserve gate@7's accepted merge inputs.
+            "SELECT f.fact_id, f.extraction_id, e.handoff_hash, f.band, f.school, f.status, "
+            "f.start_time, f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, "
+            "f.identity_json, f.rec_key, f.source_file FROM school_fact f "
             "JOIN extraction e ON e.extraction_id = f.extraction_id "
             "WHERE f.district_id = :d AND e.run_kind = 'production' "
             "ORDER BY f.status, f.band, f.school, f.fact_id"),
             {"d": district_id}).mappings().all()
-        accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts])
+        accepted, unresolved = AGG.merge_fact_runs(
+            AGG.order_unresolved_facts([dict(f) for f in facts]))
         agg = [{"band": a["band"], "school": a["school"], "gross": a["gross_minutes"],
                 "start": a["start_time"], "end": a["end_time"],
                 "models": json.loads(a["models_json"] or "[]"), "method": a["method"]}
@@ -2844,6 +2906,13 @@ def extract_district(district_id: str):
             _br = SS_SAMPLING.band_rosters_for_district(district_id)
         except Exception:
             _br = None
+        # #1220 (V1 drop-only): drop stale unresolved rows whose roster identity is already accepted
+        # in the same band, using the same pure helper as gate@8's closing argument.
+        unresolved, dropped_unresolved = AGG.drop_already_accepted_unresolved(
+            accepted, unresolved, SS_SAMPLING.roster_recs_of(_br))
+        _internal_fact_cols = ("fact_id", "identity_json")
+        accepted = [{k: v for k, v in a.items() if k not in _internal_fact_cols} for a in accepted]
+        unresolved = [{k: v for k, v in u.items() if k not in _internal_fact_cols} for u in unresolved]
         for _b, _m in (_br or {}).items():
             if isinstance(_m, dict) and _m.get("schools"):
                 roster += _m["schools"]
@@ -2884,8 +2953,10 @@ def extract_district(district_id: str):
         except (TypeError, ValueError):
             degraded = {}
         return {"extraction": ext_out, "judge": judge, "bands": bands, "accepted": accepted,
-                "unresolved": unresolved, "requests": req_dicts, "contamination": contamination,
-                "degenerate_school_facts": degenerate, "degraded": degraded}
+                "unresolved": unresolved, "dropped_unresolved_count": len(dropped_unresolved),
+                "dropped_unresolved": dropped_unresolved, "requests": req_dicts,
+                "contamination": contamination, "degenerate_school_facts": degenerate,
+                "degraded": degraded}
 
 
 # ==================== Stage 8 / gate@8 — Aggregate (the closing argument) ====================
@@ -2937,9 +3008,14 @@ def aggregate_districts():
         flagged = RRV8.needs_rereview(con)
         out = [dict(r, needs_rereview=r["district_id"] in flagged,
                     rereview=flagged.get(r["district_id"])) for r in rows]
-        # Stable: re-review to the top (it is the most actionable state in this list — a district
-        # production already holds, on facts nobody has signed off), everything else unmoved.
-        out.sort(key=lambda r: not r["needs_rereview"])
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        # Re-review to the top (most actionable state), then undecided before decided, then most
+        # unresolved (using the #1220 roster-filtered count), then district_id.
+        out.sort(key=lambda r: (not r["needs_rereview"], r["disposition"] is not None,
+                                -r["n_unresolved"], r["district_id"]))
         return out
 
 
@@ -2974,7 +3050,12 @@ def aggregate_withheld():
                                    AND r.status IN {EX.RQ.OPEN_STATUSES_SQL})
                  AND {IS_BENCHMARK_PROVENANCE_SQL.format(alias='p')}
                ORDER BY p.district_id""")).mappings().all()
-        return [dict(r, reason="benchmark provenance") for r in rows]
+        out = [dict(r, reason="benchmark provenance") for r in rows]
+        counts = _cumulative_fact_counts(con, [r["district_id"] for r in out])
+        for r in out:
+            if r["district_id"] in counts:
+                r["n_accepted"], r["n_unresolved"] = counts[r["district_id"]]
+        return out
 
 
 def _gate8_decision_extras(con, district_id: str, status: dict, fp: str, ca: dict) -> tuple:

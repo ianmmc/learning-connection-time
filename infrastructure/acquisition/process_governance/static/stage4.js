@@ -10,7 +10,6 @@
   const { esc, postJSON, api, currentActor } = window.LCT;
   const fmt = (iso) => (iso || "").replace("T", " ").replace("Z", " UTC");
   let CURRENT = null;   // batch_id
-  let POLL = null;      // poll timer while a run is in flight
   let inited = false;
   let PENDING_RUN = null;   // single in-flight Run confirmation for this pane
   let VIEW_GEN = 0;         // incremented on view exit so leaving/returning cannot revive a click
@@ -44,6 +43,7 @@
 
 
   window.initStage4 = function () {
+    resume();
     if (!inited) { inited = true; renderShell(); }
     loadBatches();   // re-fetch on every show, so a batch captured later appears here
   };
@@ -90,19 +90,7 @@
     if (CURRENT !== id) cancelPendingRun();
     CURRENT = id;
     document.querySelectorAll("#s4-list .q-batch").forEach((x) => x.classList.toggle("active", x.dataset.id === id));
-    let s;
-    try { s = await api(`/api/process/${id}`); }
-    catch (e) {
-      if (CURRENT === id) {
-        cancelPendingRun();
-        stopPoll();
-        $g("#s4-detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`;
-      }
-      return;
-    }
-    if (CURRENT !== id) return;   // ignore stale status response if selection changed
-    renderDetail(s);
-    if (s.run_in_flight) startPoll(); else stopPoll();
+    return status(id, `/api/process/${id}`);
   }
 
   // Per-district badge via the shared label map (outcomes.js): `done` shows the process outcome,
@@ -272,19 +260,17 @@
     if (!isPendingRunValid(pending)) { release(false); return; }
 
     pending.submitted = true;
-    try { await api(`/api/process/${id}/run`, postJSON({ actor: currentActor() })); }
+    try { await start(id, `/api/process/${id}/run`, postJSON({ actor: currentActor() })); }
     catch (e) {
       release(true);
       alert("Couldn't start processing: " + e.message);
       return;
     }
     release(false);
-    if (CURRENT === id) { startPoll(); loadStatus(id); }
   }
 
   // ----------------------------- polling -----------------------------
-  function startPoll() { if (!POLL) POLL = setInterval(() => { if (CURRENT) loadStatus(CURRENT); }, 3500); }
-  function stopPoll() { if (POLL) { clearInterval(POLL); POLL = null; } }
+  const { status, start, stopPoll, resume } = window.LCT.runPane("#s4-", loadStatus, renderDetail, cancelPendingRun);
 
   // if this module loads while Stage 4 is already the selected view, show it
   if ($g("#stageSelect") && $g("#stageSelect").value === "stage4") {

@@ -282,6 +282,20 @@ class TestRetryPartial:
         reconciled = next(p for k, p in events if k == "retry_reconciled")
         assert reconciled["unreadable"] == ["111"]
 
+    @pytest.mark.parametrize("name, content", [
+        ("captures.20260101T000000Z.json", "{"), ("captures.json", "{}"), ("captures.json", "[1]"),
+    ])
+    def test_unreadable_history_prevents_retry(self, tmp_path, monkeypatch, inmem_registry, name, content):
+        monkeypatch.setattr(C3, "RAW_DIR", tmp_path)
+        monkeypatch.setattr(H3, "RAW_DIR", tmp_path)
+        d = self._seed_partial(tmp_path, "111", "D111",
+                               [{"hash": "a", "url": "http://111.org/a", "ok": False,
+                                 "err": "not_attempted"}])
+        (d / name).write_text(content)
+        summary = H3.retry_partial(_batch("111"), _run=lambda *a, **kw: pytest.fail("dispatched"))
+        assert summary["todo"] == 0
+        assert summary["unreadable"][0]["district_id"] == "111"
+
     def test_fragment_variants_still_match_the_plan(self, tmp_path, monkeypatch, inmem_registry):
         """URL matching uses _strip_fragment parity — a candidates.json URL with a #fragment must
         still match the manifest record Node stored fragment-stripped."""

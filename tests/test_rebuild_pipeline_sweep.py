@@ -185,6 +185,7 @@ class TestPhase1ScheduleGuard:
             return rd.main() == 0
 
         monkeypatch.setattr(sys, "argv", ["rebuild_database.py", *args])
+        monkeypatch.setattr(rb, "district_inputs", MagicMock())
         with patch.object(rb, "session_scope"), patch.object(rb, "verify_table_counts", return_value={}), \
              patch.object(rb, "run_script", side_effect=run_reset) as run, \
              patch.object(rb, "phase_2_foundation", return_value=False) as phase2:

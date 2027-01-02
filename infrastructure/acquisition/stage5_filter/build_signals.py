@@ -794,6 +794,7 @@ def recompute_attention(s, district_id: str, cfg: dict = None) -> dict:
     mirroring recompute_labeled_topology) drive the district rollup + pipeline_state; every record still
     gets its own score (for record-level filtering). `s` is a governance Session/Connection. Returns the
     district {score, reasons}."""
+    from infrastructure.acquisition.stage5_filter import release
     cfg = cfg or AT.load_config()
     # Unresolved follow-up flags (the top attention tier): per-record + a district-level directive.
     flagged = {r[0] for r in s.execute(text(
@@ -809,10 +810,7 @@ def recompute_attention(s, district_id: str, cfg: dict = None) -> dict:
            WHERE r.district_id=:did"""), {"did": district_id}).mappings().all()
     canon_atts, n_unlabeled = [], 0
     for r in rows:
-        try:
-            sig = json.loads(r["signals_json"]) if r["signals_json"] else {}
-        except (json.JSONDecodeError, TypeError):
-            sig = {}
+        sig = release.release_object(r["signals_json"])
         att = AT.record_attention(sig, r["tier"], r["status"], cfg, has_flag=r["rec_key"] in flagged)
         s.execute(text("UPDATE record SET attention_score=:sc, attention_reasons_json=:rj WHERE rec_key=:rk"),
                   {"sc": att["score"], "rj": json.dumps(att["reasons"]), "rk": r["rec_key"]})
@@ -971,20 +969,23 @@ def text_bases(record_dir: Path, texts: list, main_text: str = None) -> dict:
 
     best = max(usable, key=lambda t: t.get("n_times", 0), default=None)
     full_best = read(best) if best else ""
-    full_all = "\n".join(read(t) for t in usable)
+    full_texts = [read(t) for t in usable]
+    full_all = "\n".join(full_texts)
     max_chars = max((t.get("n_chars", 0) for t in texts), default=0)
     dechromed = bool(main_text and len(main_text.strip()) >= USABLE_MIN_CHARS)
     all_text = main_text if dechromed else full_all      # keyword/roster basis (de-chrome win preserved)
+    all_texts = [main_text] if dechromed else full_texts
     candidates = [full_best] + ([main_text] if dechromed else [])
     best_text = max(candidates, key=lambda t: len(in_window_positions(t)), default="")  # time-signal basis
     table_reps = [read(t) for t in usable if t.get("source", "") in
                   ("pdfplumber_lines", "camelot_stream", "camelot_hybrid") and "---" in read(t)]
-    return {"usable": usable, "full_best": full_best, "full_all": full_all, "max_chars": max_chars,
-            "dechromed": dechromed, "all_text": all_text, "best_text": best_text,
-            "table_reps": table_reps}
+    return {"usable": usable, "full_best": full_best, "full_all": full_all, "full_texts": full_texts,
+            "max_chars": max_chars, "dechromed": dechromed, "all_text": all_text, "all_texts": all_texts,
+            "best_text": best_text, "table_reps": table_reps}
 
 
-def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dict, main_text: str = None):
+def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dict, main_text: str = None,
+                    roster_qualifiers: dict = None):
     """All deterministic, no AI. `texts` = processed.json texts[]; `files` = captures.json files{}.
     `main_text` = the Stage-3 DE-CHROMED page (page.main.txt) when present (REQ-091): the time /
     keyword / roster signals are then computed over MAIN instead of the full page, so footer
@@ -1022,11 +1023,11 @@ def compute_signals(record_dir: Path, texts: list, roster_norm: list, files: dic
     table_period_rows = max((len(PERIOD_RE.findall(t)) for t in table_reps), default=0)
     has_table = bool(table_reps)
     period_hits = len(PERIOD_RE.findall(all_text))
-    # #826: match the (already-normalized) roster keys against a document put into the SAME
-    # character space. `all_lc` stays raw-lowercase for keyword scanning — those patterns expect
-    # real punctuation — so the roster basis is its own normalization, computed once per record.
-    roster_basis = SM.norm_document(all_text)
-    roster_hits = sum(1 for rn in roster_norm if rn and rn in roster_basis)
+    # #826 / #1426: match the (already-normalized) roster keys via the ONE shared matcher in
+    # `school_match.roster_key_hits` (substring on `norm_document` for ordinary keys; bounded,
+    # whitespace-tolerant phrase match per segment for '<Name> Public Schools' district stems).
+    roster_hits = len(SM.roster_key_hits(all_text, roster_norm, roster_qualifiers,
+                                         segments=tb["all_texts"]))
     nonstandard_day = any(k in all_lc for k in NONSTANDARD_DAY_KW)
     # positional non-regular-day evidence (#537): computed over the TIME basis (best_text) AND every
     # table rep — each against its OWN in-window offsets (offsets never cross texts). The table pass
@@ -1153,7 +1154,7 @@ _SIGNAL_CREATE_DDL = [
         tier text, sort_score double precision, category_hypothesis text, signals_json text,
         cluster_id text, is_cluster_rep integer, cluster_size integer,
         intended_schools_json text, candidate_tools_json text, is_emergent integer,
-        attention_score double precision, attention_reasons_json text)""",
+        attention_score double precision, attention_reasons_json text, year_start integer)""",
     """CREATE TABLE IF NOT EXISTS representation (
         rec_key text, source text, filename text, file_kind text,
         n_chars integer, n_times integer, usable integer)""",
@@ -1182,6 +1183,7 @@ _SIGNAL_ALTERS = [
     "ALTER TABLE district ADD COLUMN IF NOT EXISTS n_flagged integer",
     "ALTER TABLE record ADD COLUMN IF NOT EXISTS attention_score double precision",
     "ALTER TABLE record ADD COLUMN IF NOT EXISTS attention_reasons_json text",
+    "ALTER TABLE record ADD COLUMN IF NOT EXISTS year_start integer",
 ]
 # Backwards-compatible alias: the full drop+rebuild list (what ingest() runs).
 REBUILD_DDL = _SIGNAL_DROP_DDL + _SIGNAL_CREATE_DDL
@@ -1190,8 +1192,59 @@ REBUILD_DDL = _SIGNAL_DROP_DDL + _SIGNAL_CREATE_DDL
 def ensure_signal_schema(sess) -> None:
     """Create the derived signal tables if absent + apply additive column migrations (the incremental
     path — never drops). Caller owns the session."""
+    if not sess.execute(gdb._HAS_COLUMN_SQL, {"t": "record", "c": "year_start"}).first():
+        # Serialize first creation as well as upgrades, then recheck under the lock.
+        sess.execute(text("SELECT pg_advisory_xact_lock(1144)"))
     gdb.execute_ddl_if_needed(sess, _SIGNAL_CREATE_DDL)
     gdb.execute_ddl_if_needed(sess, _SIGNAL_ALTERS)
+
+
+def backfill_record_years(sess, after=None):
+    from infrastructure.acquisition.stage5_filter import release
+
+    rows = sess.execute(text("SELECT rec_key, signals_json FROM record WHERE year_start IS NULL "
+                             "AND signals_json IS NOT NULL "
+                             "AND (CAST(:after AS text) IS NULL OR rec_key > :after) "
+                             "ORDER BY rec_key LIMIT 500 FOR UPDATE"), {"after": after}).all()
+    # Undated rows stay NULL. Advance past them without rewriting them on every startup.
+    updates = [{"rk": rk, "start": start} for rk, raw in rows
+               if (start := release.year_start(release.release_object(raw).get("content_school_year"))) is not None]
+    if updates:
+        sess.execute(text("UPDATE record SET year_start=:start WHERE rec_key=:rk"), updates)
+    if rows:
+        return rows[-1][0]
+
+
+def backfill_label_inputs(sess, after=None):
+    from infrastructure.acquisition.stage5_filter import release
+
+    # Include detached human work. A concurrent save must not be overwritten by an old snapshot.
+    rows = sess.execute(text("SELECT rec_key, primary_label, facets_json FROM label "
+                             "WHERE has_primary IS NULL AND (CAST(:after AS text) IS NULL OR rec_key > :after) "
+                             "ORDER BY rec_key LIMIT 500 FOR UPDATE"), {"after": after}).all()
+    if rows:
+        sess.execute(text("UPDATE label SET has_primary=:has_primary, out_of_window=:out_of_window "
+                          "WHERE rec_key=:rk"),
+                     [{"rk": rk, **release.label_inputs(primary, raw)} for rk, primary, raw in rows])
+        return rows[-1][0]
+
+
+def _run_backfill(batch):
+    after = None
+    while True:
+        with gdb.get_engine().begin() as con:
+            con.execute(text("SELECT pg_advisory_xact_lock(1144)"))
+            after = batch(con, after)
+        if after is None:
+            return
+
+
+def migrate_release_inputs():
+    """Commit DDL before parsing. Never hold record locks while waiting for a label save."""
+    with gdb.get_engine().begin() as con:
+        ensure_signal_schema(con)
+    _run_backfill(backfill_label_inputs)
+    _run_backfill(backfill_record_years)
 
 
 def migrate_label_v21(primary, flags, facets):
@@ -1230,6 +1283,7 @@ def migrate_labels_v21(sess, *, dry_run=True, force=False):
     since (the exact data v2.1 re-tagging is producing). A real run therefore REFUSES when it
     detects it already ran — any label already carrying a v2.1-vocabulary primary AND non-empty
     facets — unless force=True is passed explicitly (with a loud warning)."""
+    from infrastructure.acquisition.stage5_filter import release
     rows = sess.execute(text(
         f"SELECT rec_key, primary_label, flags_json, facets_json FROM label l WHERE {HAS_HUMAN_WORK}")).fetchall()
     from collections import Counter
@@ -1254,8 +1308,10 @@ def migrate_labels_v21(sess, *, dry_run=True, force=False):
         assert new_primary in valid, f"migration produced an out-of-vocabulary primary: {new_primary!r}"
         moves[f"{primary} -> {new_primary}"] += 1
         if not dry_run:
-            sess.execute(text("UPDATE label SET primary_label=:p, facets_json=:f WHERE rec_key=:rk"),
-                         {"p": new_primary, "f": json.dumps(new_facets), "rk": rk})
+            raw = json.dumps(new_facets)
+            sess.execute(text("UPDATE label SET primary_label=:p, facets_json=:f, "
+                              "has_primary=:has_primary, out_of_window=:out_of_window WHERE rec_key=:rk"),
+                         {"p": new_primary, "f": raw, "rk": rk, **release.label_inputs(new_primary, raw)})
     return moves
 
 
@@ -1291,7 +1347,7 @@ def reset_labels_bulk(s, rec_keys: list, ts: str) -> int:
         return 0
     return s.execute(text(
         f"""UPDATE label AS l SET primary_label=NULL, facets_json=NULL, note=NULL, status='unlabeled',
-                            updated_at=:ts
+                            has_primary=false, out_of_window=false, updated_at=:ts
            WHERE rec_key = ANY(:ks) AND {HAS_HUMAN_WORK}"""),
         {"ts": ts, "ks": list(rec_keys)}).rowcount
 
@@ -1336,6 +1392,7 @@ def import_labels(s, src: Path = LABELS_JSON) -> int:
     """Restore labels from the JSON into the DB -- but ONLY for records the DB currently has
     as unlabeled, so a stale export can never clobber a live DB label. This restores labels
     after a DB wipe/rebuild; on a normal re-ingest (label table preserved) it's a no-op."""
+    from infrastructure.acquisition.stage5_filter import release
     if not src.exists():
         return 0
     n = 0
@@ -1345,8 +1402,10 @@ def import_labels(s, src: Path = LABELS_JSON) -> int:
         if not cur or cur[0] != "unlabeled":
             continue
         s.execute(text("UPDATE label SET primary_label=:pl, facets_json=:fac, note=:nt, "
+                       "has_primary=:has_primary, out_of_window=:out_of_window, "
                        "status=:st, updated_at=:ua WHERE rec_key=:rk"),
                   {"pl": d.get("primary_label"), "fac": d.get("facets_json"),
+                   **release.label_inputs(d.get("primary_label"), d.get("facets_json")),
                    "nt": d.get("note"), "st": d.get("status", "labeled"), "ua": d.get("updated_at"),
                    "rk": d["rec_key"]})
         n += 1
@@ -1355,7 +1414,7 @@ def import_labels(s, src: Path = LABELS_JSON) -> int:
 
 REC_COLS = ("rec_key", "district_id", "district_dir", "url", "hash", "kind", "final_url",
             "content_hash", "duplicate_of", "tier", "sort_score", "category_hypothesis",
-            "signals_json", "intended_schools_json", "candidate_tools_json", "is_emergent")
+            "signals_json", "intended_schools_json", "candidate_tools_json", "is_emergent", "year_start")
 INSERT_RECORD = text(
     "INSERT INTO record (" + ", ".join(REC_COLS) + ") "
     "VALUES (" + ", ".join(f":{c}" for c in REC_COLS) + ")")
@@ -1569,6 +1628,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
     (a no-op in full ingest() where the tables were just recreated empty; the load-bearing reset in the
     incremental path). Returns the district_id, or None if the dir isn't Stage-4-complete (no
     captures/processed/discovery)."""
+    from infrastructure.acquisition.stage5_filter import release
     cj, pj, dj = ddir / "captures.json", ddir / "processed.json", ddir / "discovery.json"
     if not (cj.exists() and pj.exists() and dj.exists()):
         return None
@@ -1578,8 +1638,9 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
     # colliding with the DISTRICT's own normalized name (#826) — one shared construction in
     # `common/school_match.py` so a measurement script and the ingest cannot disagree about what a
     # roster key is.
-    roster_norm = SM.roster_match_keys([sc.get("school", "") for sc in disc.get("schools", [])],
-                                       disc.get("name"))
+    disc_school_names = [sc.get("school", "") for sc in disc.get("schools", [])]
+    roster_norm = SM.roster_match_keys(disc_school_names, disc.get("name"))
+    roster_qualifiers = SM.roster_stem_qualifiers(disc_school_names, disc.get("name"))
     roster_size = len(roster_norm)
     # #1274: record-grain coverage is matched against the SLOT SPINE (the roster Stage 7 resolves
     # against), not the discovery.json sample above, which keeps feeding roster_school_names_hit.
@@ -1611,7 +1672,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         mp = rdir / "page.main.txt"
         main_text = mp.read_text(errors="replace") if mp.exists() else None
         sig, best_text, page_texts = compute_signals(rdir, prec.get("texts", []), roster_norm,
-                                                     files, main_text)
+                                                     files, main_text, roster_qualifiers)
         # V2 (REQ-113): record-level signals the text scan can't see, then the labeling-function combiner.
         sig["cms_hint"] = cms_hint_of(cap)
         sig["url_feed_pattern"] = feed_url(prec["url"]) or feed_url(cap.get("final_url") or "")
@@ -1748,9 +1809,11 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
             "url": prec["url"], "hash": h, "kind": cap.get("kind"),
             "final_url": cap.get("final_url"), "content_hash": content_hash, "duplicate_of": dup_of,
             "tier": tier, "sort_score": score, "category_hypothesis": cat,
+            "year_start": release.year_start(sig.get("content_school_year")),
             "signals_json": json.dumps(sig), "intended_schools_json": json.dumps(intended_schools),
             "candidate_tools_json": json.dumps(cand_tools), "is_emergent": is_emergent})
-        sess.execute(text("INSERT INTO label (rec_key) VALUES (:rk) ON CONFLICT (rec_key) DO NOTHING"),
+        sess.execute(text("INSERT INTO label (rec_key, has_primary) VALUES (:rk, false) "
+                          "ON CONFLICT (rec_key) DO NOTHING"),
                      {"rk": rec_key})
         district_records.append((rec_key, sig, tier, dup_of))
 
@@ -1901,10 +1964,10 @@ def ingest_batch(district_ids: Iterable[str], root: Path = RAW_DIR, *, regenerat
     (rec_key is stable). Then regenerates filtered.json for just these districts. Returns a summary."""
     gdb.init_precious_schema()           # PRECIOUS label + cluster_split (models); never dropped
     district_ids = list(district_ids)
+    migrate_release_inputs()
     attached = _snapshot_labels(district_ids)
     ingested: list = []
     with gdb.session_scope() as sess:
-        ensure_signal_schema(sess)       # CREATE IF NOT EXISTS — never drops prior batches
         CI.ensure_cache_schema(sess)
         import_splits(sess)
         splits = {r[0] for r in sess.execute(text("SELECT rec_key FROM cluster_split"))}
@@ -1975,6 +2038,7 @@ def ingest(root: Path, assert_floor: bool = False):
     assert_floor (#208): run harness.assert_floor INSIDE the transaction — a recall-floor violation
     raises SystemExit BEFORE the commit, so the bad config's tiers never reach the working store."""
     gdb.init_precious_schema()           # PRECIOUS label + cluster_split (models); never dropped
+    _run_backfill(backfill_label_inputs)  # record is rebuilt from scratch below
     attached = _snapshot_labels()
     ingested: list = []
     with gdb.session_scope() as sess:

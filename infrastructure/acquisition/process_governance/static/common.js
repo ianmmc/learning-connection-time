@@ -15,7 +15,13 @@ window.LCT = (function () {
   // fetch + JSON, surfacing the server's `detail` message on a non-2xx (FastAPI's error shape).
   async function api(url, opts) {
     const r = await fetch(url, opts);
-    if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch (_) {} throw new Error(`${r.status} — ${m}`); }
+    if (!r.ok) {
+      let m = r.statusText;
+      try { m = (await r.json()).detail || m; } catch (_) {}
+      const err = new Error(`${r.status} — ${m}`);
+      err.httpStatus = r.status;
+      throw err;
+    }
     return r.json();
   }
 
@@ -45,5 +51,84 @@ window.LCT = (function () {
   // spelling the operator literal, so a second operator is a single edit rather than 36.
   const currentActor = () => "ian";
 
-  return { esc, postJSON, api, statusBadge, safeUrl, usd, currentActor };
+  function runPane(prefix, loadStatus, renderDetail, cancel = () => {}) {
+    const starts = new Map(), el = name => document.querySelector(prefix + name);
+    const timedOut = new Error("Request timed out");
+    let selected, rendered, poll, latest, hidden = false;
+    function stopPoll() { hidden = true; clearTimeout(poll); latest = selected = null; }
+    function resume() { hidden = false; }
+
+    function bounded(request) {
+      let timer;
+      const timeout = new Promise((_, reject) => {
+        timer = setTimeout(() => reject(timedOut), 30000);
+      });
+      return Promise.race([request, timeout]).finally(() => clearTimeout(timer));
+    }
+
+    function unknown(id, error = "") {
+      // A GET already in progress cannot establish whether the start registered.
+      clearTimeout(poll);
+      latest = null;
+      if (rendered !== id) el("detail").innerHTML = "";
+      el("check")?.parentElement.remove();
+      el("detail").insertAdjacentHTML("afterbegin", `<div class="empty err">${esc(id)}: Start outcome unknown.
+        <button id="${prefix.slice(1)}check" class="btn">Check status</button> ${esc(error)}</div>`);
+      el("check").onclick = () => { if (!hidden && (selected == null || selected === id)) return loadStatus(id); };
+    }
+
+    async function status(id, url) {
+      if (hidden) return;   // the batch list may have arrived after leaving the pane
+      if (starts.get(id) === "unknown") unknown(id);
+      clearTimeout(poll);
+      selected = id;
+      const request = window.LCT.api(url);
+      latest = request;
+      let s;
+      try { s = await bounded(request); }
+      catch (e) {
+        if (latest !== request) return;
+        cancel();
+        if (starts.get(id) === "unknown") unknown(id, e.message);
+        else {
+          rendered = null;
+          el("detail").innerHTML = `<div class="empty err">${esc(e.message)}</div>`;
+        }
+        return;
+      }
+      if (latest !== request) return;
+      const checked = starts.get(id) === "unknown";
+      if (checked) starts.delete(id);
+      rendered = id;
+      renderDetail(s);
+      if (checked && !s.run_in_flight) el("detail").insertAdjacentHTML("afterbegin", '<div class="s2-note">No run is currently in flight.</div>');
+      if (starts.has(id) && el("run")) el("run").disabled = true;
+      if (s.run_in_flight) poll = setTimeout(() => loadStatus(id), 3500);
+    }
+
+    async function start(id, url, opts) {
+      if (starts.has(id)) return;
+      starts.set(id, "pending");
+      el("run").disabled = true;
+      const request = api(url, opts);
+      const refresh = () => { if (selected === id) loadStatus(id); };
+      try { await bounded(request); }
+      catch (e) {
+        if (e.httpStatus) {
+          starts.delete(id);
+          if (rendered === id && el("run")?.onclick) el("run").disabled = false;
+          throw e;
+        }
+        starts.set(id, "unknown");
+        if (selected === id) unknown(id);
+        if (e === timedOut) request.then(refresh, refresh);
+        return;
+      }
+      starts.delete(id);
+      refresh();
+    }
+    return { status, start, stopPoll, resume };
+  }
+
+  return { esc, postJSON, api, statusBadge, safeUrl, usd, currentActor, runPane };
 })();

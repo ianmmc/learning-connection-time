@@ -684,6 +684,7 @@ def _seed_record(sess, did, rk, tier, label=None, reps=("text",)):
                           "nces_school_count, n_records) VALUES (:d, 'T', :dd, 'per_school', 1, 1)"),
                      {"d": did, "dd": f"{did}_dir"})
     sess.execute(BS.INSERT_RECORD, {
+        "year_start": None,
         "rec_key": rk, "district_id": did, "district_dir": f"{did}_dir", "url": f"http://x/{rk}", "hash": rk,
         "kind": "html", "final_url": None, "content_hash": rk, "duplicate_of": None, "tier": tier,
         "sort_score": 50.0, "category_hypothesis": "school_bell_table", "signals_json": json.dumps({"n_times": 4}),

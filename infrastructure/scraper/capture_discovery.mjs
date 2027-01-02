@@ -58,7 +58,10 @@ function writeVersioned(filePath, content) {
     const ts = tsSuffix();
     const dir = path.dirname(filePath);
     const base = path.basename(filePath, '.json');
-    renameSync(filePath, path.join(dir, `${base}.${ts}.json`));
+    // A second redo in the same second must not erase the only evidence of a block.
+    let aside = path.join(dir, `${base}.${ts}.json`);
+    for (let n = 1; existsSync(aside); n += 1) aside = path.join(dir, `${base}.${ts}-${n}.json`);
+    renameSync(filePath, aside);
   }
   writeFileSync(filePath, content);
 }
@@ -230,7 +233,8 @@ export const SECURITY_BREAKER_N = 3;
 // Fold one finished record into the district's breaker state ({secConsec, secHalted}); pure over
 // the small state object so the rule is unit-testable apart from the capture loop.
 export function updateSecurityState(state, rec) {
-  if (rec.err && String(rec.err).startsWith('security_block')) {
+  if (isSecurityBlock(rec.err)) {
+    if (rec.err.startsWith(DESTINATION_SKIP) || rec.err.startsWith(HOST_SKIP)) return state;
     state.secConsec = (state.secConsec || 0) + 1;
     if (state.secConsec >= SECURITY_BREAKER_N) state.secHalted = true;
   } else if (rec.ok) {
@@ -944,10 +948,8 @@ export function noteFinalUrl(district, finalUrl) {
 // delete+rebuild -- so a slice-only manifest would erase the district's existing records and
 // orphan their gate@5 labels at the next ingest); their urls + final_urls join the seen-set so
 // an already-captured candidate is never re-hit (the one-attempt rule); the emergent counter
-// resumes from the prior round's count so a redo can't double the emergent budget. The one
-// exception: a prior FAILED record (ok === false, e.g. not_attempted at the deadline) whose
-// url is being re-attempted this round is DROPPED, not carried -- the retry's fresh record
-// replaces it instead of sitting behind it forever.
+// resumes from the prior round's count so a redo can't double the emergent budget.
+// Only failures eligible for replacement leave the union; one-attempt errors always carry.
 // #116: the err classes a partial retry may re-attempt. Deliberately narrow -- crash/deadline
 // remnants only, where nothing about the target site was ever actually asked. NOT retryable:
 // security_block (the one-attempt WAF rule -- CLAUDE.md Critical Rule 3), needs_oauth_reauth
@@ -957,14 +959,25 @@ export function isRetryableErr(err) {
   return typeof err === 'string' && (err.startsWith('not_attempted') || err.startsWith('not_recovered'));
 }
 
+function isSecurityBlock(err) {
+  return typeof err === 'string' && err.startsWith('security_block');
+}
+
+export function isOneAttemptErr(err) {
+  return isSecurityBlock(err) || (typeof err === 'string' && err.startsWith('needs_oauth_reauth'));
+}
+
 export function seedFromPriorCaptures(district, priorRecords, candidateUrls, retryableOnly = false) {
   for (const rec of priorRecords || []) {
     const u = rec.url ? stripFragment(rec.url) : null;
-    // A failed prior record whose URL is planned again this round is dropped (the fresh record
-    // replaces it). In retryable-only mode (#116 partial retry, same candidates as the prior
-    // round) that drop is narrowed to the retryable err classes -- a security_block or oauth
-    // failure carries verbatim instead of being re-attempted.
-    if (rec.ok === false && u && candidateUrls.has(u)
+    const oneAttempt = isOneAttemptErr(rec.err);
+    // Probes and Drive exports synthesize targets outside the candidate seen check.
+    if (oneAttempt) {
+      district.oneAttempt ??= new Set();
+      if (u) district.oneAttempt.add(u);
+      if (rec.final_url) district.oneAttempt.add(stripFragment(rec.final_url));
+    }
+    if (rec.ok === false && u && candidateUrls.has(u) && !oneAttempt
         && (!retryableOnly || isRetryableErr(rec.err))) continue; // retried this round -> replaced
     district.records.push(rec);
     if (u) district.seen.add(u);
@@ -1095,6 +1108,113 @@ export function captureSummary(did, st, tasks) {
   };
 }
 
+function securityHost(url) {
+  return hostOf(url).replace(/\.$/, '').replace(/^www\./, '');
+}
+
+function barHost(st, url, reason) {
+  const host = securityHost(url);
+  if (!host) return;
+  st.barred.set(host, reason);
+  st.guardPopups?.();
+}
+
+const DESTINATION_SKIP = 'security_block (destination host ';
+const HOST_SKIP = 'security_block (host ';
+
+function skipReason(st, url, origin = url) {
+  const host = securityHost(url);
+  if (st.barred.has(host) && host !== securityHost(origin)) return `${DESTINATION_SKIP}${host} barred)`;
+  if (st.barred.has(host)) return `${HOST_SKIP}${host} barred -- ${st.barred.get(host)})`;
+  if (st.secHalted) return `security_block (district capture halted -- ${st.secHaltReason}; one-attempt rule)`;
+  return null;
+}
+
+// A successful page needs its own CSS. Only inspect denial bodies here; a
+// marker in a title or noscript is evidence even without executing the page.
+async function denialChallenge(r) {
+  if (![403, 429, 503].includes(r.status) || !r.body) return null;
+  const reader = r.clone().body.getReader();
+  const decoder = new TextDecoder();
+  let body = '';
+  try {
+    while (body.length < 8000) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      body += decoder.decode(value, { stream: true });
+    }
+  } finally {
+    reader.cancel().catch(() => {}); // cancellation waits for the other branch of the tee
+  }
+  const head = body.slice(0, 8000);
+  return detectChallenge({}, head) || detectChallenge({}, head.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' '));
+}
+
+// innerText follows layout but includes transparent overlays. Confirm a possible
+// match on the live page without changing the DOM or the fingerprint text.
+async function visibleChallenge(page, earlyText) {
+  if (!detectChallenge({}, earlyText)) return null;
+  for (const frame of page.frames()) {
+    const text = await frame.evaluate(() => {
+      const nodes = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      let visible = '';
+      while (nodes.nextNode() && visible.length < 4000) {
+        const node = nodes.currentNode;
+        if (node.parentElement.checkVisibility({ opacityProperty: true, visibilityProperty: true })) {
+          visible += node.textContent + ' ';
+        }
+      }
+      return visible.replace(/\s+/g, ' ');
+    }).catch(() => '');
+    const reason = detectChallenge({}, text);
+    if (reason) return { reason, url: frame.url() };
+  }
+  return null;
+}
+
+// Automatic redirect following would contact a barred destination before we could check it.
+async function captureFetch(st, url, timeout, origin = url) {
+  const signal = AbortSignal.timeout(timeout);
+  for (let hop = 0; hop <= 20; hop += 1) {
+    const skipped = skipReason(st, url, origin);
+    if (skipped) return { url, err: skipped };
+    const r = await fetch(url, { redirect: 'manual', signal });
+    const headers = { 'cf-mitigated': r.headers.get('cf-mitigated') || '' };
+    let challenge = detectChallenge(headers, null);
+    const location = r.headers.get('location');
+    if (!challenge && location && [301, 302, 303, 307, 308].includes(r.status)) {
+      await r.body?.cancel();
+      url = new URL(location, url).href;
+      continue;
+    }
+    if (!challenge && !r.ok) challenge = await denialChallenge(r).catch(() => null);
+    const final = r.url || url;
+    if (challenge) barHost(st, final, challenge);
+    return { r, url: final, err: challenge && `security_block (${challenge})` };
+  }
+  throw new Error('too many redirects');
+}
+
+function readHistory(dir) {
+  const st = { barred: new Map(), prior: [] };
+  for (const file of readdirSync(dir)) {
+    if (!/^captures(?:\..+)?\.json$/.test(file)) continue;
+    const prior = JSON.parse(readFileSync(path.join(dir, file)));
+    if (!Array.isArray(prior) || prior.some(r => !r || typeof r !== 'object' || Array.isArray(r))) {
+      throw new Error(`invalid manifest: ${file}`);
+    }
+    for (const rec of prior) {
+      if (isSecurityBlock(rec.probe?.err)) barHost(st, rec.probe.final_url, 'prior probe challenge');
+      if (!isSecurityBlock(rec.err) || rec.err.startsWith('security_block (district capture halted')) continue;
+      // A sibling may bar the origin after a clean redirect but before rendering.
+      const blocked = rec.err.startsWith(HOST_SKIP) ? rec.url : rec.challenge_url || rec.final_url || rec.url;
+      barHost(st, blocked, 'prior security block');
+    }
+    if (file === 'captures.json') st.prior = prior;
+  }
+  return st;
+}
+
 async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly = false, planSha = null) {
   // `only` (a Set of district-dir basenames) scopes the run to specific districts -- the console's
   // batch-scoped, per-district runner uses it so a capture run touches only the batch in flight, never
@@ -1118,6 +1238,14 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
       console.error(`${did}: candidates.json changed since retry selection (plan fingerprint mismatch) -- aborting; re-run retry`);
       process.exit(3);
     }
+    let history;
+    try {
+      history = readHistory(path.join(ROOT, did));
+    } catch (e) {
+      console.error(`${did}: unreadable capture history: ${e}`);
+      process.exitCode = 1;
+      continue;
+    }
     const capDir = path.join(ROOT, did, 'captures');
     mkdirSync(capDir, { recursive: true });
     // #117: the per-task journal. One JSONL line per record as it COMPLETES, so a hard kill
@@ -1135,21 +1263,14 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
       }
       renameSync(journalPath, aside);
     }
-    byDistrict[did] = { capDir, records: [], seen: new Set(), emergent: 0, journalPath,
+    byDistrict[did] = { capDir, records: [], seen: new Set(), emergent: 0, journalPath, barred: history.barred,
       intended: meta.candidates.length };
     // #174 (follow-up redo): a prior round's captures.json seeds records + seen so this run
     // captures only the delta and the written manifest stays the district's complete union.
-    // First runs are untouched (no manifest exists until end-of-run). An unreadable prior
-    // manifest degrades to a fresh full capture -- writeVersioned still preserves the file.
-    const priorPath = path.join(ROOT, did, 'captures.json');
-    if (existsSync(priorPath)) {
-      const candidateUrls = new Set(meta.candidates.map((c) => stripFragment(c.url)));
-      try {
-        seedFromPriorCaptures(byDistrict[did], JSON.parse(readFileSync(priorPath)), candidateUrls, retryableOnly);
-      } catch (e) {
-        console.error(`  ${did}: unreadable prior captures.json (${e}) -- capturing fresh`);
-      }
-    }
+    // Older redos could replace a block with a success. Consult every version for bans,
+    // but only the current manifest for content. Fail closed on unreadable history.
+    const candidateUrls = new Set(meta.candidates.map((c) => stripFragment(c.url)));
+    seedFromPriorCaptures(byDistrict[did], history.prior, candidateUrls, retryableOnly);
     for (const c of meta.candidates) {
       const u = stripFragment(c.url);
       if (byDistrict[did].seen.has(u)) continue;   // already captured in a prior round (#174)
@@ -1159,26 +1280,29 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
   }
 
   // #578: the PRE-CAPTURE security probe -- one lightweight GET of each district's dominant
-  // planned host BEFORE any capture pressure. A challenged probe halts the whole district with
-  // exactly one request of IP exposure. A clean probe is necessary-not-sufficient (rate-based
+  // eligible host BEFORE any capture pressure. A challenged probe bars that host; each skipped
+  // candidate persists the probe reason. A clean probe is necessary-not-sufficient (rate-based
   // rules can trigger mid-run) -- the in-run breaker remains the guarantee. A probe NETWORK
   // failure is not a block signal: capture proceeds and surfaces its own errors.
   for (const did of Object.keys(byDistrict)) {
-    const planned = tasks.filter((t) => t.did === did);
+    const st = byDistrict[did];
+    const planned = tasks.filter((t) => t.did === did && !skipReason(st, t.url));
     if (!planned.length) continue;
     const hostCounts = {};
     for (const t of planned) { const h = hostOf(t.url); if (h) hostCounts[h] = (hostCounts[h] || 0) + 1; }
     const domHost = Object.entries(hostCounts).sort((a, b) => b[1] - a[1])[0];
     if (!domHost) continue;
     try {
-      const r = await fetch(`https://${domHost[0]}/`, { redirect: 'follow', signal: AbortSignal.timeout(15000) });
-      const body = (await r.text().catch(() => '')).slice(0, 8000).replace(/<[^>]+>/g, ' ');
-      const challenge = detectChallenge({ 'cf-mitigated': r.headers.get('cf-mitigated') || '' }, body);
-      if (challenge) {
-        byDistrict[did].secHalted = true;
-        byDistrict[did].secHaltReason = `pre-capture probe of ${domHost[0]} challenged (${challenge})`;
-        console.error(`  ${did}: SECURITY BLOCK -- pre-capture probe of ${domHost[0]} returned a `
-          + `challenge (${challenge}); skipping ALL ${planned.length} planned captures (one-attempt rule)`);
+      const root = `https://${domHost[0]}/`;
+      if (st.oneAttempt?.has(stripFragment(root))) continue;
+      const { url, err } = await captureFetch(st, root, 15000);
+      if (err?.startsWith(DESTINATION_SKIP)) continue;
+      if (err) {
+        const reason = `pre-capture probe of ${root}: ${err}`;
+        barHost(st, url, reason);
+        // Keep the probe (including a redirected destination) without adding a fake candidate.
+        st.probe = { url: root, final_url: url, err };
+        console.error(`  ${did}: SECURITY BLOCK -- ${reason}`);
       } else {
         console.log(`  ${did}: security probe of ${domHost[0]} clean`);
       }
@@ -1186,13 +1310,121 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
   }
 
   const browser = await chromium.launch({ headless: true, args: ['--no-sandbox'] });
-  const ctx = await browser.newContext({ ignoreHTTPSErrors: true, userAgent: 'Mozilla/5.0 (research; bell-schedule discovery)' });
+  // Shared workers belong to a browser context, not to the creating page.
+  // Browser auto-attach requires flat sessions; Playwright's CDP send has no
+  // sessionId argument, so address the paused worker via a non-flat attachment.
+  const districts = new Map();
+  async function guardSharedWorkers() {
+    const session = await browser.newBrowserCDPSession();
+    const send = (method, params) => session.send(method, params).catch(() => {});
+    let id = 0;
+    const child = (sessionId, method, params = {}) => send('Target.sendMessageToTarget', {
+      sessionId, message: JSON.stringify({ id: ++id, method, params }),
+    });
+    const workers = new Map();
+    session.on('Target.detachedFromTarget', e => workers.delete(e.sessionId));
+    session.on('Target.attachedToTarget', async ({ waitingForDebugger, targetInfo }) => {
+      if (!waitingForDebugger) return;
+      const target = await send('Target.attachToTarget', { targetId: targetInfo.targetId, flatten: false });
+      if (!target) return;
+      workers.set(target.sessionId, districts.get(targetInfo.browserContextId));
+      child(target.sessionId, 'Fetch.enable');
+      child(target.sessionId, 'Runtime.runIfWaitingForDebugger');
+    });
+    session.on('Target.receivedMessageFromTarget', ({ sessionId, message }) => {
+      const { method, params } = JSON.parse(message);
+      if (method !== 'Fetch.requestPaused') return;
+      const st = workers.get(sessionId);
+      const { requestId, request } = params;
+      if (!st || skipReason(st, request.url)) child(sessionId, 'Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      else child(sessionId, 'Fetch.continueRequest', { requestId });
+    });
+    await session.send('Target.setAutoAttach', { autoAttach: true, waitForDebuggerOnStart: true,
+      flatten: true, filter: [{ type: 'shared_worker' }] });
+  }
+  let sharedGuard;
+
+  // Playwright routes only the first hop. Chromium's Fetch domain also pauses
+  // redirects, but each out-of-process frame has its own session.
+  async function guardTarget(ctx, page, st, rec) {
+    const session = await ctx.newCDPSession(page);
+    await (sharedGuard ??= guardSharedWorkers());
+    const { targetInfo } = await session.send('Target.getTargetInfo');
+    districts.set(targetInfo.browserContextId, st);
+    const mainFrame = (await session.send('Page.getFrameTree')).frameTree.frame.id;
+    const attach = { autoAttach: true, waitForDebuggerOnStart: true, flatten: false,
+      filter: [{ type: 'iframe' }, { type: 'worker' }, { type: 'shared_worker' }] };
+    let id = 0;
+    function dispatch(send, method, params) {
+      if (method === 'Target.attachedToTarget' || method === 'Target.receivedMessageFromTarget') {
+        // Install the same guard before a child can start loading its resources.
+        const child = (method, args = {}) => send('Target.sendMessageToTarget', {
+          sessionId: params.sessionId, message: JSON.stringify({ id: ++id, method, params: args }),
+        });
+        if (method === 'Target.attachedToTarget') {
+          child('Fetch.enable');
+          child('Target.setAutoAttach', attach);
+          child('Runtime.runIfWaitingForDebugger');
+        } else {
+          const event = JSON.parse(params.message);
+          dispatch(child, event.method, event.params);
+        }
+        return;
+      }
+      if (method !== 'Fetch.requestPaused') return;
+      const { requestId, request, resourceType, frameId } = params;
+      const reason = skipReason(st, request.url, rec.url);
+      if (!rec.err && reason && resourceType === 'Document' && frameId === mainFrame) {
+        rec.err = reason;
+        rec.final_url = request.url;
+      }
+      if (reason) send('Fetch.failRequest', { requestId, errorReason: 'BlockedByClient' });
+      else send('Fetch.continueRequest', { requestId });
+    }
+    const send = (method, params) => session.send(method, params).catch(() => {}); // target closed
+    for (const method of ['Fetch.requestPaused', 'Target.attachedToTarget', 'Target.receivedMessageFromTarget']) {
+      session.on(method, params => dispatch(send, method, params));
+    }
+    await session.send('Fetch.enable');
+    await session.send('Target.setAutoAttach', attach);
+  }
+
+  // Keep cookies shared within the district, but never apply another district's bars.
+  async function captureContext(st) {
+    const ctx = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block',
+      userAgent: 'Mozilla/5.0 (research; bell-schedule discovery)' });
+    const pages = new WeakMap();
+    await ctx.routeWebSocket('**/*', ws => {
+      if (skipReason(st, ws.url())) return ws.close();
+      ws.connectToServer();
+    });
+    // Playwright aborts favicons and disables caching whenever routing is on.
+    // Only enable the context-wide popup guard once there's a host to protect.
+    st.guardPopups = () => st.routing ??= ctx.route('**/*', route => {
+      const req = route.request();
+      let frame;
+      try { frame = req.frame(); } catch { /* popup before frame creation */ }
+      if (!frame || !pages.has(frame.page())) return route.abort(); // no CDP redirect guard
+      const page = frame.page();
+      const rec = pages.get(page);
+      const reason = skipReason(st, req.url(), rec.url);
+      if (!reason) return route.continue();
+      if (!rec.err && req.isNavigationRequest() && frame === page.mainFrame()) {
+        rec.err = reason;
+        rec.final_url = req.url();
+      }
+      return route.abort();
+    }).catch(() => ctx.close()); // never continue unguarded if routing fails
+    if (st.barred.size) await st.guardPopups();
+    return { ctx, pages };
+  }
 
   // The capture work for one task. Early `return`s are fine -- the caller (processTask) owns
   // the record push and the catch-all, so a throw ANYWHERE in here (including fs errors)
   // becomes a per-record err, never a rejected worker.
   async function captureInto(t, rec, recDir) {
     const { did, url, source, capDir } = t;
+    const st = byDistrict[did];
     {   // (kept block: preserves the original body's indentation for a reviewable diff)
       // --- Google Drive / Docs / Sheets / Slides: Tier 1 only (Tier 2 OAuth not wired yet) ---
       if (isGoogleUrl(url)) {
@@ -1200,8 +1432,14 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
         if (drive) {
           let any = false;
           for (const { format, fetchUrl } of drive) {
+            if (st.oneAttempt?.has(stripFragment(fetchUrl))) continue;
             try {
-              const r = await fetch(fetchUrl, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
+              const { r, url: final, err } = await captureFetch(st, fetchUrl, 20000, url);
+              if (err) {
+                rec.final_url = final;
+                rec.err = err;
+                return;
+              }
               const ct = (r.headers.get('content-type') || '').toLowerCase();
               const outcome = driveFormatOutcome(ct, format);
               if (outcome.skip) continue; // interstitial/error page -- this format failed, try the next
@@ -1231,17 +1469,15 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
 
       let ct = '';
       try {
-        const r = await fetch(url, { redirect: 'follow', signal: AbortSignal.timeout(20000) });
-        ct = (r.headers.get('content-type') || '').toLowerCase();
-        rec.final_url = r.url;
+        const { r, url: final, err } = await captureFetch(st, url, 20000);
+        rec.final_url = final;
         noteFinalUrl(byDistrict[did], rec.final_url);
-        // #578: a challenged fetch is a security block, not content -- one-attempt (Rule 3).
-        const fetchChallenge = detectChallenge({ 'cf-mitigated': r.headers.get('cf-mitigated') || '' }, null);
-        if (fetchChallenge) {
-          rec.err = `security_block (${fetchChallenge})`;
-          rec.fetch_status = r.status;
+        if (err) {
+          rec.err = err;
+          if (r) rec.fetch_status = r.status;
           return;
         }
+        ct = (r.headers.get('content-type') || '').toLowerCase();
         const cls = classifyFetchKind(ct);
         if (cls.binary) {
           // #415 (folded into #518): never write a non-2xx body as original.* -- a 404/403 served
@@ -1271,16 +1507,31 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
         // top-of-processTask check only guards the FIRST contact per task). This narrows, but
         // does not eliminate, the TOCTOU window: a sibling's fetch() that was ALREADY in flight
         // when the breaker trips still completes — there is no cross-task cancellation here.
-        if (byDistrict[did].secHalted) {
-          rec.err = `security_block (district capture halted -- ${byDistrict[did].secHaltReason}; one-attempt rule)`;
+        const skipped = skipReason(st, url) || skipReason(st, rec.final_url, url);
+        if (skipped) {
+          rec.err = skipped;
           return;
         }
+        const { ctx, pages } = await (st.context ??= captureContext(st));
+        if (st.routing) await st.routing;
         const page = await ctx.newPage();
+        pages.set(page, rec);
         setupPageDialogHandler(page);
         try {
+          await guardTarget(ctx, page, st, rec);
           const response = await page.goto(url, GOTO_WAIT).catch(() => null);
+          if (rec.err) return;
+          const header = detectChallenge(response ? response.headers() : {}, null);
+          if (header) {
+            rec.final_url = response.url();
+            barHost(st, rec.final_url, header);
+            rec.err = `security_block (${header})`;
+            rec.fetch_status = response.status();
+            return;
+          }
           const rawHtml = response ? await response.text().catch(() => '') : '';
           await page.waitForTimeout(2500);
+          if (rec.err) return;
           rec.final_url = page.url();
           noteFinalUrl(byDistrict[did], rec.final_url);
 
@@ -1289,6 +1540,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           const modalsDismissed = await dismissModals(page);
           rec.modals_dismissed = modalsDismissed;
           if (modalsDismissed) await page.waitForTimeout(500);
+          if (rec.err) return;
 
           // #518: hasPassword scans the SAME frames as `text` below (page.evaluate alone is
           // main-frame-only and would miss an iframe-embedded SSO/login widget -- a login wall
@@ -1305,10 +1557,13 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           const hasPassword = early.hasPassword;
           // #578: a rendered CHALLENGE interstitial is a security block, not content -- record the
           // err, save NOTHING as ok, scan no anchors (one-attempt, Rule 3). Checked over the same
-          // frame-scoped text the fidelity flags read, plus the goto response's headers.
-          const challenge = detectChallenge(response ? response.headers() : {}, earlyText);
+          // frame-scoped text the fidelity flags read.
+          if (rec.err) return;
+          const challenge = await visibleChallenge(page, earlyText);
           if (challenge) {
-            rec.err = `security_block (${challenge})`;
+            if (challenge.url !== rec.final_url) rec.challenge_url = challenge.url;
+            barHost(st, challenge.url, challenge.reason);
+            rec.err = `security_block (${challenge.reason})`;
             if (response) rec.fetch_status = response.status();
             rec.fingerprint = buildHtmlFingerprint({
               finalHost: hostOf(rec.final_url),
@@ -1430,6 +1685,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
           // still reproduce it.
           const flags = fidelityFlags({ url, finalUrl: rec.final_url, text, hasPassword });
           if (flags.length) rec.fidelity = flags;
+          if (rec.err) return;
           rec.ok = true;
 
           // --- Emergent candidates: exactly one hop, never recursive. An emergent
@@ -1449,23 +1705,31 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
     }
   }
 
+  function unstartedRecord(t) {
+    const st = byDistrict[t.did];
+    const rec = { url: t.url, tools: t.tools || [], source: t.source, found_on: t.found_on,
+      hash: createHash('md5').update(t.url).digest('hex').slice(0, 10), ok: false, files: {},
+      err: skipReason(st, t.url) || 'not_attempted (capture deadline reached)' };
+    if (st.probe && securityHost(st.probe.url) === securityHost(t.url)) rec.probe = st.probe;
+    return rec;
+  }
+
   // #35: the ENTIRE task -- preamble (hash, mkdir), capture body, AND the record push -- runs
   // inside this try/catch/finally, so a throw anywhere becomes a per-record err entry instead
   // of rejecting a worker (which used to reject Promise.all and leave EVERY district of the
   // run without a captures.json).
   async function processTask(t) {
-    const rec = { url: t.url, tools: t.tools || [], source: t.source, found_on: t.found_on,
-      hash: null, ok: false, files: {} };
-    // #578: the district circuit breaker -- once tripped (probe, or SECURITY_BREAKER_N
-    // consecutive challenges), the remaining URLs are recorded WITHOUT any network contact.
-    // Deliberately not `not_attempted`: the #116 retry must never re-hammer a WAF (Rule 3).
-    if (byDistrict[t.did].secHalted) {
-      rec.hash = createHash('md5').update(t.url).digest('hex').slice(0, 10);
-      rec.err = `security_block (district capture halted -- ${byDistrict[t.did].secHaltReason}; one-attempt rule)`;
+    // Skips are not additional challenges for the district breaker.
+    if (skipReason(byDistrict[t.did], t.url)) {
+      const rec = unstartedRecord(t);
       byDistrict[t.did].records.push(rec);
       try { appendFileSync(byDistrict[t.did].journalPath, `${JSON.stringify(rec)}\n`); } catch { /* best-effort */ }
       return rec;
     }
+    const rec = { url: t.url, tools: t.tools || [], source: t.source, found_on: t.found_on,
+      hash: null, ok: false, files: {} };
+    const probe = byDistrict[t.did].probe;
+    if (probe && securityHost(probe.url) === securityHost(t.url)) rec.probe = probe;
     try {
       // One subdirectory per captured URL (named by its hash) -- not flat hash-prefixed files
       // sharing the district's captures/ folder. The whole point of hashing the URL was so a
@@ -1481,6 +1745,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
     } finally {
       // #578: fold this record into the breaker state; announce the halt once.
       const st = byDistrict[t.did];
+      if (rec.err) rec.ok = false;
       const wasHalted = st.secHalted;
       updateSecurityState(st, rec);
       if (st.secHalted && !wasHalted) {
@@ -1502,7 +1767,7 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
   let done = 0;
   async function worker() {
     // Deadline is checked BETWEEN tasks (an in-flight page always finishes — bounded by the per-op
-    // timeouts). On break, tasks[idx..] are un-started -> recorded not_attempted below.
+    // timeouts). The finalizer checks for bars before assigning not_attempted.
     while (idx < tasks.length) {
       if (Date.now() > deadline) break;
       const t = tasks[idx++];
@@ -1521,15 +1786,11 @@ async function runCapture(ROOT, CONC, only = null, deadlineMs = 0, retryableOnly
       if (s.status === 'rejected') console.error(`worker crashed (its in-flight task may be missing from the manifest): ${s.reason}`);
     }
   } finally {
-    // Un-started tasks (deadline reached / worker crash) -> a not_attempted record each, so the
-    // manifest lists EVERY candidate (completeness) and the district resolves captured_partial
-    // rather than vanishing.
-    const notAttempted = tasks.slice(idx);
-    notAttemptedCount = notAttempted.length;
-    for (const t of notAttempted) {
-      const h = createHash('md5').update(t.url).digest('hex').slice(0, 10);
-      byDistrict[t.did].records.push({ url: t.url, tools: t.tools || [], source: t.source,
-        found_on: t.found_on, hash: h, ok: false, files: {}, err: 'not_attempted (capture deadline reached)' });
+    // A security halt outranks the deadline: a skipped URL must never become retryable.
+    for (const t of tasks.slice(idx)) {
+      const rec = unstartedRecord(t);
+      if (isRetryableErr(rec.err)) notAttemptedCount += 1;
+      byDistrict[t.did].records.push(rec);
     }
 
     for (const did of Object.keys(byDistrict)) {

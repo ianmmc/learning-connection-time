@@ -367,6 +367,8 @@
       rows.push(`<li><strong>Contamination flag (#237):</strong> a single-school LEA with ${ns.contamination.n_distinct_schools} distinct schools — ${ns.contamination.distinct_schools.map(esc).join(", ")}.</li>`);
     if ((ns.unresolved || []).length)
       rows.push(`<li><strong>${ns.unresolved.length} unresolved</strong> (band, school) pair(s) — the council couldn't reach cross-family consensus.</li>`);
+    if ((ns.dropped_unresolved || []).length)
+      rows.push(`<li data-feat="dropped-unresolved"><details><summary><strong>${ns.dropped_unresolved.length} stale unresolved</strong> row(s) hidden — already accepted under roster identity.</summary><ul>${ns.dropped_unresolved.map((d) => `<li>${esc(d.band)}/${esc(d.school)} (${esc(d.unresolved_match_rule || "?")}) → ${esc(d.matched_band || d.band)}/${esc(d.accepted_school)} (${esc(d.accepted_match_rule || "?")}, ${esc(d.roster_school_id || "")})</li>`).join("")}</ul></details></li>`);
     if ((ns.degenerate_school_facts || []).length)
       rows.push(`<li><strong>${ns.degenerate_school_facts.length} degenerate school name(s)</strong> dropped (#245).</li>`);
     // One renderer for the simple flag lists (PR #500 review round: the idiom was copy-pasted per

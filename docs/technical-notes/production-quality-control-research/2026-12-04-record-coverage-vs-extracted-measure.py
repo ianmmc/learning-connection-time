@@ -177,19 +177,22 @@ def load_units():
     by_did = defaultdict(set)
     for (did, rk, _), u in units.items():
         by_did[did].add(rk)
-    kb_cache, spine_cache, disc_keys, collide, processed_of = {}, {}, {}, {}, {}
+    kb_cache, spine_cache, disc_keys, disc_quals, spine_quals, collide, processed_of = {}, {}, {}, {}, {}, {}, {}
     for did in sorted(by_did):
         ddir = ddirs.get(did)
         keys, kb = DS.roster_of(ddir) if ddir else (None, {})
         kb_cache[did] = kb
         disc_keys[did] = keys
+        disc_quals[did] = DS.roster_qualifiers_of(ddir) if ddir else {}
         spine = DS.quiet(S7R.consensus_context_for_district, did, {}).get("roster_recs") or {}
         dname, dnames = None, []
         if ddir and (paths.RAW_CAPTURES / ddir / "discovery.json").exists():
             dj = json.loads((paths.RAW_CAPTURES / ddir / "discovery.json").read_text())
             dname = dj.get("name")
             dnames = [sc.get("school", "") for sc in dj.get("schools", [])]
-        skeys = SM.roster_match_keys([r.get("name") or "" for recs in spine.values() for r in recs], dname)
+        snames = [r.get("name") or "" for recs in spine.values() for r in recs]
+        skeys = SM.roster_match_keys(snames, dname)
+        spine_quals[did] = SM.roster_stem_qualifiers(snames, dname)
         # name-collision district: the slot spine HAS schools but `roster_match_keys` keeps no key (the school key
         # equals the district's own name) — single-school districts and their kin
         collide[did] = not skeys and any(r.get("name") for recs in spine.values() for r in recs)
@@ -203,7 +206,7 @@ def load_units():
         processed_of[did] = processed
         for rk in sorted(by_did[did]):
             stored = (rsig.get(rk, ({}, [], None))[0] or {}).get("roster_school_names_hit")
-            hits = DS.rederive_hits(ddir, rk.split(":", 1)[1], keys, processed) if keys is not None else None
+            hits = DS.rederive_hits(ddir, rk.split(":", 1)[1], keys, processed, disc_quals[did]) if keys is not None else None
             if hits is None:
                 selfchk["no basis (discovery/processed missing)"] += 1
             elif stored is None:
@@ -215,10 +218,10 @@ def load_units():
                     selfinfo["  of the 0 == 0: district has ZERO roster keys (cannot disagree)"] += 1
             else:
                 selfchk["mismatch: derived > stored" if len(hits) > stored else "mismatch: derived < stored"] += 1
-            shits = DS.rederive_hits(ddir, rk.split(":", 1)[1], spine_cache[did][0], processed) \
+            shits = DS.rederive_hits(ddir, rk.split(":", 1)[1], spine_cache[did][0], processed, spine_quals[did]) \
                 if ddir and spine_cache[did][0] else None
-            fhits = rederive_full(ddir, rk.split(":", 1)[1], keys, processed) if keys is not None else None
-            sfhits = rederive_full(ddir, rk.split(":", 1)[1], spine_cache[did][0], processed) \
+            fhits = rederive_full(ddir, rk.split(":", 1)[1], keys, processed, disc_quals[did]) if keys is not None else None
+            sfhits = rederive_full(ddir, rk.split(":", 1)[1], spine_cache[did][0], processed, spine_quals[did]) \
                 if ddir and spine_cache[did][0] else None
             rec_hits[rk] = {"fhits": fhits, "sfhits": sfhits, "shits": shits, "hits": hits, "stored": stored,
                             "ok": hits is not None and (stored is None or len(hits) == stored),
@@ -236,14 +239,14 @@ def load_units():
             u["sent_status"] = "no district dir / file"
         else:
             try:
-                basis = SM.norm_document(S7R.resolve_content(ddir, u["rec_key"], u["file"], "text"))
+                sent_text = S7R.resolve_content(ddir, u["rec_key"], u["file"], "text")
             except OSError:
                 u["sent_status"] = "sent file missing on disk"
-                basis = None
-            if basis is not None:
+                sent_text = None
+            if sent_text is not None:
                 u["sent_status"] = "ok"
-                u["sent_hits"]["disc"] = sorted(k for k in (disc_keys[did] or []) if k and k in basis)
-                u["sent_hits"]["spine"] = sorted(k for k in spine_cache[did][0] if k and k in basis)
+                u["sent_hits"]["disc"] = sorted(SM.roster_key_hits(sent_text, disc_keys[did] or [], disc_quals[did]))
+                u["sent_hits"]["spine"] = sorted(SM.roster_key_hits(sent_text, spine_cache[did][0], spine_quals[did]))
                 usable = {t.get("text_file") for t in processed_of[did].get(u["rec_key"].split(":", 1)[1], {})
                           .get("texts", []) if t.get("usable")}
                 u["sent_not_usable"] = u["file"] not in usable
@@ -252,18 +255,14 @@ def load_units():
     return units, rec_hits, selfchk, selfinfo, kb_cache, spine_cache, collide, sent_stat, rmiss, (nruns, nunits_all)
 
 
-def rederive_full(ddir, h, keys, processed):
-    """Same substring test, but over `text_bases(...)["full_all"]` — the union of EVERY usable representation's
+def rederive_full(ddir, h, keys, processed, qualifiers=None):
+    """Same matching test, but over `text_bases(...)["full_all"]` — the union of EVERY usable representation's
     text INCLUDING header/nav/footer chrome — instead of the de-chromed `all_text` Stage 5 scores. Not the
     stored signal's basis: a variant that asks whether the school names the council saw live in the chrome."""
-    prec = processed.get(h)
-    if prec is None:
+    tb = DS.roster_bases(ddir, h, processed)
+    if tb is None:
         return None
-    rdir = paths.RAW_CAPTURES / ddir / "captures" / h
-    mp = rdir / "page.main.txt"
-    main_text = mp.read_text(errors="replace") if mp.exists() else None
-    basis = SM.norm_document(DS.BS.text_bases(rdir, prec.get("texts", []), main_text)["full_all"])
-    return sorted(rn for rn in keys if rn and rn in basis)
+    return sorted(SM.roster_key_hits(tb["full_all"], keys, qualifiers, segments=tb["full_texts"]))
 
 
 def make_ident(rr_cache):
