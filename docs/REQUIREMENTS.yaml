@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T00:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -2553,12 +2553,15 @@ requirements:
       - Word-3-shingle Jaccard within a district; >= CLUSTER_THRESHOLD (0.90) clusters via connected components
       - jaccard edge cases correct (both empty -> 1.0; one empty -> 0.0; short text below k -> token fallback)
       - The cluster representative is the best record (tier rank, then score, then key); singletons get no cluster id
-      - A human cluster_split keeps a record out of its cluster on re-clustering (durable override)
+      - A human cluster_split keeps a record out of its cluster on re-clustering (durable override); export refuses to overwrite a backup containing a split absent from the database. The console checks before committing and displays the 409 refusal.
     tests:
       - tests/test_stage5_topology_clustering.py::TestShingleJaccard
       - tests/test_stage5_topology_clustering.py::TestClusterDistrict
+      - tests/test_backup_removals.py::test_split
+      - tests/test_backup_removals.py::test_console_conflict
+      - tests/test_stage5_facets_api.py::test_backup_conflict_stops_reload
     created: "2026-06-26T00:00:00Z"
-    updated: "2026-06-26T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Built earlier (STAGE5_FILTER_DESIGN 'Near-duplicate CLUSTERING'); tests added 2026-06-26 to protect the plumbing."
 
   - id: REQ-107
@@ -2589,12 +2592,13 @@ requirements:
       - current_state is a SQL VIEW deriving the snapshot per district; furthest_stage = MAX(stage) ever reached (monotonic — a lower-stage re-discovery event does not lower it)
       - already_attempted() still only excludes at furthest_stage >= 3 (Stage 3 Capture); Stage 1/2-only districts stay eligible for redraw
       - The in-memory registry contract is preserved — record_stage()/already_attempted() are pure in-memory dict ops (no DB); only load()/save() touch the DB, so the stage scripts are unchanged
-      - district_status.json is demoted to a regenerable, version-controlled backup + human view, written on every save() and re-importable (import_status_json) after a wipe — like labels.json
+      - district_status.json is a version-controlled backup + human view, regenerated on save() and re-importable (import_status_json) after a wipe; snapshots may change but export refuses to overwrite a backup if a district or history entry is missing
       - The existing 36-district / 84-event district_status.json migrated into state_event with zero snapshot mismatch; the regenerated JSON round-trips identically
     tests:
       - tests/test_state_event.py
+      - tests/test_backup_removals.py::test_status
     created: "2026-06-26T00:00:00Z"
-    updated: "2026-06-26T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Governance/state re-architecture (PIPELINE_GOVERNANCE_AND_STATE.md §3). Option B
       event-sourcing + SQL-view current_state (both confirmed 2026-06-26). Follows REQ-103 (governance DB).
       Next: REQ-094 (filtered.json release generator)."
@@ -2862,13 +2866,16 @@ requirements:
       - attention.py scores a record {score, reasons[]} from signals+tier+label+flag (inverted-confidence: clean tier-A low, image_only/signal_text_disagree/buried high, resolved 0); district rollup uses a capped volume nudge + a district-flag floor
       - recompute_attention() runs at ingest (full + incremental) AND on every label/split save; attention_score/reasons + pipeline_state/n_unlabeled/n_flagged are stored on record/district
       - GET /api/stage5/districts groups by district facets, filters by record facets (district stays visible) + hide_resolved, sorts (attention/name/enrollment/schools/recent/first_seen) asc|desc, paginated — all SQL on stored columns
-      - Follow-up flags (FollowupFlag, precious + JSON-backed) floor a district/record's attention; saved views (SavedView) CRUD; the left pane re-fetches on view-show (window.loadStage5)
+      - Follow-up flags (FollowupFlag, precious + JSON-backed) floor a district/record's attention; export permits resolution but refuses loss of a flag or a change from resolved to null. Create and resolve check before committing; the console displays the 409 refusal. Saved views (SavedView) CRUD; the left pane re-fetches on view-show (window.loadStage5)
       - SQLite review.db vestige removed (paths.REVIEW_DB gone); the attention weights live in config/stage5_attention.json (frontier-tunable)
     tests:
       - "tests/test_stage5_attention.py"
       - "tests/test_stage5_facets_api.py"
+      - tests/test_backup_removals.py::test_flags
+      - tests/test_backup_removals.py::test_lost_resolution
+      - tests/test_backup_removals.py::test_console_conflict
     created: "2026-06-29T00:00:00Z"
-    updated: "2026-06-29T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Tests: test_stage5_attention.py (band model + district rollup + recompute via gov_session TEMP
       tables, 13), test_stage5_facets_api.py (faceted endpoint + flags + saved views, 6). 599 non-integration
       pass; lint-imports 3 kept/0 broken. UI self-verified with Playwright (default + grouped). DEFERRED: the

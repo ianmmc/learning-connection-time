@@ -442,7 +442,8 @@ def export_status(s, out=None) -> int:
     """Regenerate district_status.json from the full state_event log: per district, the snapshot
     (from current_state) + the full ordered history[]. The precious, git-tracked backup (atomic).
     Under pytest the tracked file is quarantine-redirected (issue #178) — tests must never churn it."""
-    out = paths.guard_tracked_backup(out or STATUS_FILE)
+    requested = out or STATUS_FILE
+    out = paths.guard_tracked_backup(requested)
     snap = {r["district_id"]: dict(r) for r in s.execute(text(
         "SELECT district_id, name, state, furthest_stage, stage_name, outcome, topology, batch_id "
         "FROM current_state")).mappings()}
@@ -464,6 +465,15 @@ def export_status(s, out=None) -> int:
         if r["note"]:
             d["notes"] = r["note"]   # carry the latest non-empty note up to the district level
     doc = {"schema_version": SCHEMA_VERSION, "last_updated": _now(), "districts": districts}
+
+    def entries(backup):
+        # Only the snapshot is replaceable. History includes replayable human decisions.
+        for did, district in backup["districts"].items():
+            yield did
+            for event in district.get("history", []):
+                yield did, tuple(sorted(event.items()))
+
+    paths.guard_backup_entries(requested, out, doc, entries)
     out.parent.mkdir(parents=True, exist_ok=True)
     paths.atomic_write_json(out, doc)
     return len(districts)

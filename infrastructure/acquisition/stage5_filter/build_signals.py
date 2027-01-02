@@ -1385,11 +1385,15 @@ def export_labels(s, out: Path = LABELS_JSON) -> int:
     return len(data)
 
 
-def export_splits(s, out: Path = CLUSTER_SPLITS_JSON) -> int:
+def export_splits(s, out: Path = CLUSTER_SPLITS_JSON, *, check_only=False) -> int:
     """Dump the precious cluster-split rec_keys to a tracked JSON (atomic). The split backup.
     Under pytest the tracked file is quarantine-redirected (issue #178)."""
+    requested = out
     out = paths.guard_tracked_backup(out)
     rows = [r[0] for r in s.execute(text("SELECT rec_key FROM cluster_split ORDER BY rec_key"))]
+    paths.guard_backup_entries(requested, out, rows)
+    if check_only:
+        return len(rows)
     out.parent.mkdir(parents=True, exist_ok=True)
     paths.atomic_write_json(out, rows)
     return len(rows)
