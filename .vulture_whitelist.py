@@ -62,6 +62,8 @@ save_label  # unused function (infrastructure/acquisition/process_governance/ser
 reset_labels  # unused function (infrastructure/acquisition/process_governance/server.py:344)
 split_record  # unused function (infrastructure/acquisition/process_governance/server.py:402)
 stage5_districts  # unused function (infrastructure/acquisition/process_governance/server.py:495)
+filter_zero_yield  # unused function (infrastructure/acquisition/process_governance/server.py:3826)
+escalate_zero_yield  # unused function (infrastructure/acquisition/process_governance/server.py:3832)
 stage5_facets  # unused function (infrastructure/acquisition/process_governance/server.py:636)
 detector_weights  # unused function (infrastructure/acquisition/process_governance/server.py:654)
 discovery_policy_get  # unused function (infrastructure/acquisition/process_governance/server.py:780)

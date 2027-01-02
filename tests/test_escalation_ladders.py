@@ -439,6 +439,237 @@ def _seed_source_batch(s, bid, dids, *, batch_type="first-run", approved=True):
     s.flush()
 
 
+@pytest.fixture
+def gate5_917(gov_session, monkeypatch):
+    """Real, rolled-back writes; no receipts, NCES files, stage runs or registry exports."""
+    from contextlib import nullcontext
+    from infrastructure.acquisition.process_governance import server
+
+    s = gov_session
+    ids = ["ZZ917A", "ZZ917B", "ZZ917C", "ZZ917W"]
+    for bid, members in (("batch_zz917a", ids[:2]), ("batch_zz917b", ids[2:])):
+        _seed_source_batch(s, bid, members)
+        for did in members:
+            s.add(S5F.DS.StateEvent(district_id=did, name=did, stage=5, stage_name="filter",
+                                    event_type="ingested", outcome="ingested", batch_id=bid,
+                                    created_at=_M7.utcnow()))
+    s.flush()
+    s.execute(text("INSERT INTO capture (district_id, hash, url, err) VALUES "
+                   "('ZZ917W', 'zz917', 'https://fixture.invalid', 'security_block')"))
+    monkeypatch.setattr(gdb, "session_scope", lambda: nullcontext(s))
+    _stub_domains(monkeypatch, {})
+
+    def build(year, bid, targets, **kw):
+        return {"batch_id": bid, "discovery_scope": kw["scope"], "districts": [
+            {"district_id": d, "name": d, "state": "ZZ"} for d in targets]}, []
+
+    def finalize(bids, rows):
+        for row in rows:
+            s.add(S5F.DS.StateEvent(district_id=row["district_id"], stage=1, stage_name="queue",
+                                    event_type="queued", outcome="queued", batch_id=row["batch_id"],
+                                    created_at=_M7.utcnow()))
+        s.flush()
+
+    monkeypatch.setattr(QB, "build_followup_batch", build)
+    monkeypatch.setattr(BSTORE, "finalize_composed_batches", finalize)
+    return server, ids
+
+
+def _drafts917(s, ids):
+    return s.execute(text("""
+        SELECT d.district_id, b.batch_id, b.created_by FROM batch b JOIN batch_district d USING(batch_id)
+        WHERE d.district_id=ANY(:ids) AND b.batch_type='follow-up' AND b.status='draft'
+          AND b.first_approved_at IS NULL ORDER BY d.district_id
+    """), {"ids": ids}).all()
+
+
+@govdb
+def test_gate5_917_queue_single_bulk_and_stale_clicks(gov_session, gate5_917):
+    from fastapi.testclient import TestClient
+    server, ids = gate5_917
+    client = TestClient(server.app)
+    url = "/api/stage5/zero-yield?actor=reviewer"
+    initial = client.get(url)
+    assert initial.status_code == 200
+    assert [(r["district_id"], r["status"]) for r in initial.json()
+            if r["district_id"] in ids] == [(did, "") for did in ids[:3]]
+    assert all("batch_id" not in r for r in initial.json())
+    assert client.post(url, json=ids[:1]).is_success
+    assert [r.district_id for r in _drafts917(gov_session, ids)] == ids[:1]
+    assert client.post(url, json=ids[:1]).is_success
+    result = client.post(url, json=ids).json()
+    assert "security-blocked" in result[ids[-1]]
+    rows = _drafts917(gov_session, ids)
+    assert [r.district_id for r in rows] == ids[:3]
+    assert len({r.batch_id for r in rows}) == 3
+    assert [r["district_id"] for r in client.get(url).json()
+            if r["district_id"] in ids and r["pending"] and r["status"] == "Queued"] == ids[:3]
+
+
+@govdb
+@pytest.mark.parametrize("first", ["gate5", "stage1", "stage1_reingest", "approved", "approved_reingest", "other"])
+def test_gate5_917_shared_pending(gov_session, gate5_917, first, monkeypatch):
+    s, (_, ids) = gov_session, gate5_917
+    did, source = ids[2], "batch_zz917b"
+    if first == "stage1":
+        S5F.compose_zero_yield(source, session=s)  # before registry refresh
+    elif first == "stage1_reingest":
+        monkeypatch.setattr(gdb, "init_precious_schema", lambda: None)
+        S5F.compose_zero_yield(source)
+        assert any(r["district_id"] == did and r["pending"] for r in S5F.zero_yield_queue(s))
+    elif first == "other":
+        _seed_source_batch(s, "batch_zz917other", [did], batch_type="follow-up", approved=False)
+    else:
+        out = S5F.compose_zero_yield(None, district_id=did)
+        if first.startswith("approved"):
+            b = s.get(Batch, out["batch_id"])
+            b.status, b.first_approved_at = "approved", _M7.utcnow()
+            s.flush()
+    if first.endswith("_reingest"):
+        s.add(S5F.DS.StateEvent(district_id=did, stage=5, stage_name="filter", batch_id=source,
+                                event_type="ingested", outcome="ingested", created_at=_M7.utcnow()))
+        s.flush()
+    before = _drafts917(s, ids)
+    if first in ("gate5", "approved", "approved_reingest"):
+        assert not S5F.compose_zero_yield(source, session=s)["batch_id"]
+    else:
+        assert S5F.compose_zero_yield(None, district_id=did).get("pending")
+    assert _drafts917(s, ids) == before
+    if first == "approved_reingest":
+        s.add(S5F.DS.StateEvent(district_id=did, stage=5, stage_name="filter", batch_id=b.batch_id,
+                                event_type="ingested", outcome="ingested", created_at=_M7.utcnow()))
+        s.flush()
+        assert S5F.compose_zero_yield(None, district_id=did)["batch_id"]
+
+
+@govdb
+@pytest.mark.parametrize("action", ["abandon", "edit", "legacy_abandon"])
+def test_gate5_917_return(gov_session, gate5_917, monkeypatch, action):
+    from fastapi.testclient import TestClient
+    server, ids = gate5_917
+    s, did = gov_session, ids[0]
+    monkeypatch.setattr(server.DS, "load", lambda: {"districts": {}})
+    monkeypatch.setattr(server.DS, "save", lambda reg: s.execute(server.DS.INSERT_STATE_EVENT, reg["_events"]))
+    monkeypatch.setattr(BSTORE, "write_receipt", lambda *args: None)
+    server._auto_escalate(did)
+    bid = _drafts917(s, ids)[0].batch_id
+    if action == "legacy_abandon":
+        s.get(Batch, bid).meta_json = {}  # Pre-#917 follow-ups had no composer tag.
+        s.flush()
+        action = "abandon"
+    client = TestClient(server.app)
+    response = client.post(f"/api/queue/{bid}/{action}", json={"op": "reject_district", "district_id": did})
+    assert response.is_success
+    assert any(r["district_id"] == did and not r["pending"] for r in S5F.zero_yield_queue(s))
+    new = S5F.compose_zero_yield(None, district_id=did)
+    assert new["batch_id"] and new["batch_id"] != bid
+    assert S5F.compose_zero_yield(None, district_id=did)["pending"]
+
+
+@govdb
+def test_gate5_917_excluded_district_reports_no_draft(gov_session, gate5_917):
+    from fastapi.testclient import TestClient
+    server, ids = gate5_917
+    gov_session.execute(text("UPDATE batch_district SET included=false "
+                             "WHERE batch_id='batch_zz917a' AND district_id=:did"), {"did": ids[0]})
+    response = TestClient(server.app).post("/api/stage5/zero-yield?actor=reviewer", json=ids[:2])
+    assert [r.district_id for r in _drafts917(gov_session, ids)] == ids[1:2]
+    assert response.json() == {ids[0]: "No draft created", ids[1]: "Draft at gate@1"}
+
+
+@govdb
+@pytest.mark.parametrize("kind", ["benchmark", "unapproved"])
+def test_gate5_917_source(gov_session, gate5_917, kind):
+    _, ids = gate5_917
+    b = gov_session.get(Batch, "batch_zz917a")
+    if kind == "benchmark":
+        b.batch_type = kind
+    else:
+        b.first_approved_at = None
+        b.status = "draft"
+    gov_session.flush()
+    assert not any(r["district_id"] in ids[:2] for r in S5F.zero_yield_queue(gov_session))
+
+
+@govdb
+def test_gate5_917_exhausted(gov_session, gate5_917):
+    _, ids = gate5_917
+    for n in range(2):
+        _seed_round(gov_session, f"batch_zz917geo{n}", ids[0], "geo")
+    row = next(r for r in S5F.zero_yield_queue(gov_session) if r["district_id"] == ids[0])
+    assert row["status"] == "Exhausted"
+    assert not _drafts917(gov_session, ids)
+
+
+@govdb
+def test_gate5_917_actor(gov_session, gate5_917):
+    from fastapi.testclient import TestClient
+    server, ids = gate5_917
+    assert TestClient(server.app).post("/api/stage5/zero-yield?actor=reviewer", json=ids[:1]).is_success
+    assert _drafts917(gov_session, ids)[0].created_by == "reviewer"
+
+
+@govdb
+def test_gate5_917_auto_on_ingest_reentry(gov_session, gate5_917, monkeypatch):
+    server, ids = gate5_917
+    batch = {"batch_id": "batch_zz917a", "districts": [{"district_id": d} for d in ids[:2]]}
+    monkeypatch.setattr(server.H4, "status_for_batch", lambda b: {"rollup": {"resolved": 2, "total": 2}})
+    monkeypatch.setattr(server.BS, "ingest_batch", lambda ds: {
+        "districts": ds, "n_districts": 2, "n_records": 0, "n_send": 0})
+    monkeypatch.setattr(server.DS, "load", lambda: {"districts": {}})
+
+    def save(reg):
+        gov_session.execute(server.DS.INSERT_STATE_EVENT, reg["_events"])
+
+    monkeypatch.setattr(server.DS, "save", save)
+    for _ in range(2):
+        server._ingest_stage5_if_complete(batch, lambda *args: None)
+        rows = _drafts917(gov_session, ids)
+        assert [r.district_id for r in rows] == ids[:2]
+        assert rows[0].batch_id != rows[1].batch_id
+        assert all(r.created_by == "auto:stage5" for r in rows)
+
+
+@govdb
+@pytest.mark.parametrize("edit", ["label", "reset", "split", "unchanged", "read_error"])
+def test_gate5_917_review_enters_zero_yield(gov_session, gate5_917, monkeypatch, edit):
+    from fastapi.testclient import TestClient
+    server, ids = gate5_917
+    did = ids[0]
+    key = did + ":r"
+    gov_session.execute(text("INSERT INTO record (rec_key, district_id, url, tier, is_cluster_rep) "
+                             "VALUES (:k,:d,'https://fixture.invalid','B',1)"), {"k": key, "d": did})
+    for fn in ("export_labels", "export_splits", "recompute_attention", "recompute_labeled_topology"):
+        monkeypatch.setattr(server.BS, fn, lambda *args, **kwargs: None)
+    monkeypatch.setattr(server.BS, "label_backup_conflict", lambda *args, **kwargs: None)
+    monkeypatch.setattr(server, "_refresh_filtered", lambda *args: None)
+    monkeypatch.setattr(server, "_reevaluate_gate5", lambda *args: None)
+    monkeypatch.setattr(server.CAL, "record_calibration", lambda *args: None)
+    held = {"label": None, "tier": "B", "signals": {}, "facets": {}, "reps": [], "url": "https://fixture.invalid"}
+    records = iter([[] if edit == "unchanged" else [held], []])
+    reads = []
+
+    def load(s, d):
+        reads.append(d)
+        if edit == "read_error":
+            raise RuntimeError("pre-check unavailable")
+        return next(records)
+
+    monkeypatch.setattr(S5F.REL, "load_district_records", load)
+    client = TestClient(server.app)
+    if edit == "reset":
+        response = client.post("/api/reset-labels", json={"scope": "record", "target_id": key})
+    else:
+        route = "split" if edit == "split" else "label"
+        response = client.post(f"/api/{route}/{key}", json={"primary_label": "target_absent"})
+    assert response.is_success
+    if edit in ("unchanged", "read_error"):
+        assert reads == [did]
+        assert not _drafts917(gov_session, ids)
+    else:
+        assert [r.district_id for r in _drafts917(gov_session, ids)] == [did]
+
+
 def _count_queue_reads(monkeypatch, tmp_path, request):
     year_dir = tmp_path / "2024_25"
     year_dir.mkdir()

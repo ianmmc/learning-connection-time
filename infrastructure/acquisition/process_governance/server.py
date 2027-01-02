@@ -78,6 +78,15 @@ from infrastructure.acquisition.stage9_incorporate import incorporate as INC9   
 from infrastructure.acquisition.stage9_incorporate import ledger as LEDGER9      # noqa: E402  (#682: the stage-9 outcome log — what the write did, or why it didn't)
 
 
+def _auto_escalate(did, entering=True):
+    if not entering:
+        return
+    try:
+        S5F.compose_zero_yield(None, district_id=did, actor="auto:stage5")
+    except Exception as exc:
+        print(f"[warn] 5->1 draft for {did} failed: {exc}; retry from the zero-yield queue")
+
+
 def _refresh_filtered(con, district_id: str) -> None:
     """Event-driven: a label/split change updates this district's filtered.json projection (REQ-094).
     Best-effort — the precious label/split is already committed + JSON-backed, and filtered.json is a
@@ -342,6 +351,7 @@ async def save_label(rec_key: str, payload: dict):
         # Every upsert below (representative or member) could mask a missing backup row.
         if conflict := BS.label_backup_conflict(con, paths.guard_tracked_backup(LABELS_JSON)):
             raise HTTPException(409, conflict)
+        was_blocked = S5F.can_enter_zero_yield(rec["district_id"])
         # Cluster cascade: labeling the REPRESENTATIVE applies the same label to its (unsplit)
         # members, so a near-dup cluster is labeled once. Split members already have cluster_id
         # cleared, so they're naturally excluded. Member facets drop the rep-specific page-range
@@ -387,6 +397,7 @@ async def save_label(rec_key: str, payload: dict):
         # so it survives DB loss with zero action from the user (no reliance on remembering).
         BS.export_labels(con, LABELS_JSON)
         _refresh_filtered(con, rec["district_id"])   # label event -> refresh filtered.json
+    _auto_escalate(rec["district_id"], was_blocked)
     return {"ok": True, "cascaded": cascaded}
 
 
@@ -432,6 +443,7 @@ async def reset_labels(payload: dict):
         # rowcount = the meaningful resets (rows that actually carried a label).
         if conflict := BS.label_backup_conflict(con, paths.guard_tracked_backup(LABELS_JSON)):
             raise HTTPException(409, conflict)
+        was_blocked = S5F.can_enter_zero_yield(did)
         n_meaningful = BS.reset_labels_bulk(con, keys, ts)
         BS.recompute_labeled_topology(con, did)
         BS.recompute_attention(con, did)
@@ -443,6 +455,7 @@ async def reset_labels(payload: dict):
         con.commit()   # persist before exporting, so the JSON backup only reflects committed state
         BS.export_labels(con, LABELS_JSON)   # evicts the now-unlabeled rows from the tracked backup
         _refresh_filtered(con, did)
+    _auto_escalate(did, was_blocked)
     return {"ok": True, "district_id": did, "scope": scope, "reset": int(n_meaningful), "records": len(keys)}
 
 
@@ -461,6 +474,7 @@ async def split_record(rec_key: str):
         # Precious, durable override first (survives re-ingest + DB wipe via the JSON backup).
         con.execute(text("INSERT INTO cluster_split (rec_key, created_at) VALUES (:rk,:ts) "
                          "ON CONFLICT (rec_key) DO NOTHING"), {"rk": rec_key, "ts": ts})
+        was_blocked = S5F.can_enter_zero_yield(rec["district_id"])
         cid = rec["cluster_id"]
         if cid:
             # Split-out record + collapse-to-singleton below become SINGLETONS: their duplicate_of
@@ -490,6 +504,7 @@ async def split_record(rec_key: str):
         con.commit()   # persist before exporting, so the JSON backup only reflects committed state
         BS.export_splits(con, CLUSTER_SPLITS_JSON)
         _refresh_filtered(con, rec["district_id"])   # split changes the canonical set -> refresh filtered.json
+    _auto_escalate(rec["district_id"], was_blocked)
     return {"ok": True}
 
 
@@ -2059,6 +2074,8 @@ def _ingest_stage5_if_complete(batch: dict, on_event) -> None:
         DS.save(registry)
         on_event("stage5_ingested", {"batch_id": batch["batch_id"], "n_districts": summary["n_districts"],
                                      "n_records": summary["n_records"], "n_send": summary["n_send"]})
+        for did in summary["districts"]:
+            _auto_escalate(did)
     except Exception as e:
         # The ingest SUCCEEDED — only the progression bookkeeping failed. Say exactly that.
         on_event("stage5_bookkeeping_failed", {"batch_id": batch["batch_id"], "error": str(e)[:200]})
@@ -3806,6 +3823,26 @@ async def extract_compose_followup(payload: dict):
     return out
 
 
+@app.get("/api/stage5/zero-yield")
+def filter_zero_yield():
+    with gdb.session_scope() as s:
+        return S5F.zero_yield_queue(s)
+
+
+@app.post("/api/stage5/zero-yield")
+def escalate_zero_yield(district_ids: list[str], actor: str):
+    results = {}
+    for did in dict.fromkeys(district_ids):
+        try:
+            out = S5F.compose_zero_yield(None, district_id=did, actor=actor)
+            issues = out.get("ineligible") or out.get("flagged") or out.get("skipped")
+            outcome = "Draft at gate@1" if out.get("batch_id") else "No draft created"
+            results[did] = out.get("reason") or out.get("status") or (issues[0]["reason"] if issues else outcome)
+        except Exception as exc:
+            results[did] = str(exc)
+    return results
+
+
 @app.post("/api/filter/{batch_id}/compose-zero-yield")
 async def filter_compose_zero_yield(batch_id: str, payload: dict):
     """#164 PR 3b — the 5->1 back-edge (governance §11d): evaluate the batch's included districts
@@ -3815,7 +3852,7 @@ async def filter_compose_zero_yield(batch_id: str, payload: dict):
     (geo would blank the scoping domain and #229-refuse everything); geo is only for domain-less
     districts (rung'd: 0 geo rounds -> standard, 1 -> widened, exhausted -> manual flag).
     NEVER auto-flows — escalation batches are individually gate@1'd. `dry_run` previews.
-    Fuller gate@5 surfacing of this composer is #518's remainder."""
+    District entry and the standing queue live at gate@5 (#917)."""
     payload = payload or {}
     try:
         out = S5F.compose_zero_yield(batch_id, actor=payload.get("actor", "ian"),

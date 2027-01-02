@@ -175,10 +175,13 @@ def test_completion_triggers_stage5_ingest(client, monkeypatch):
     (BS.ingest_batch) and emits a stage5_ingested event — the lag-avoidance handoff."""
     from infrastructure.acquisition.process_governance import server
     calls = _stub_stage5(monkeypatch, resolved=1, total=1)
+    escalations = []
+    monkeypatch.setattr(server.S5F, "compose_zero_yield", lambda bid, **kw: escalations.append(kw))
     assert client.post(f"/api/process/{BID}/run", json={"actor": "ian"}).status_code == 200
     job = _wait_done(server, BID)
     assert job and job["state"] == "done"
     assert calls.get("ids") == ["ZZPRCA"]                                   # ingest_batch called for this batch
+    assert escalations == [{"district_id": "ZZPRCA", "actor": "auto:stage5"}]
     assert any(e["kind"] == "stage5_ingested" for e in job["events"])       # event surfaced to the feed
 
 
