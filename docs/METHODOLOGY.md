@@ -75,7 +75,7 @@ See the scope formulas under [Staff Count](#2-staff-count-multiple-scopes) and [
 
 #### 1. Daily Instructional Minutes
 
-**Definition**: The actual or statutory instructional time per day. When sourced from bell schedules, this is **gross / bell-to-bell** minutes (last-bell end − first-bell start), **not** net of lunch/passing/recess — see the Collection approach section and `docs/TERMINOLOGY.md`. Net minutes is a deferred future enhancement.
+**Definition**: The actual or statutory instructional time per day. When sourced from bell schedules, this is **gross / bell-to-bell** minutes (last-bell end − first-bell start), **not** net of lunch/passing/recess — see the Collection approach section and `docs/TERMINOLOGY.md`. Net minutes is not being pursued (decided 2027-01-02, #129): too few elementary schools publish the deductions; it may be revisited for secondary schools.
 
 **Sources**:
 1. **Primary (Phase 1.5+)**: Actual bell schedules from district/school websites (gross bell-to-bell)
@@ -1300,7 +1300,7 @@ Collect actual instructional time data from the top 3 largest districts in each 
 The current approach is **search-led discovery + tiered capture + cheap-cloud council extraction** (see `docs/ACQUISITION_PIPELINE.md`), with human collection only for districts the pipeline can't reach. The earlier local-first Crawlee+Ollama design and the manual-vs-automated district-count tiering were both retired (Jan 2026 / June 2026 respectively).
 
 - **Automated:** domain-scoped search finds per-school (or hub) schedule pages, Playwright captures them (text layer → screenshot/OCR fallback), and a council of cheap cloud models extracts **first-bell start and last-bell end** times per band. **The metric is GROSS daily instructional minutes (end − start), bell-to-bell — lunch/passing/recess are NOT subtracted.** Models extract per-school rows; the modal band value is computed deterministically. Confidence tracks source quality (`high` / `medium` / `low`).
-  - **Why gross, not net (decided June 2026):** gross needs only two numbers nearly every schedule states plainly, which sharply improves extraction accuracy; the existing ground truth is itself gross; and assumed deductions add fake precision. Gross **overstates** instructional time by ~30–60 min/day (and inconsistently, since some districts publish lunch and some don't), so it is reported and labeled as **gross / bell-to-bell** — a transparent, defensible step up from statutory minimums. **Net minutes (with real lunch/passing/recess deductions) is a deferred future enhancement.**
+  - **Why gross, not net (decided June 2026):** gross needs only two numbers nearly every schedule states plainly, which sharply improves extraction accuracy; the existing ground truth is itself gross; and assumed deductions add fake precision. Gross **overstates** instructional time by ~30–60 min/day (and inconsistently, since some districts publish lunch and some don't), so it is reported and labeled as **gross / bell-to-bell** — a transparent, defensible step up from statutory minimums. **Net minutes (with real lunch/passing/recess deductions) is not being pursued (decided 2027-01-02, #129):** the evidence indicates too few elementary schools publish lunch, passing and recess times readily enough to deduct them. It may be revisited for secondary (middle and high) schools.
 - **Manual follow-up:** districts blocked (Cloudflare/WAF) or not covered by the pipeline are queued for offline research.
 
 **Security & Ethics Protocol**:

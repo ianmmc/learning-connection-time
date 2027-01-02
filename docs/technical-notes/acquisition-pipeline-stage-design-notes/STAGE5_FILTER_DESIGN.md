@@ -203,7 +203,10 @@ fingerprint changes for practically every record on the first re-ingest after th
 preview-to-freeze and handoff identity see it; the gate@8 closing-argument fingerprint does not). It also now
 follows the CCD vintage: bumping `NCES_YEAR` (or replacing that year's school file) changes every record's
 fingerprint at the next ingest.
-Whether the fact belongs in the fingerprint basis at all is an open decision, not settled here.
+**Decided (Ian, 2027-01-02, #1294): the fact stays inside the fingerprint basis.** The standing rule prefers a
+false 'stale' to a false 'fresh', so a record whose coverage changes reads as changed; the accepted cost is
+that every record reads as changed after the first re-ingest and after each new CCD vintage. Stored size:
+about 10.7 MB added to `signals_json` corpus-wide, the largest record gaining about 60 KB.
 
 **New in V2 (from data we already capture — no re-capture needed):**
 - **`footer_times` / `header_times`** — time positions found in the segment reps (fixes §2a-1; feeds `lf_footer_hours`).
