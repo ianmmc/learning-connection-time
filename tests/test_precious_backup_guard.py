@@ -44,6 +44,9 @@ def test_guard_passes_explicit_test_paths_through(tmp_path):
 
 def test_guard_is_inert_outside_pytest(monkeypatch):
     monkeypatch.delenv("PYTEST_CURRENT_TEST", raising=False)
+    # Isolate the pytest guard from the independent non-canonical DB guard (#822).
+    monkeypatch.delenv("GOVERNANCE_DATABASE_URL", raising=False)
+    monkeypatch.setenv("GOVERNANCE_DB_NAME", "governance")
     assert paths.guard_tracked_backup(paths.STATUS_FILE) == paths.STATUS_FILE
 
 
