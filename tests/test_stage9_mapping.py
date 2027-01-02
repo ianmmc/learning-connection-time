@@ -155,13 +155,15 @@ def test_frozen_override_cannot_hide_behind_valid_council_times():
         MAP.plan_writes(ca)
 
 
-@pytest.mark.parametrize("start", ["08:00", "8:00", "08:00:15"])
-def test_clean_hand_add_keeps_fingerprint_and_clocks(start):
+# Hand-added times are part of the fingerprint since #1416, so each start has its own value.
+@pytest.mark.parametrize("start,fp", [("08:00", "a02e371488312bda"), ("8:00", "dadd05cadb66cf0b"),
+                                      ("08:00:15", "13a94be274ce73a6")])
+def test_clean_hand_add_keeps_fingerprint_and_clocks(start, fp):
     ca = CA.build_closing_argument(
         "D", merged_accepted=[], merged_unresolved=[], nces_total=1, nces_by_level={}, schools_by_band={},
         human_added=[dict(band="high", school="North", start_time=start, end_time="15:00")])
     assert "invalid_clocks" not in ca["negative_space"]
-    assert CA.fingerprint(ca) == "27c229aefb98e67c"  # measured before #1349
+    assert CA.fingerprint(ca) == fp  # measured on main after #1416 and #1349
     w, = MAP.plan_writes(ca)
     assert (w.start_time, w.end_time, w.minutes) == (start, "15:00", 420)
 
