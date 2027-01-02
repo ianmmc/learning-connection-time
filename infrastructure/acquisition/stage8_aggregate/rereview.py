@@ -128,6 +128,8 @@ def _schools(band_obj) -> dict:
     does, not lowercased identity keys."""
     out = {}
     for s in (band_obj or {}).get("schools") or []:
+        if s.get("excluded"):
+            continue
         raw = (s.get("school") or "").strip()
         key = SM.norm_school(raw)
         if key:
@@ -135,12 +137,19 @@ def _schools(band_obj) -> dict:
     return out
 
 
+def _superseded_basis(band):
+    # A rediscovery changes the signed evidence, not the voting roster. Compare only
+    # what the approval hashes, never volatile evidence or extraction ids.
+    return CA.school_basis(s for s in band.get("schools") or []
+                           if (s.get("excluded") or {}).get("superseded_by"))
+
+
 def delta_against_decision(frozen: dict, live: dict) -> dict:
     """PURE. What CHANGED between the picture a human approved and the picture now:
 
         {"moved": bool,
          "bands": {band: {approved_gross, live_gross, moved,
-                          schools_added: [...], schools_removed: [...],
+                          schools_added: [...], schools_removed: [...], supersession_changed,
                           n_approved_schools, n_live_schools}}}
 
     A re-review must present a DELTA, not a from-scratch re-adjudication (the falsifier: a district
@@ -167,10 +176,12 @@ def delta_against_decision(frozen: dict, live: dict) -> dict:
         # "moved" is about the DETERMINATION and its basis: a changed value, or a changed set of
         # schools under an unchanged value (the same number resting on different evidence is still a
         # thing the human signed off on and should see).
-        moved = bool(approved_gross != live_gross or added or removed)
+        supersession_changed = _superseded_basis(fz) != _superseded_basis(lv)
+        moved = bool(approved_gross != live_gross or added or removed or supersession_changed)
         moved_any = moved_any or moved
         bands[b] = {"approved_gross": approved_gross, "live_gross": live_gross, "moved": moved,
                     "schools_added": added, "schools_removed": removed,
+                    "supersession_changed": supersession_changed,
                     "n_approved_schools": len(fz_s), "n_live_schools": len(lv_s)}
     return {"moved": moved_any, "bands": bands}
 
@@ -213,7 +224,8 @@ def main():
                 print(f"  {b:12} approved={x['approved_gross']} live={x['live_gross']} "
                       f"schools {x['n_approved_schools']}->{x['n_live_schools']}"
                       + (f" +{x['schools_added']}" if x["schools_added"] else "")
-                      + (f" -{x['schools_removed']}" if x["schools_removed"] else ""))
+                      + (f" -{x['schools_removed']}" if x["schools_removed"] else "")
+                      + (" [superseded council evidence changed]" if x["supersession_changed"] else ""))
 
 
 if __name__ == "__main__":

@@ -22,26 +22,54 @@ The four human-supervision gates each get a hook:
     accrues from day one without anything to agree/disagree with (the #108 instrument-before-you-can-
     measure lesson).
 """
+import json
+
 from infrastructure.acquisition.common import calibration as CAL
 from infrastructure.acquisition.stage5_filter import release as REL
-from infrastructure.acquisition.stage5_filter.build_signals import TARGET_LABELS, NONTARGET_PRIMARIES
+from infrastructure.acquisition.stage5_filter.build_signals import (
+    NONTARGET_PRIMARIES, TARGET_LABELS, TIER_RANK,
+)
 
-# The record's tier IS auto's recommendation for an unlabeled record (release.decide's tier gate,
-# release.py): A → send (accept), B/C → hold (escalate → agreed=None, the human-in-the-loop region),
-# D → reject. This is what the human's label is being compared against. EXCEPTION (#241): a tier-A record
-# whose content_school_year is pre-2017-18 is auto-HELD by decide()'s validity floor, so auto = escalate
-# there, not accept — see gate5_label_record (a code review caught this table drifting from decide()).
-_TIER_TO_AUTO = {"A": "accept", "B": "escalate", "C": "escalate", "D": "reject"}
+# Vocabulary translation only (release_core decision -> calibration auto_recommendation);
+# the release rule itself lives solely in release.release_core (#1149).
+_DECISION_TO_AUTO = {"send": "accept", "hold": "escalate", "reject": "reject"}
+
+
+def _reject_json_constant(token: str):
+    raise ValueError(f"invalid JSON constant in signals_json: {token}")
+
+
+def _validate_sendable_rep(value):
+    """Validate has_sendable_rep: None (absent/null) keeps the legacy fallback; bool is exact;
+    any other present non-null value raises ValueError so calibration is skipped (#1149)."""
+    if value is None or isinstance(value, bool):
+        return value
+    raise ValueError(f"has_sendable_rep must be boolean or null, got {type(value).__name__}")
+
+
+def decode_gate5_signals(signals_json) -> tuple:
+    """Decode calibration inputs (content_school_year, has_sendable_rep) from raw signals_json text.
+    SQL NULL (None) keeps the legacy fallback; empty/malformed text, non-JSON constants (NaN/Infinity),
+    non-object JSON, or a present non-null non-boolean has_sendable_rep raise ValueError so the caller
+    can skip calibration without discarding the human label (#1149)."""
+    if signals_json is None:
+        return None, None
+    sig = (json.loads(signals_json, parse_constant=_reject_json_constant)
+           if isinstance(signals_json, str) else signals_json)
+    if not isinstance(sig, dict):
+        raise ValueError(f"signals_json must be a JSON object, got {type(sig).__name__}")
+    return sig.get("content_school_year"), _validate_sendable_rep(sig.get("has_sendable_rep"))
 
 
 def gate5_label_record(*, rec_key, district_id, tier, sort_score, primary_label, status,
-                       state=None, batch_type=None, created_at, content_school_year=None):
+                       state=None, batch_type=None, created_at, content_school_year=None,
+                       has_sendable_rep=None):
     """A calibration record for a gate@5 human label — or None when there is no CONFIDENT terminal
     decision to log: any status other than "labeled" (WHITELIST, #218 review — the console's "unsure"
     status means 'reviewed but couldn't decide' and can arrive with a stale primary_label still checked;
     a hedge must never enter the corpus as a confident decision), a missing primary_label, or an
     off-vocabulary label. The proxy is the combiner's continuous `sort_score`; `agreed` is computed by
-    calibration.agreement against the tier-derived auto recommendation.
+    calibration.agreement against the auto recommendation from `release.release_core`.
 
     CASCADE INVARIANT (#218 review, decided): a label that cascades to cluster members logs exactly ONE
     calibration row — the representative the human actually looked at. Members are near-duplicates of the
@@ -55,11 +83,17 @@ def gate5_label_record(*, rec_key, district_id, tier, sort_score, primary_label,
         human = "reject"
     else:
         return None                      # an off-axis label is not a clean accept/reject data point
-    # #241: a tier-A record auto-HELD by the validity floor is escalate (human-in-the-loop), not accept —
-    # mirror decide()'s floor via its single source of truth so this signal never records a false disagreement.
-    auto = _TIER_TO_AUTO.get(tier)
-    if tier == "A" and REL.pre_validity_floor(content_school_year):
-        auto = "escalate"
+    parsed_rep = _validate_sendable_rep(has_sendable_rep)
+    # #1149: derive auto from release.release_core (the one Python release rule) rather than a
+    # second tier table. Missing or unrecognized tiers stay "no recommendation" (None) rather than
+    # falling into release_core's unknown-tier reject branch.
+    if tier not in TIER_RANK:
+        auto = None
+    else:
+        decision, _ = REL.release_core(
+            None, False, tier, content_school_year,
+            True if parsed_rep is None else parsed_rep)
+        auto = _DECISION_TO_AUTO[decision]
     return CAL.build_record(
         "gate@5", rec_key, district_id=district_id, proxy_name="sort_score", proxy_value=sort_score,
         human_decision=human, auto_recommendation=auto,

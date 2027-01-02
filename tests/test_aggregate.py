@@ -12,6 +12,8 @@ council extractor when it exists. The CODE-side half (Python computes gross = en
 per-band MODE; the model never does) is live and tested below (TestGross, TestMode).
 """
 
+import pytest
+
 from infrastructure.acquisition.stage8_aggregate import aggregate as A  # noqa: E402
 
 
@@ -952,6 +954,83 @@ class TestRosterAnchoredConsensus:
         assert acc[0]["school"] == "lincoln west"
         assert acc[0]["identity"]["rule"] == "ambiguous"
         assert len(acc[0]["identity"]["candidates"]) == 2
+
+    def test_same_stem_roster_collision_cannot_agree_or_be_judged(self):
+        names = ["Lincoln High School", "Lincoln Academy"]
+        ctx = {"roster_recs": {"high": _recs((names[0], "H1"), (names[1], "H2"))}}
+        high, academy = [{"grade_level": "high", "school_name": name,
+                          "start_time": "08:00", "end_time": "15:00"} for name in names]
+        acc, pending = A.consensus_school_facts(
+            {GEM: [high], MIS: [academy]}, {"judge": [high]}, context=ctx)
+        assert not acc
+        assert len(pending) == 2
+        for row in pending:
+            assert row["school"] == "lincoln"
+            assert row["identity"]["rule"] == "ambiguous"
+            assert row["identity"]["candidates"] == sorted(names)
+            assert not A.judge_can_resolve(row)
+        assert {r["identity"]["raw_name"]: r["starts"] for r in pending} == {
+            names[0]: {GEM: "08:00"}, names[1]: {MIS: "08:00"}}
+
+    def test_collision_judge_cannot_supply_times_for_unique_acronym(self):
+        ctx = {"roster_recs": {"high": _recs(("Lincoln High School", "H1"),
+                                             ("Lincoln Academy", "H2"))}}
+        lhs = {"grade_level": "high", "school_name": "LHS",
+               "start_time": "08:00", "end_time": "15:00"}
+        academy = dict(lhs, school_name="Lincoln Academy", start_time="08:30", end_time="15:30")
+        votes = {GEM: [lhs], MIS: [academy]}
+        acc, pending = A.consensus_school_facts(votes, {"judge": [academy]}, context=ctx)
+        assert not acc and len(pending) == 2
+        acc, _ = A.consensus_school_facts(votes, {"judge": [lhs]}, context=ctx)
+        assert acc[0]["identity"]["school_id"] == "H1" and acc[0]["start"] == "08:00"
+
+    def test_grade_span_index_collision(self):
+        ctx = {"roster_recs": {"middle": _recs(("Lincoln K-8 School", "M1"),
+                                               ("Lincoln Middle School", "M2"))}}
+        row = {"grade_level": "middle", "school_name": "Lincoln Middle School",
+               "start_time": "08:00", "end_time": "15:00"}
+        acc, pending = A.consensus_school_facts(
+            {GEM: [row], MIS: [dict(row, school_name="Lincoln School")]}, context=ctx)
+        assert not acc and len(pending) == 2
+
+    def test_collision_keeps_case_and_spacing_variants_together(self):
+        ctx = {"roster_recs": {"high": _recs(("Lincoln High School", "H1"),
+                                             ("Lincoln Academy", "H2"))}}
+        row = {"grade_level": "high", "school_name": " Lincoln High School ",
+               "start_time": "08:00", "end_time": "15:00"}
+        acc, pending = A.consensus_school_facts(
+            {GEM: [row], MIS: [dict(row, school_name="lincoln  high school")]}, context=ctx)
+        assert not acc and len(pending) == 1
+        assert pending[0]["identity"]["raw_name"] == "Lincoln High School"
+        assert set(pending[0]["starts"]) == {GEM, MIS}
+
+    def test_brookwood_keeps_both_same_time_rows_from_one_voter(self):
+        names = ["Brookwood Middle School", "Brookwood Jr High School"]
+        ctx = {"roster_recs": {"middle": _recs((names[0], "M1"), (names[1], "M2"))}}
+        rows = [{"grade_level": "middle", "school_name": name,
+                 "start_time": "08:00", "end_time": "15:00"} for name in names]
+        acc, pending = A.consensus_school_facts({GEM: rows, MIS: rows[1:]}, context=ctx)
+        assert not acc
+        assert len(pending) == 2
+        assert {r["identity"]["raw_name"]: r["ends"] for r in pending} == {
+            names[0]: {GEM: "15:00"}, names[1]: {GEM: "15:00", MIS: "15:00"}}
+
+    @pytest.mark.parametrize("fields", [{}, {"identity_json": None}, {"identity_json": "{}"}])
+    def test_merge_collision_without_raw_name(self, fields):
+        row = dict(band="middle", school="brookwood", extraction_id=1, status="unresolved",
+                   method="ambiguous_school_name", **fields)
+        named = dict(row, identity_json='{"raw_name": "Brookwood Middle School"}')
+        assert A.merge_fact_runs([named, row, row]) == ([], [row, named])
+
+    def test_merge_preserves_latest_collision_siblings_but_not_over_acceptance(self):
+        import json
+        rows = [dict(band="middle", school="brookwood", extraction_id=2, status="unresolved",
+                     method="ambiguous_school_name", identity_json=json.dumps({"raw_name": name}))
+                for name in ("Brookwood Jr High School", "Brookwood Middle School")]
+        old = dict(rows[0], extraction_id=1, method="disagree")
+        assert A.merge_fact_runs([old, *reversed(rows)]) == ([], rows)
+        accepted = dict(old, status="accepted", method="council_agree")
+        assert A.merge_fact_runs([accepted, *rows]) == ([accepted], [])
 
     def test_p7_excluded_type_screened(self):
         """Rung 4: an unmatched preschool-program name routes to unresolved with the explicit
