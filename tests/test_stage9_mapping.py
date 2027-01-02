@@ -5,6 +5,8 @@ against production receipt shapes, not hand-rolled fixtures.
 """
 import json
 
+import pytest
+
 from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
 from infrastructure.acquisition.stage9_incorporate import mapping as MAP
 from infrastructure.acquisition.stage9_incorporate import provenance as P
@@ -59,6 +61,111 @@ def test_all_three_bands_written_faithfully():
     assert by_band["middle"].minutes == 430
     assert by_band["high"].minutes == 450
     assert all(w.method == "council_extraction" for w in writes)
+
+
+@pytest.mark.parametrize("excluded", [True, False])
+@pytest.mark.parametrize("override", [True, False])
+def test_only_representative_clocks_can_stop_a_write(excluded, override):
+    bad = _fact("high", "Old School", 420 if excluded else 390)
+    if override:
+        bad["human_determination"] = json.dumps({"start_time": "8:00 AM"})
+    else:
+        bad["start_time"] = "8:00 AM"
+    facts = [_fact("high", s, 420) for s in ("Oak", "Pine")] + [bad]
+    ca = CA.build_closing_argument(
+        "D", merged_accepted=facts, merged_unresolved=[], nces_total=3,
+        nces_by_level={"High": 3}, schools_by_band={},
+        exclusions=[dict(band="high", school="Old School", reason="closed")] if excluded else [])
+    w, = MAP.plan_writes(ca)
+    assert (w.start_time, w.end_time, w.minutes) == ("08:00", "15:00", 420)
+    assert bool(ca["negative_space"].get("invalid_clocks")) == (not excluded)
+
+
+def test_override_repairs_bad_council_clock_without_erasing_evidence():
+    fact = dict(_fact("high", "Oak", 420), start_time="8:00 AM",
+                human_determination=json.dumps({"start_time": "8:00:30"}))
+    ca = _ca(accepted=[fact], nces_by_level={"High": 1})
+    assert "invalid_clocks" not in ca["negative_space"]
+    assert ca["bands"]["high"]["schools"][0]["council_start_time"] == "8:00 AM"
+    w, = MAP.plan_writes(ca)
+    assert w.start_time == "8:00:30"
+
+
+@pytest.mark.parametrize("case", ["unapproved", "already", "force", "live", "frozen"])
+def test_incorporation_clock_gate(monkeypatch, case):
+    from contextlib import nullcontext
+    from infrastructure.acquisition.stage9_incorporate import incorporate as inc
+
+    live = _ca(accepted=[_fact("high", "Oak", 420)], nces_by_level={"High": 1})
+    frozen = json.loads(json.dumps(live))
+    if case in ("unapproved", "live"):
+        live["bands"]["high"]["start_time"] = "8:00 AM"
+    else:
+        frozen["bands"]["high"]["end_time"] = "3:00 PM"
+    previous = dict(fingerprint=CA.fingerprint(live), mapper=MAP.MAPPING_VERSION)
+    monkeypatch.setattr(inc, "_ensure_schemas", lambda: None)
+    monkeypatch.setattr(inc.gdb, "session_scope", nullcontext)
+    monkeypatch.setattr(inc.CA, "load_closing_argument", lambda *a, **kw: live)
+    monkeypatch.setattr(inc.APV, "decision_status", lambda *a, **kw: {
+        "is_approved": case != "unapproved", "decided": False})
+    monkeypatch.setattr(inc.APV, "latest_decision", lambda *a, **kw: {
+        "disposition": "approved", "approval_id": 1, "receipt_json": json.dumps(frozen)})
+    monkeypatch.setattr(inc, "_is_benchmark_receipt", lambda *a: False)
+    monkeypatch.setattr(inc.LEDGER, "latest_incorporation",
+                        lambda *a: previous if case in ("already", "force") else None)
+    if case in ("unapproved", "already"):
+        result = inc.incorporate_district("9999001")
+        assert result.status == ("not_eligible" if case == "unapproved" else "already_incorporated")
+    else:
+        with pytest.raises(ValueError, match="start_time.*8:00 AM" if case == "live" else "end_time.*3:00 PM"):
+            inc.incorporate_district("9999001", force=case == "force", dry_run=True)
+
+
+@pytest.mark.parametrize("field,value", [("start_time", "8:15 AM"), ("end_time", "25:00"),
+                                         ("end_time", "15:00:60"), ("start_time", "")])
+def test_bad_clock_is_not_a_missing_endpoint(field, value):
+    ca = _ca(accepted=[_fact("high", "oak", 420)], nces_by_level={"High": 1})
+    band = ca["bands"]["high"]
+    band.update(start_time=None, end_time=None)
+    for row in (band, band["schools"][0]):
+        old = row[field]
+        row[field] = value
+        with pytest.raises(ValueError) as exc:
+            MAP.plan_writes(ca)
+        assert field in str(exc.value) and repr(value) in str(exc.value)
+        row[field] = old
+    with pytest.raises(ValueError, match=field):
+        P.times_consistent(value if field == "start_time" else None,
+                           value if field == "end_time" else None, None)
+
+
+def test_rejected_hand_add_refused_even_without_a_band():
+    ca = CA.build_closing_argument(
+        "D", merged_accepted=[], merged_unresolved=[], nces_total=1, nces_by_level={}, schools_by_band={},
+        human_added=[dict(band="high", school="North", start_time="08:75", end_time="15:00")])
+    assert not ca["bands"]
+    with pytest.raises(ValueError, match="start_time.*08:75"):
+        MAP.plan_writes(ca)
+
+
+def test_frozen_override_cannot_hide_behind_valid_council_times():
+    ca = _ca(accepted=[_fact("high", "oak", 420)], nces_by_level={"High": 1})
+    ca["bands"]["high"]["schools"][0]["human_override"] = {"end_time": "3:00 PM"}
+    with pytest.raises(ValueError, match="end_time.*3:00 PM"):
+        MAP.plan_writes(ca)
+
+
+# Hand-added times are part of the fingerprint since #1416, so each start has its own value.
+@pytest.mark.parametrize("start,fp", [("08:00", "a02e371488312bda"), ("8:00", "dadd05cadb66cf0b"),
+                                      ("08:00:15", "13a94be274ce73a6")])
+def test_clean_hand_add_keeps_fingerprint_and_clocks(start, fp):
+    ca = CA.build_closing_argument(
+        "D", merged_accepted=[], merged_unresolved=[], nces_total=1, nces_by_level={}, schools_by_band={},
+        human_added=[dict(band="high", school="North", start_time=start, end_time="15:00")])
+    assert "invalid_clocks" not in ca["negative_space"]
+    assert CA.fingerprint(ca) == fp  # measured on main after #1416 and #1349
+    w, = MAP.plan_writes(ca)
+    assert (w.start_time, w.end_time, w.minutes) == (start, "15:00", 420)
 
 
 # ----------------------------- #627 frozen mean_tiebreak heal -----------------------------

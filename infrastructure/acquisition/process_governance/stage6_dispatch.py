@@ -12,6 +12,7 @@ from typing import NamedTuple
 
 from infrastructure.acquisition.common import benchmark as BM
 from infrastructure.acquisition.common import calibration as CAL
+from infrastructure.acquisition.common import catalog_prices as CP
 from infrastructure.acquisition.common import district_status as DS
 from infrastructure.acquisition.common import extraction_delta as XD
 from infrastructure.acquisition.common import paths
@@ -584,6 +585,13 @@ def record_dispatch(session, doc: dict, path, actor: str = "human", metas: dict 
     return hid
 
 
+def observe_dispatch_prices(session, doc, catalog):
+    entries, ids = CP.council_prices(catalog, doc["councils"])
+    if entries:
+        CP.warn(session, doc, entries, ids)
+        CP.record_prices(session, entries, ids, doc["created_at"])
+
+
 def dispatch_handoff(session, district_ids, created_by: str = "human", root=None,
                      councils=None, cost_model=None, overrides=None, verified_only=False,
                      dispatch_type=BM.DISPATCH_PRODUCTION, bundle=None, redo=False, catalog=None):
@@ -623,6 +631,7 @@ def dispatch_handoff(session, district_ids, created_by: str = "human", root=None
     doc = HND.freeze(package, councils, fingerprints, created_by=created_by, catalog_check=catalog_check)
     path = (Path(root) if root else HND.DEFAULT_ROOT) / HND.handoff_filename(doc)
     record_dispatch(session, doc, path, actor=created_by, metas=metas)
+    observe_dispatch_prices(session, doc, catalog)
     HND.write(doc, root=root)            # the immutable file LAST (commit-order: DB record, then disk)
     _stage6_capture_receipts(doc, path)  # REQ-164: per-district audit receipt pointing at the handoff
     # district_status.json refresh runs TRULY LAST (issue #39): only after the file write succeeded —
@@ -652,6 +661,7 @@ def _stage6_capture_receipts(doc: dict, handoff_path: Path) -> None:
             RCPT.write_receipt(did, "", "stage6_dispatch", {
                 "stage": 6, "stage_name": "dispatch", "checkpoint": "gate@6", "district_id": did,
                 "handoff_hash": hh,
+                **({"price_flags": doc["price_flags"]} if "price_flags" in doc else {}),
                 "authoritative": f"acquisition/handoffs/{handoff_path.name} + gov_db:handoff/extraction_request",
                 "handoff_file": handoff_path.name, "district": d})
         except Exception as e:  # noqa: BLE001 — the receipt is regenerable; never fail a dispatch

@@ -395,7 +395,8 @@ class TestHumanAddedFacts:
         # 3adba52c: same name in a different band must not change even the serialized receipt.
         assert hashlib.sha256(json.dumps(before).encode()).hexdigest() == (
             "8f30b1d38b10dbdc75122062621688ae943da863c76a193c8af941cf9bbb7885")
-        assert CA.fingerprint(before) == "89ea398496c2c197"
+        # Hand-added times are part of the fingerprint since #1416.
+        assert CA.fingerprint(before) == "1d0b129179a38c40"
 
         acc.append(dict(_fact("elementary", "Oak", 360), fact_id=17))
         after = CA.build_closing_argument("D", merged_accepted=acc, human_added=[ha], **self.KW)
@@ -1211,6 +1212,23 @@ class TestFingerprintGoldenHash:
     def test_minimal_receipt_hash_is_pinned(self):
         # a pre-#257-shaped receipt (no overrides/exclusions/adds/dispositions anywhere)
         assert CA.fingerprint(self.MINIMAL) == "cf510ff67758a6aa"
+
+    def test_council_and_band_times_do_not_change_the_pre_1416_hash(self):
+        for start, end in (("08:00", "14:00"), ("08:30", "14:30")):
+            times = {"start_time": start, "end_time": end}
+            school = {"school": "oak", "gross": 360, **times}
+            band = {"gross_minutes": 360, "schools": [school], **times}
+            assert CA.fingerprint({"bands": {"high": band}}) == "7dff86b189bcf0c3"
+
+    def test_hand_added_times_are_in_the_basis_and_untimed_hand_adds_are_not(self):
+        # #1416: an equal-duration shift of a HAND-ADDED schedule must move the hash; a hand-add
+        # stored without times must hash exactly as before the change (empty => absent).
+        ha = {"source_url": "https://example.invalid/a", "reason": "Published schedule"}
+        def fp(**times):
+            school = {"school": "oak", "gross": 360, "human_added": ha, **times}
+            return CA.fingerprint({"bands": {"high": {"gross_minutes": 360, "schools": [school]}}})
+        assert fp(start_time="08:00", end_time="14:00") != fp(start_time="08:30", end_time="14:30")
+        assert fp() == fp(start_time=None, end_time=None) == "4ef662d9f367eade"
 
     def test_fully_loaded_receipt_hash_is_pinned(self):
         # every human determination class populated — the forward shape

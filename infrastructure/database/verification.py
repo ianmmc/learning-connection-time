@@ -40,6 +40,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from infrastructure.database.models import BellSchedule, DataLineage, District
+from infrastructure.utilities.clock import hhmm_to_min
 
 
 def _utcnow() -> datetime:
@@ -664,10 +665,8 @@ VALID_GRADE_LEVELS = {
     'primary', 'intermediate', 'secondary', 'junior-high'  # Aliases
 }
 
-# Time format patterns: 12-hour with AM/PM, and 24-hour HH:MM (issue #66 —
-# the acquisition pipeline emits 24-hour times like '08:00' / '14:20')
+# Legacy enrichment review also reads 12-hour times.
 TIME_PATTERN = re.compile(r'^(\d{1,2}):(\d{2})\s*(AM|PM)$', re.IGNORECASE)
-TIME_24H_PATTERN = re.compile(r'^([01]?\d|2[0-3]):([0-5]\d)$')
 
 from infrastructure.database.school_year import (  # noqa: E402
     GROSS_MINUTES_MIN,
@@ -689,7 +688,7 @@ DURATION_CROSSCHECK_TOLERANCE_MIN = 15
 
 
 def _time_to_minutes(time_str: str) -> Optional[int]:
-    """Convert 'HH:MM AM/PM' or 24-hour 'HH:MM' to minutes from midnight.
+    """Convert 'H:MM AM/PM' or a canonical 24-hour clock to minutes from midnight.
 
     Non-string input is unparseable, not a crash (issue #460)."""
     if not isinstance(time_str, str):
@@ -709,12 +708,7 @@ def _time_to_minutes(time_str: str) -> Optional[int]:
 
         return hours * 60 + minutes
 
-    # 24-hour fallback (e.g. '08:00', '14:20')
-    match = TIME_24H_PATTERN.match(time_str)
-    if match:
-        return int(match.group(1)) * 60 + int(match.group(2))
-
-    return None
+    return hhmm_to_min(time_str)
 
 
 def validate_schedule_plausibility(schedule: Dict) -> Dict:
@@ -745,10 +739,10 @@ def validate_schedule_plausibility(schedule: Dict) -> Dict:
     end_minutes = _time_to_minutes(end_time) if end_time else None
 
     if start_time and start_minutes is None:
-        errors.append(f"Invalid start_time format: '{start_time}'. Expected HH:MM AM/PM or 24-hour HH:MM")
+        errors.append(f"Invalid start_time format: '{start_time}'. Expected H:MM AM/PM or 24-hour H:MM or H:MM:SS")
 
     if end_time and end_minutes is None:
-        errors.append(f"Invalid end_time format: '{end_time}'. Expected HH:MM AM/PM or 24-hour HH:MM")
+        errors.append(f"Invalid end_time format: '{end_time}'. Expected H:MM AM/PM or 24-hour H:MM or H:MM:SS")
 
     # 2. Validate grade level. A missing value gets its own clear error rather
     # than the confusing "Invalid grade_level: ''" the ''-default produced
