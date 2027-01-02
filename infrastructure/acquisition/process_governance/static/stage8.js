@@ -405,10 +405,9 @@
     pushFlag("combined-scope-facts", "Combined-scope facts (#253):", ns.combined_scope_facts,
       (m) => `${esc(m.school)} in ${esc(m.band)} (${esc(csKind(m.kind))}${csSource(m.source)}${(m.campuses || []).length ? `: ${m.campuses.map(esc).join(", ")}` : ""})${m.superseded_by ? " — superseded by human-added " + esc(m.superseded_by) : m.excluded ? " — already excluded" : ""}`,
       " — each group description counts as one school unless excluded or superseded.");
-    // #254: year-superseded facts — WHY the stale rows left the mode (both years, both grosses).
-    pushFlag("superseded-facts", "Year-superseded facts (#254):", ns.superseded_facts,
-      (f) => `${esc(f.school)} in ${esc(f.band)}: ${esc(f.school_year || "?")} @ ${esc(f.gross)} min superseded by ${esc((f.superseded_by || {}).school_year || "?")} @ ${esc((f.superseded_by || {}).gross)} min`,
-      " — a page stating a NEWER school year displaced these from the mode; they remain in the record.");
+    pushFlag("superseded-facts", "Superseded facts:", ns.superseded_facts,
+      (f) => `${esc(f.school)} in ${esc(f.band)}: ${esc(f.school_year || "?")} @ ${esc(f.gross)} min superseded by ${esc(f.superseded_by?.school || "?")} ${esc(f.superseded_by?.school_year || "?")} @ ${esc(f.superseded_by?.gross)} min`,
+      " — only the winning fact for each school counts toward the mode.");
     // #254: year-conflict flags — groups mixing year knowledge; source_file is a format HINT for
     // the reviewer, never an automatic rule (a live webpage can host stale facts — Santa Fe).
     pushFlag("year-conflicts", "School-year conflicts (#254):", ns.year_conflicts,

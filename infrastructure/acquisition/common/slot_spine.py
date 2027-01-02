@@ -5,7 +5,7 @@ ccd_sch — never frozen) crossed with the band's accepted facts, so coverage ga
 visible (unfilled slots), not post-hoc count arithmetic. PURE — no DB, no disk; the gate@8 approval
 receipt snapshots the projection at sign-off, which is where reproducibility lives.
 
-The join axis is `norm_school` on BOTH sides (facts are already keyed on it by the Stage-8 merge;
+Use the merge's resolved school_id when supplied, otherwise norm_school (facts carry names;
 roster slots carry raw NCES SCH_NAME) — one home, school_match.py, same as every detector.
 
 States: a slot is `filled` (exactly one fact confidently matches) or `unfilled`. A fact whose key
@@ -184,7 +184,9 @@ def project_slots(band_rosters, facts_by_band, *, assignments=None, intent_by_re
                 continue
 
             # 3) a human REJECT removes that candidate before the count decides anything
-            hits = [s for s in by_key.get(key, [])
+            sid = f.get("school_id") if isinstance(f, dict) else None
+            candidates = [by_id[sid]] if sid and sid in by_id else by_key.get(key, [])
+            hits = [s for s in candidates
                     if (s["school_id"] or "", key) not in reject_of]
             if len(hits) == 1:
                 s = hits[0]
@@ -208,8 +210,8 @@ def project_slots(band_rosters, facts_by_band, *, assignments=None, intent_by_re
                                        "intent_schools": intent.get(rk, []),
                                        "duplicate_of_slot": s["school_id"]})
                     continue
-                basis = ["exact_name"]
-                if len(by_key.get(key, [])) > 1:
+                basis = ["exact_name" if key == s["norm_key"] else "roster_identity"]
+                if len(candidates) > 1:
                     basis.append("disposition")                     # a reject broke the tie
                 _fill(s, key, name, basis)
             elif len(hits) > 1:

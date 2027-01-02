@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -3164,7 +3164,8 @@ requirements:
     acceptance_criteria:
       - "The extraction history is append-only (a run never deletes/updates a prior run's school_fact rows); the CUMULATIVE view is a pure, deterministic merge over that history — never a latest-run-only read"
       - "Merge rule, per (band, school): an ACCEPTED fact beats any unresolved in either run order (a scoped 7->6 retry that yields nothing cannot make an earlier solid extraction disappear from gate@7 or the band rollup)"
-      - "Among multiple ACCEPTED facts for the same (band, school): the EARLIEST run wins — follow-up rounds FILL gaps, they never silently overwrite; correcting a solid fact is a gate@8 human determination"
+      - "Within a band, use the uniquely resolved roster school ID, otherwise the current normalized name. Preserve ambiguous same-name diagnostics by spelling. Gate@7 detail and counts, gate@8 and Stage 9 use the same merge."
+      - "Among multiple ACCEPTED facts for that school, prefer non-benchmark provenance, then discard known older years (undated facts remain eligible), then take the EARLIEST run. Keep folded aliases visible as superseded; correcting a solid fact is a gate@8 human determination."
       - "Among UNRESOLVED-only facts: the LATEST run's diagnostic wins (freshest disagreement detail)"
       - "Every merged fact carries run provenance (extraction_id + handoff_hash) so a reviewer can trace which run produced it"
       - "Both gate@7 read surfaces obey the merge: the district detail (accepted/unresolved/bands) and the left-pane counts (n_accepted/n_unresolved = cumulative distinct (band,school), a pair counting unresolved only if NO run ever accepted it); the latest-run header (cost, handoff, timestamp) remains per-run telemetry"
@@ -3172,8 +3173,10 @@ requirements:
     tests:
       - tests/test_aggregate.py
       - tests/test_stage7_api.py
+      - tests/test_roster_fact_merge.py
+      - tests/test_stage7_persist.py::test_list_view_sql_matches_merge_fact_runs
     created: "2026-07-11T00:00:00Z"
-    updated: "2026-07-11T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Root cause (#232, found live in the #122 shakedown): gate@7's extract_district read ORDER BY extraction_id
       DESC LIMIT 1 and fed the band rollup only that run's school_fact rows, so Brownsville Ascend's scoped 7->6 vision
       retry (ext 806, 0 accepted) made its run-1 facts (ext 797, 7 accepted) vanish from the console and bands — the
@@ -3629,17 +3632,19 @@ requirements:
       - Deterministic code (parse_school_year) NEVER trusts the model's formatting — it re-parses defensively, requires a consecutive YYYY-YY pair, rejects COVID years and out-of-window years
       - Between two ACCEPTED facts for the same (band, school), a KNOWN more-recent year supersedes a KNOWN older one; this precedence applies ONLY between two known years
       - An unknown-year fact is NEVER treated as older than a known-year fact and is never auto-superseded on that basis alone — absence of a printed year is never evidence of staleness
-      - Superseded facts are kept (not dropped) and surfaced via negative_space.superseded_facts / detect_year_conflicts, with source_file as a human-facing format hint only, never an automatic rule
+      - Keep superseded facts in negative_space.superseded_facts with raw times and a flag and times for any stored human determination, never transferred to the winner. Group year conflicts by the REQ-122 merge key. Keep source_file as a human-facing format hint only, never an automatic rule.
       - Year/scope selection is set-wise and order-independent (not a pairwise fold over run order) — a known/unknown/extraction-order triangle cannot make the outcome depend on row order
     tests:
       - tests/test_aggregate.py::TestParseSchoolYear
       - tests/test_aggregate.py::TestMergeYearPrecedence
       - tests/test_aggregate.py::TestDetectYearConflicts
+      - tests/test_stage7_persist.py::test_alias_years_visible_in_supersession
+      - tests/test_roster_fact_merge.py::test_folded_override_is_visible_but_not_inherited
       - tests/test_aggregate.py::TestConsensusYearAndScope
       - tests/test_closing_argument.py::TestSchoolYearSurfaces
       - tests/test_stage6_requests.py::test_v3_prompts_forbid_year_inference_from_context
     created: "2026-07-15T00:00:00Z"
-    updated: "2026-07-15T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Decided 2026-07-14 (#254), closes the Santa Fe stale-page class. DELIBERATELY tied to REQ-054 —
       school_year/applies_to are the same 'models read, code computes/decides' invariant applied to a new
       field, and are exactly the kind of addition a future v4 prompt could silently violate. The
@@ -3710,9 +3715,9 @@ requirements:
     priority: must
     status: tested
     acceptance_criteria:
-      - The projection is a PURE function (common/slot_spine.py project_slots) over band_rosters_for_district's slot_recs (NCESSCH school_id, name, is_charter, span, per-placement source) and the band's included fact names; the join axis is norm_school on both sides — the single shared key (school_match.py), with charter_lookup's divergent private normalization consolidated onto it
+      - The projection is a PURE function (common/slot_spine.py project_slots) over band_rosters_for_district's slot_recs and included facts. For extracted facts use the REQ-122 resolved school_id within the band, falling back to norm_school. Keep the winning fact's own name for sampling and dispositions.
       - The spine is NEVER persisted — live from ccd_sch at every load; the gate@8 approval receipt (receipt_json) is the only frozen copy, and reproducibility lives there
-      - A fact whose key matches exactly one slot fills it (confidence matched, basis exact_name); a key colliding with >=2 slots attaches to every candidate as ambiguous and fills NONE (resolution is a human disposition, PR-B); a fact matching no slot is a FIRST-CLASS unmatched-extra (the roster is an overlay with an escape hatch, never a cage)
+      - A unique match fills one slot (basis exact_name or roster_identity for a resolved alias) and counts once in the sample. An ambiguous key fills NONE unless resolved under REQ-145; a fact matching no slot is a FIRST-CLASS unmatched-extra.
       - An excluded (#257) fact does not fill a slot; slots/slot_stats ride per band in the artifact and negative_space.unheard_slots names the per-band unheard count including bands with no accepted facts at all
       - fingerprint() excludes slots and drift — roster drift must NEVER stale an approval; the drift surface reports it instead
       - roster_drift diffs live slots against the LAST APPROVED receipt's slot list, keyed on school_id (rename-immune), reporting added / removed / band_moved; a pre-#499 receipt (no slots) reports None — the honest null; the receipt chain is the longitudinal band-membership record (derive-from-receipts, no change-log table)
@@ -3720,9 +3725,10 @@ requirements:
     tests:
       - tests/test_slot_spine.py
       - tests/test_closing_argument.py::TestSlotSpine499
+      - tests/test_roster_fact_merge.py::test_fold_preserves_distinct_sampled_ids
       - tests/test_stage8_api.py::test_stage8_console_carries_the_exclusion_ui_markers
     created: "2026-07-15T00:00:00Z"
-    updated: "2026-07-15T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "The first slice of #499's roster-template/spine (back-to-front build: Stage-8 slot view
       first). Slot rows carry is_charter (REQ-060 tag-never-exclude) — the school-grain charter
       surface #243/#244's Structure-C work can read. PR-B adds the SlotAssignment disposition table,
@@ -3736,7 +3742,7 @@ requirements:
     status: tested
     acceptance_criteria:
       - SlotAssignment is a precious district-grain table (survives re-extraction), keyed (district_id, band, roster_school_id, norm_school_fact), git-backed to slot_assignments.json; reason REQUIRED on every disposition; re-posting the key replaces
-      - "Resolution precedence in project_slots: human disposition > exact 1:1 name match > intent-tie-broken ambiguity > ambiguous-waits; assign binds the fact to the named slot; reject removes a candidate (a collapse to one survivor fills it with basis exact_name+disposition); confirm_extra creates a human-confirmed slot with roster_school_id \"\" and roster_source human_confirmed that COUNTS in the band denominator (Ian, 2026-07-15)"
+      - "Resolution precedence in project_slots: human disposition > unique roster identity or exact 1:1 name match > intent-tie-broken ambiguity > ambiguous-waits; assign binds the fact to the named slot; reject removes a candidate (a collapse to one survivor fills it with basis exact_name+disposition); confirm_extra creates a human-confirmed slot with roster_school_id \"\" and roster_source human_confirmed that COUNTS in the band denominator (Ian, 2026-07-15)"
       - "The Stage-2 discovery-intent prior (record.intended_schools_json joined via the fact's rec_key) resolves an ambiguity ONLY when exactly one candidate slot's raw roster name is in the fact's intent set; zero or several intent hits keep the ambiguity; intent alone never creates a match (a district-wide page discovered via one school's query covers many schools); extras carry intent_schools as displayed provenance; the regenerable record table absent degrades to name-only, never blocks"
       - Dispositions enter fingerprint() (negative_space.slot_assignments basis — an assign moves which slot a vote lands on, a confirm_extra moves the denominator; the #257 precedent); slot stats and roster drift stay excluded
       - "Orphan surfacing, never auto-deletion: an assign/reject whose roster_school_id vanished from the live roster flags slot_gone_from_roster; a confirm_extra whose school appears in a later ccd_sch vintage flags extra_now_in_roster (double-count risk); the console offers Retire (DELETE; history lives in the frozen receipts)"
@@ -3750,8 +3756,9 @@ requirements:
       - tests/test_closing_argument.py::TestSlotSpine499::test_contamination_sees_full_live_roster
       - tests/test_stage8_api.py::test_slot_assign_validation
       - tests/test_stage8_api.py::test_slot_assign_upserts_and_backs_up
+      - tests/test_roster_fact_merge.py::test_rejected_alias_cannot_refill_the_slot
     created: "2026-07-15T00:00:00Z"
-    updated: "2026-07-15T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "The second slice of #499 (PR-B). Ian's decisions (2026-07-15, plan review): confirm_extra
       adds +1 to the band denominator as human_confirmed; disposition verbs assign/reject/confirm_extra;
       the intent prior adopted as tie-breaker only (Ian's observation — the deterministic join

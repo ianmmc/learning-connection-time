@@ -2672,23 +2672,12 @@ IS_BENCHMARK_SQL = BM.IS_BENCHMARK_SQL
 IS_BENCHMARK_PROVENANCE_SQL = BM.IS_BENCHMARK_PROVENANCE_SQL
 
 
-# REQ-122 cumulative counts — the SQL twin of AGG.merge_fact_runs's accepted/unresolved rule ("a pair
-# counts unresolved only if NO run ever accepted it"). Module-level so tests can execute THIS text and
-# cross-check it against merge_fact_runs on shared fixture rows — the two must never drift.
-CUMULATIVE_FACT_COUNTS_SQL = """SELECT district_id,
-       COUNT(DISTINCT (band, school)) FILTER (WHERE status = 'accepted') AS n_accepted,
-       COUNT(DISTINCT (band, school, raw_name)) FILTER (WHERE status = 'unresolved') AS n_unresolved
-FROM (
-    SELECT f.district_id, f.band, f.school, f.status,
-           CASE WHEN f.method = 'ambiguous_school_name'
-                THEN CAST(f.identity_json AS json) ->> 'raw_name' END AS raw_name,
-           DENSE_RANK() OVER (PARTITION BY f.district_id, f.band, f.school
-                              ORDER BY (f.status = 'accepted') DESC, f.extraction_id DESC) AS priority
+# Presence only for queue eligibility; _cumulative_fact_counts replaces both placeholders.
+CUMULATIVE_FACT_COUNTS_SQL = """SELECT DISTINCT f.district_id, 1 AS n_accepted, 0 AS n_unresolved
     FROM school_fact f
     JOIN extraction fe ON fe.extraction_id = f.extraction_id
     WHERE fe.run_kind = 'production'
-) ranked WHERE priority = 1
-GROUP BY district_id"""
+      AND f.status = 'accepted'"""
 
 
 def _cumulative_fact_counts(con, district_ids: list[str]) -> dict[str, tuple[int, int]]:
@@ -2710,11 +2699,12 @@ def _cumulative_fact_counts(con, district_ids: list[str]) -> dict[str, tuple[int
         by_did.setdefault(r["district_id"], []).append(dict(r))
     out: dict[str, tuple[int, int]] = {}
     for did, dfacts in by_did.items():
-        accepted, unresolved = AGG.merge_fact_runs(AGG.order_unresolved_facts(dfacts))
         try:
             br = SS_SAMPLING.band_rosters_for_district(did)
         except Exception:
             br = None
+        accepted, unresolved = AGG.merge_fact_runs(
+            AGG.order_unresolved_facts(dfacts), roster_recs=SS_SAMPLING.roster_recs_of(br))
         kept_unresolved, _ = AGG.drop_already_accepted_unresolved(
             accepted, unresolved, SS_SAMPLING.roster_recs_of(br))
         out[did] = (len(accepted), len(kept_unresolved))
@@ -2864,16 +2854,20 @@ def extract_district(district_id: str):
             # a reviewer can trace); the pure merge picks the per-(band,school) winner (REQ-122).
             # f.fact_id and f.identity_json feed the #1220 unresolved-tie order + audit trail and
             # are projected out of the public accepted/unresolved lists below to keep row shapes
-            # stable. f.school_year is deliberately omitted to preserve gate@7's accepted merge inputs.
-            "SELECT f.fact_id, f.extraction_id, e.handoff_hash, f.band, f.school, f.status, "
+            # stable. Year, provenance and same-run ordering must agree with gate@8.
+            "SELECT f.fact_id, f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.school_year, "
             "f.start_time, f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, "
             "f.identity_json, f.rec_key, f.source_file FROM school_fact f "
             "JOIN extraction e ON e.extraction_id = f.extraction_id "
             "WHERE f.district_id = :d AND e.run_kind = 'production' "
-            "ORDER BY f.status, f.band, f.school, f.fact_id"),
+            "ORDER BY f.extraction_id, f.fact_id"),
             {"d": district_id}).mappings().all()
+        facts = [dict(f) for f in facts]
+        CA8.annotate_provenance(con, facts)
+        _br = CA8.live_band_rosters(district_id)
+        roster = SS_SAMPLING.roster_recs_of(_br)
         accepted, unresolved = AGG.merge_fact_runs(
-            AGG.order_unresolved_facts([dict(f) for f in facts]))
+            AGG.order_unresolved_facts(facts), roster_recs=roster, include_drop_candidates=True)
         agg = [{"band": a["band"], "school": a["school"], "gross": a["gross_minutes"],
                 "start": a["start_time"], "end": a["end_time"],
                 "models": json.loads(a["models_json"] or "[]"), "method": a["method"]}
@@ -2907,15 +2901,11 @@ def extract_district(district_id: str):
         # narrow subset here made gate@7 flag contamination gate@8 correctly suppresses when the
         # matching sibling school simply wasn't selected into the batch. CCD-absent degrades to
         # the Stage-1 subset (the pre-#499 behavior).
-        try:
-            _br = SS_SAMPLING.band_rosters_for_district(district_id)
-        except Exception:
-            _br = None
         # #1220 (V1 drop-only): drop stale unresolved rows whose roster identity is already accepted
         # in the same band, using the same pure helper as gate@8's closing argument.
         unresolved, dropped_unresolved = AGG.drop_already_accepted_unresolved(
             accepted, unresolved, SS_SAMPLING.roster_recs_of(_br))
-        _internal_fact_cols = ("fact_id", "identity_json")
+        _internal_fact_cols = ("fact_id", "identity_json", "school_year", "benchmark_provenance")
         accepted = [{k: v for k, v in a.items() if k not in _internal_fact_cols} for a in accepted]
         unresolved = [{k: v for k, v in u.items() if k not in _internal_fact_cols} for u in unresolved]
         for _b, _m in (_br or {}).items():
