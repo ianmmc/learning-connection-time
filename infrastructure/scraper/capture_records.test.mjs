@@ -112,11 +112,12 @@ test('seedFromPriorCaptures retryable-only mode: retryable failures retry, one-a
   assert.equal(district.seen.has('https://x.org/waf'), true);   // never re-hit (one-attempt)
 });
 
-test('seedFromPriorCaptures default mode is unchanged by the #116 param (any failed candidate retries)', () => {
+test('default redo carries one-attempt failures but still replaces ordinary failures (#1400)', () => {
   const district = { records: [], seen: new Set(), emergent: 0 };
-  const prior = [{ url: 'https://x.org/waf', ok: false, source: 'discovered', files: {}, err: 'security_block' }];
-  seedFromPriorCaptures(district, prior, new Set(['https://x.org/waf']));
-  assert.equal(district.records.length, 0);                    // #174 follow-up semantics preserved
+  const prior = ['security_block', 'security_block (district capture halted)', 'needs_oauth_reauth',
+    'binary_fetch_403'].map((err, i) => ({ url: 'https://x.org/' + i, ok: false, err }));
+  seedFromPriorCaptures(district, prior, new Set(prior.map(r => r.url)));
+  assert.deepEqual(district.records, prior.slice(0, 3));
 });
 
 test('#117 pins: the per-task journal is appended per record, renamed aside at start, deleted after the manifest', () => {

@@ -24,6 +24,8 @@ from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import school_sampling as SS
 from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.common.school_match import norm_school as _norm
+from infrastructure.acquisition.common.school_match import resolve_school_identity
+from infrastructure.acquisition.common.timeutil import hhmm_to_min
 from infrastructure.acquisition.common import benchmark as BM
 from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
 
@@ -89,11 +91,14 @@ def _effective_times(f, ov):
     `ov` is the caller's already-parsed `_override(...)` result (or None). Returns
     {start, end, gross, error} — error ∈ (None, "override_unparseable", "override_implausible")."""
     ov = ov or {}
-    if not (ov.get("start_time") or ov.get("end_time")):
+    start, end = ov.get("start_time"), ov.get("end_time")
+    if start is None and end is None:
         return {"start": f.get("start_time"), "end": f.get("end_time"),
                 "gross": f.get("gross_minutes"), "error": None}
-    start = ov.get("start_time") or f.get("start_time")
-    end = ov.get("end_time") or f.get("end_time")
+    if start is None:
+        start = f.get("start_time")
+    if end is None:
+        end = f.get("end_time")
     gross, err = AGG.gross_from_times(start, end)
     if err:
         return {"start": f.get("start_time"), "end": f.get("end_time"),
@@ -130,6 +135,24 @@ def _council_evidence(evidence_json):
     }
 
 
+def live_band_rosters(district_id):
+    """Use the same missing-CCD fallback at hand-entry and aggregation."""
+    try:
+        return SS.band_rosters_for_district(district_id)
+    except Exception:
+        return None
+
+
+def school_key_for(band_rosters):
+    """#1337: resolve hand-add collisions on the same roster in either arrival order."""
+    roster = SS.roster_recs_of(band_rosters)
+
+    def key(band, school):
+        return band, resolve_school_identity(school, band, roster)[0]
+
+    return key
+
+
 def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                            nces_total, nces_by_level, schools_by_band,
                            evidence_by_reckey=None, capture_events=None, roster_names=None,
@@ -153,10 +176,10 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
       capture_events   : district-grain state_event stage-3 capture rows (list of {created_at, outcome}).
       roster_names     : flattened roster names for the contamination detector's keeper hint.
       band_rosters     : #253 — SS.band_rosters_for_district's live ccd_sch fillability roster
-          ({band: {total, by_source, schools}, "_unattributed": [...], "_year": ...}), or None when
+          ({band: {total, by_source, schools, slot_recs}, "_unattributed": [...], "_year": ...}), or None when
           the CCD files aren't on disk. When present it is the band DENOMINATOR (a KG-08
           'Elementary' K-8 counts toward middle — the Santa Fe 200%-coverage fix); when None the
-          old clean-LEVEL denominator stands, marked as such in the sampling provenance.
+          old clean-LEVEL denominator and all-fact sampling stand (matches unknown).
       exclusions       : #257 — the district's standing human band-exclusions, list of
           {band, school, reason, actor, created_at}. An excluded (band, school) is a fact whose
           OBSERVATION is correct but whose band membership is stale (the temporal grade-reconfiguration
@@ -196,10 +219,24 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # parsed override and its override-EFFECTIVE times, and everything downstream reads this one
     # structure. The (start, end, gross) fed to the MODE are the effective values (§2a.3, revised
     # 2026-07-13): a human correction to a school's times moves the band's mode, not just an annotation.
+    # Keep repair targets outside bands: a rejected entry may be its band's only fact.
+    invalid_clocks = []
+    excl_of = {(e["band"], _norm(e["school"])): e for e in (exclusions or [])}
     enriched = []
     for f in merged_accepted:
         ov = _override(f.get("human_determination"))
-        enriched.append((f, ov, _effective_times(f, ov)))
+        eff = _effective_times(f, ov)
+        enriched.append((f, ov, eff))
+        if (f["band"], _norm(f["school"])) in excl_of:
+            continue
+        # Only a successful correction supersedes a malformed council endpoint.
+        failed = eff["error"] == "override_unparseable"
+        if failed or any(t is not None and hhmm_to_min(t) is None for t in (eff["start"], eff["end"])):
+            invalid_clocks.append({
+                "kind": "override" if failed else "council", "band": f["band"],
+                "school": f["school"], "fact_id": f.get("fact_id"),
+                **{k: ov[k] if failed and ov.get(k) is not None else f.get(k)
+                   for k in ("start_time", "end_time")}})
 
     # Reshape to district_bands_from_facts' input shape (the server.py gate@7 twin) — one source of
     # truth for the per-band value, degenerate filter, and contamination flag.
@@ -213,8 +250,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # detectors: degenerate_school_facts #245, contamination #237). Applied exclusions are carried for
     # the receipt/render; a stored exclusion matching no current fact is dormant (kept in the DB, not
     # reported here — it re-applies automatically if a follow-up re-extracts that school).
-    excl_of = {(e["band"], _norm(e["school"])): e for e in (exclusions or [])}
-    included_agg = [r for r in agg if (r["band"], _norm(r["school"])) not in excl_of]
     applied_exclusions = sorted(
         ({**excl_of[(r["band"], _norm(r["school"]))], "school": r["school"]}
          for r in agg if (r["band"], _norm(r["school"])) in excl_of),
@@ -225,19 +260,43 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # the defensive re-derivation here mirrors _effective_times' posture (a legacy/hand-written row
     # that no longer parses is dropped from the mode, never silently trusted). An exclusion on the same
     # (band, school) beats the add — a struck school can't be re-injected by a stale hand-entry.
-    human_of = {}
+    school_key = school_key_for(band_rosters)
+    blocked = {school_key(e["band"], e["school"]) for e in (exclusions or [])}
+    by_identity = {}
     for ha in (human_added or []):
-        key = (ha["band"], _norm(ha["school"]))
-        if key in excl_of:
+        key = school_key(ha["band"], ha["school"])
+        if key in blocked:
             continue
         gross, err = AGG.gross_from_times(ha.get("start_time"), ha.get("end_time"))
         if err:
+            if err == "unparseable":
+                invalid_clocks.append({"kind": "hand-add", "band": ha["band"], "school": ha["school"],
+                                       "start_time": ha.get("start_time"), "end_time": ha.get("end_time")})
             continue
-        human_of[key] = ha
+        # #474 re-adding replaces, even when older rows predate alias-aware entry.
+        previous = by_identity.get(key)
+        if not previous or (ha.get("created_at") or "") > (previous[0].get("created_at") or ""):
+            by_identity[key] = ha, gross
+
+    # #1337: a later extraction can rediscover a hand-added school under a roster alias.
+    # Reuse the nonvoting row marker (also honored by Stage 9), NOT a standing exclusion:
+    # removing the hand-add must immediately restore the council vote.
+    if by_identity:
+        for r in agg:
+            key = (r["band"], _norm(r["school"]))
+            match = by_identity.get(school_key(r["band"], r["school"]))
+            if match and key not in excl_of:
+                ha, _ = match
+                excl_of[key] = {"reason": f"superseded by human-added {ha['school']}",
+                                "actor": ha.get("actor"), "superseded_by": ha["school"]}
+
+    included_agg = [r for r in agg if (r["band"], _norm(r["school"])) not in excl_of]
+    human_of = {}
+    for ha, gross in by_identity.values():
+        human_of[ha["band"], _norm(ha["school"])] = ha
         included_agg.append({"band": ha["band"], "school": ha["school"], "start": ha["start_time"],
                              "end": ha["end_time"], "gross": gross, "models": [],
                              "method": "human_added"})
-
     bands = AGG.district_bands_from_facts(included_agg)
     degenerate = AGG.degenerate_school_facts(agg)
     # The FULL live roster (Stage-1 roster_names is only the selected subset) — shared by the #237
@@ -268,8 +327,9 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                  "source": "name+council" if (m and council_scope) else
                            "council" if council_scope else "name"}
             cs_of[key] = m
-            combined_scope.append({**m, "band": r["band"],
-                                   "excluded": key in excl_of})
+            superseded = excl_of.get(key, {}).get("superseded_by")
+            combined_scope.append({**m, "band": r["band"], "excluded": key in excl_of and not superseded,
+                                   **({"superseded_by": superseded} if superseded else {})})
 
     # per-(band, normalized-school) lookup off the winning merged fact — the merge already deduped to
     # one winner per (band, norm_school), so this is 1:1 with bands' school entries. The evidence
@@ -294,7 +354,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     satisfied = set(bands.keys())
 
     out_bands = {}
-    raw_plurality = {}
     for band, b in bands.items():
         schools = []
         for sc in b["schools"]:
@@ -357,7 +416,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
         # clean-LEVEL count kept alongside for continuity and as the fallback when the CCD files
         # aren't on disk. The receipt carries the denominator's own provenance (design note §2c:
         # "if the denominator is wrong, every sufficiency statistic lies").
-        n_sampled = b["n_schools"]
         n_total_level = _band_denominator(band, nces_by_level)
         broster = (band_rosters or {}).get(band)
         if broster:
@@ -391,19 +449,13 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
             pool_ids = SS.stage1_pool_ids(schools_by_band).get(band) or set()
             n_outside_pool = sum(1 for r in broster.get("slot_recs", [])
                                  if str(r.get("school_id")) not in pool_ids)
-        raw_plu = SP.plurality_share(b["schools"])
-        raw_plurality[band] = raw_plu
         out_bands[band] = {
             "gross_minutes": b["gross_minutes"], "start_time": b["start_time"],
             "end_time": b["end_time"], "method": b["method"],
             "sampling": {
-                "n_sampled": n_sampled, "n_total": n_total,
+                "n_total": n_total,
                 "n_total_level_only": n_total_level,
                 "n_outside_pool": n_outside_pool,
-                "coverage": round(n_sampled / n_total, 3) if n_total else None,
-                # Rounded to 3 decimals for display and frozen-receipt stability; threshold
-                # comparisons below use the unrounded share in raw_plurality (#1341).
-                "plurality_share": round(raw_plu, 3) if raw_plu is not None else None,
                 "denominator": denom,
             },
             "schools": schools,
@@ -458,6 +510,36 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                                   intent_by_reckey=intent_by_reckey,
                                   band_facts=band_facts_in)
                  if band_rosters else {})
+    mode_stats = {}
+    for band, b in bands.items():
+        sample = b["schools"]
+        if band_rosters is not None:
+            # #1222: confirm_extra extends slot coverage, not the CCD sampling denominator.
+            matched = {s["match"]["norm_school_fact"]
+                       for s in slot_proj.get(band, {}).get("slots", [])
+                       if s["slot_state"] == "filled" and s["roster_source"] != "human_confirmed"}
+            sample = []
+            for sc in b["schools"]:
+                key = _norm(sc["school"])
+                if key in matched:
+                    # A conjunction or duplicate hand-add gets only one vote.
+                    matched.remove(key)
+                    sample.append(sc)
+        # A tie's mean is a fallback value no school has to run, so it keeps the largest group's
+        # share (Ian, 2027-01-02 on #1443); a real mode reports the support for that mode.
+        tied = b.get("method") == "mean_tiebreak"
+        raw_plu = (SP.plurality_share(b["schools"]) if tied
+                   else SP.plurality_share(sample, target_gross=b["gross_minutes"]))
+        sampling = out_bands[band]["sampling"]
+        n_total = sampling["n_total"]
+        # #1341: both decisions use the same unrounded support; only the receipt rounds.
+        mode_stats[band] = SP.with_all_votes(
+            {"n_sampled": len(sample), "plurality_share": raw_plu,
+             "gross_minutes": b["gross_minutes"]}, b["schools"])
+        sampling.update(n_sampled=len(sample),
+                        coverage=round(len(sample) / n_total, 3) if n_total else None,
+                        plurality_share=round(raw_plu, 3) if raw_plu is not None else None)
+
     slot_conflicts = []
     for band, p in slot_proj.items():
         if band in out_bands:
@@ -487,7 +569,8 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                         # Norm-key matching (page shorthand: live Santa Fe reads "Milagro").
                         if camp_base and s_["norm_key"] not in camp_base:
                             continue
-                        w = fact_of.get((band, mt["norm_school_fact"]))
+                        key = (band, mt["norm_school_fact"])
+                        w = None if key in human_of else fact_of.get(key)
                         d_gross = (w[2].get("gross") if w else None)
                         if d_gross is None:
                             # #474 (epic-#499 review round): a HAND-ADDED fact lives in
@@ -502,9 +585,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                         verdict = SP.resolve_slot_conflict(
                             {"gross": d_gross, "school": s_["roster_school"],
                              "school_year": (w[0].get("school_year") if w else None)},
-                            bf, out_bands[band]["sampling"] | {
-                                "plurality_share": raw_plurality[band],
-                                "gross_minutes": out_bands[band]["gross_minutes"]})
+                            bf, mode_stats[band])
                         slot_conflicts.append({
                             "band": band, "school": mt.get("school_display"),
                             "roster_school": s_["roster_school"],
@@ -574,10 +655,19 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
                               "gross": win.get("gross_minutes"),
                               "source_file": win.get("source_file")}})
 
+    # #1220 (V1 drop-only): keep merge_fact_runs unchanged (no V2 re-key, no accepted-fact folding);
+    # drop only unresolved rows whose live roster identity is already accepted in the same band, and
+    # keep the count + per-row audit trail in negative_space (and thus the frozen approval receipt).
+    unresolved_kept, dropped_unresolved = AGG.drop_already_accepted_unresolved(
+        merged_accepted, merged_unresolved, SS.roster_recs_of(band_rosters))
+
     # The negative space — the honest half of the closing argument (design note §2c.4): what we did
     # NOT resolve, so the picture never reads as "we covered everything."
     negative_space = {
-        "unresolved": merged_unresolved,
+        "unresolved": unresolved_kept,
+        "dropped_unresolved_count": len(dropped_unresolved),
+        "dropped_unresolved": dropped_unresolved,
+        **({"invalid_clocks": invalid_clocks} if invalid_clocks else {}),
         "contamination": contamination,
         "degenerate_school_facts": degenerate,
         # #257: every APPLIED human band-exclusion — the audit surface that survives even when the
@@ -618,8 +708,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # additional suppressor beside covered_bands (spend stops chasing a confident band).
     for band, ob in out_bands.items():
         st = dict((slot_proj.get(band) or {}).get("stats") or {})
-        st["n_sampled"] = ob["sampling"]["n_sampled"]
-        st["plurality_share"] = raw_plurality[band]
+        st.update(mode_stats[band])
         ob["satisfied"] = SP.band_satisfied(
             st, ob.get("band_fact"),
             [c for c in slot_conflicts if c.get("band") == band])
@@ -720,6 +809,32 @@ def min_band_coverage(ca):
     return min(covs) if covs else None
 
 
+def school_basis(rows):
+    """The signed school fields shared by approval and the supersession delta."""
+    def _ov(s):
+        ov = s.get("human_override")
+        if not ov:
+            return None
+        return (ov.get("start_time"), ov.get("end_time"), ov.get("reason") or ov.get("note"))
+
+    def _ex(s):
+        e = s.get("excluded")
+        return (e.get("reason"), e.get("actor")) if e else None
+
+    def _ha(s):
+        h = s.get("human_added")
+        if not h:
+            return None
+        citation = (h.get("source_url"), h.get("reason"))
+        # Equal-duration shifts change the hand-entered schedule. Preserve untimed receipts (REQ-147).
+        times = (s.get("start_time"), s.get("end_time"))
+        return citation + times if any(times) else citation
+
+    # String sorting avoids comparing None with tuples on tied school/gross pairs.
+    return sorted(((s.get("school"), s.get("gross"), _ov(s), _ex(s), _ha(s))
+                   for s in rows), key=str)
+
+
 def fingerprint(ca):
     """A stable content hash of a closing argument's DETERMINATION — the per-band value, the exact set
     of accepted schools it rests on, each school's human override, AND the applied band-exclusions
@@ -734,27 +849,10 @@ def fingerprint(ca):
     was signed off on."""
     import hashlib
 
-    def _ov(s):
-        ov = s.get("human_override")
-        if not ov:
-            return None
-        return (ov.get("start_time"), ov.get("end_time"), ov.get("reason") or ov.get("note"))
-
-    def _ex(s):
-        e = s.get("excluded")
-        return (e.get("reason"), e.get("actor")) if e else None
-
-    def _ha(s):
-        h = s.get("human_added")
-        return (h.get("source_url"), h.get("reason")) if h else None
-
     basis = []
     for band in sorted(ca.get("bands", {})):
         b = ca["bands"][band]
-        # key=str-of-tuple: determinism is all the sort needs, and it can't raise on a None-vs-tuple
-        # comparison if two entries ever tie on (school, gross)
-        schools = sorted(((s.get("school"), s.get("gross"), _ov(s), _ex(s), _ha(s))
-                          for s in b.get("schools", [])), key=str)
+        schools = school_basis(b.get("schools", []))
         basis.append((band, b.get("gross_minutes"), schools))
     exclusions = sorted(((e.get("band"), e.get("school"), e.get("reason"))
                          for e in ca.get("negative_space", {}).get("band_exclusions", [])), key=str)
@@ -771,6 +869,11 @@ def fingerprint(ca):
                           for a in ca.get("negative_space", {}).get("slot_assignments", [])), key=str)
     if assignments:
         basis.append(("__slot_assignments__", assignments))
+    # A rejected override can revert to the same gross. Sign the rejection itself,
+    # without changing a single clean approval's fingerprint.
+    invalid = ca.get("negative_space", {}).get("invalid_clocks")
+    if invalid:
+        basis.append(("__invalid_clocks__", sorted(json.dumps(r, sort_keys=True) for r in invalid)))
     return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
@@ -855,7 +958,8 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
         f["benchmark_provenance"] = f.get("rec_key") in injected
     # #254: with_superseded surfaces the year-superseded facts; the conflict detector runs on the
     # same raw cross-run rows (it needs group-level visibility the merged winners no longer carry).
-    accepted, unresolved, superseded = AGG.merge_fact_runs(facts, with_superseded=True)
+    accepted, unresolved, superseded = AGG.merge_fact_runs(
+        AGG.order_unresolved_facts(facts), with_superseded=True)
     year_conflicts = AGG.detect_year_conflicts(facts)
 
     # Handoffs in RUN-chronological order (earliest extraction_id that referenced each hash) — the same
@@ -932,10 +1036,7 @@ def load_closing_argument(session, district_id, *, record_drift_event=True):
     # #253: the LIVE band-serving denominator roster (Ian, 2026-07-14: derive from ccd_sch live,
     # never freeze — the approval receipt snapshots it at sign-off). None (missing CCD files) falls
     # back to the clean-LEVEL denominator inside the builder, marked as such in the provenance.
-    try:
-        band_rosters = SS.band_rosters_for_district(district_id)
-    except Exception:
-        band_rosters = None
+    band_rosters = live_band_rosters(district_id)
 
     # #499: the latest approval's frozen receipt — the roster-drift baseline (the last slot list a
     # human signed). Missing table / no approval / unparseable receipt all mean "no baseline".

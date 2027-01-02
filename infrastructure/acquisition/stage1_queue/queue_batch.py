@@ -107,7 +107,8 @@ def eligible_pool(year: str, registry: dict) -> tuple[dict, dict, list]:
 
 def stratified_pick(pool: dict, batch_id: str, n: int = 12, k: int = QUARTILES) -> list:
     """Enrollment quartiles (priority axis) + state tiebreak (secondary), seeded by batch_id."""
-    ordered = sorted(pool.keys(), key=lambda did: pool[did]["enrollment_k12"])
+    # Break enrollment ties by district ID so quartile boundaries never depend on dict insertion order (#1364).
+    ordered = sorted(pool.keys(), key=lambda did: (pool[did]["enrollment_k12"], did))
     total = len(ordered)
     if total == 0:
         return []
@@ -121,7 +122,8 @@ def stratified_pick(pool: dict, batch_id: str, n: int = 12, k: int = QUARTILES) 
     remaining_all = set(pool.keys())
 
     def take_one(candidate_set: set):
-        cands = list(candidate_set)
+        # Sort before shuffling so set iteration order (PYTHONHASHSEED) cannot alter the draw (#1364).
+        cands = sorted(candidate_set)
         if not cands:
             return None
         rng.shuffle(cands)

@@ -40,7 +40,7 @@ def _create_temp_schema(sess):
     for ddl in CI.CACHE_DDL:
         sess.execute(text(ddl.strip().replace("CREATE TABLE IF NOT EXISTS ", "CREATE TEMP TABLE ", 1)))
     sess.execute(text("CREATE TEMP TABLE label (rec_key text PRIMARY KEY, status text DEFAULT 'unlabeled', "
-                      "facets_json text)"))   # facets_json: read by the #109 human-page-range slice pass
+                      "facets_json text, has_primary boolean)"))
 
 
 def _seed(root, did, *, n_records=1):
@@ -78,12 +78,17 @@ def test_ingest_district_isolation(gov_session, tmp_path):
     _create_temp_schema(gov_session)
     a = _seed(tmp_path, "111", n_records=2)
     b = _seed(tmp_path, "222", n_records=1)
+    processed = b / "processed.json"
+    rows = json.loads(processed.read_text())
+    rows[0]["url"] += "/2016-17/schedule"
+    processed.write_text(json.dumps(rows))
     assert _ingest(gov_session, a) == "111"
     assert _record_count(gov_session, "111") == 2
     assert _ingest(gov_session, b) == "222"
     # B's ingest must not have disturbed A
     assert _record_count(gov_session, "111") == 2
     assert _record_count(gov_session, "222") == 1
+    assert gov_session.scalar(text("SELECT year_start FROM record WHERE district_id='222'")) == 2016
     assert gov_session.execute(text("SELECT COUNT(*) FROM district")).scalar() == 2
 
 
@@ -146,6 +151,54 @@ def ingest_db(gov_session, tmp_path, monkeypatch):
 def test_ingest_engine_disables_auto_prepare(ingest_db):
     with ingest_db.connect() as con:
         assert con.connection.driver_connection.prepare_threshold is None
+
+
+def test_concurrent_release_migration_commits_between_batches(ingest_db, tmp_path):
+    from sqlalchemy import event
+
+    with ingest_db.begin() as con:
+        CI.ensure_cache_schema(con)
+        BS.ensure_signal_schema(con)
+        con.execute(text("ALTER TABLE record DROP COLUMN year_start"))
+        con.execute(text("INSERT INTO record (rec_key, signals_json) "
+                         "SELECT i::text, :sig FROM generate_series(1, 1001) i"),
+                    {"sig": '{"content_school_year":"2016-17"}'})
+        con.execute(text("INSERT INTO label (rec_key) SELECT rec_key FROM record"))
+
+    ready = Barrier(2, timeout=5)
+    batches = {}
+    alters = []
+
+    @event.listens_for(ingest_db, "before_cursor_execute")
+    def observe(conn, cursor, statement, parameters, context, executemany):
+        if statement.startswith("ALTER TABLE record ADD COLUMN IF NOT EXISTS year_start"):
+            alters.append(statement)
+        if statement.startswith(("UPDATE record SET year_start", "UPDATE label SET has_primary")):
+            with cursor.connection.cursor() as probe:
+                probe.execute("SELECT txid_current(), EXISTS (SELECT FROM pg_locks "
+                              "WHERE pid=pg_backend_pid() AND mode='AccessExclusiveLock' "
+                              "AND relation IN ('record'::regclass, 'label'::regclass))")
+                xid, exclusive = probe.fetchone()
+            batches.setdefault(xid, []).append((statement.split()[1], exclusive,
+                                                len(parameters) if executemany else 1))
+
+    def start():
+        ready.wait()
+        BS.ingest_batch([], tmp_path, regenerate_filtered=False)
+
+    with ThreadPoolExecutor(2) as pool:
+        workers = [pool.submit(start) for _ in range(2)]
+        for worker in workers:
+            worker.result()
+    assert not any(exclusive for batch in batches.values() for _, exclusive, _ in batch)
+    assert len(alters) == 1
+    assert sum(n for batch in batches.values() for _, _, n in batch) == 2002
+    for batch in batches.values():
+        assert len({table for table, _, _ in batch}) == 1
+        assert sum(n for _, _, n in batch) <= 500
+    with ingest_db.begin() as con:
+        assert con.scalar(text("SELECT count(*) FROM record WHERE year_start=2016")) == 1001
+        assert con.scalar(text("SELECT count(*) FROM label WHERE NOT has_primary")) == 1001
 
 
 def test_negated_human_work(gov_session):

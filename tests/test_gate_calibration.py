@@ -5,14 +5,23 @@ drive each gate's REAL write path and assert a calibration_event row lands with 
 agreed/slice. gate@8 (approving the whole closing argument) wired 2026-07-14 — see REQ-126; its endpoint
 test is DB-free (the fake-session harness from test_stage8_api.py), not govdb, since the closing-argument
 assembly itself is monkeypatched exactly as test_stage8_api.py's own decision tests already do."""
+import itertools
+import json
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from infrastructure.acquisition.common import db as gdb
+from infrastructure.acquisition.common import school_sampling as SSAMP
 from infrastructure.acquisition.process_governance import gate_calibration as GCAL
 from infrastructure.acquisition.process_governance import server as SRV
 from infrastructure.acquisition.process_governance import stage6_dispatch as BR
+from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter import release as REL
+from infrastructure.acquisition.stage6_handoff import cost as COST6
+from infrastructure.acquisition.stage6_handoff import councils as C6
+from infrastructure.acquisition.stage6_handoff import handoff as HND
 from tests.test_stage7_api import _Con, _Result, _use
 
 _client = TestClient(SRV.app)
@@ -58,6 +67,137 @@ def test_gate5_tierA_pre_2017_floor_calibrates_as_escalate_not_accept():
     assert GCAL.gate5_label_record(rec_key="d:10", district_id="d", tier="A", sort_score=0.9,
                                    primary_label="school_bell_table", status="labeled",
                                    created_at="t")["auto_recommendation"] == "accept"
+
+
+def test_gate5_tierA_without_sendable_rep_calibrates_as_reject():
+    # #1149: release_core rejects a rep-less tier-A record, so a human target_absent label agrees
+    # instead of logging a false disagreement.
+    no_rep = GCAL.gate5_label_record(rec_key="d:11", district_id="d", tier="A", sort_score=0.9,
+                                     primary_label="target_absent", status="labeled",
+                                     created_at="t", has_sendable_rep=False)
+    assert no_rep["auto_recommendation"] == "reject" and no_rep["agreed"] is True
+    # target label on a rep-less tier-A record: auto rejected, human accepted -> disagreement
+    target = GCAL.gate5_label_record(rec_key="d:12", district_id="d", tier="A", sort_score=0.9,
+                                     primary_label="school_bell_table", status="labeled",
+                                     created_at="t", has_sendable_rep=False)
+    assert target["auto_recommendation"] == "reject" and target["agreed"] is False
+    # rep-less precedes the #241 validity floor in release_core: still reject, not escalate
+    stale_no_rep = GCAL.gate5_label_record(rec_key="d:13", district_id="d", tier="A", sort_score=0.9,
+                                           primary_label="target_absent", status="labeled",
+                                           created_at="t", content_school_year="2012-13",
+                                           has_sendable_rep=False)
+    assert stale_no_rep["auto_recommendation"] == "reject" and stale_no_rep["agreed"] is True
+
+
+def test_gate5_missing_and_unknown_tier_stays_no_recommendation():
+    # #1149: missing and unrecognized tiers must remain auto_recommendation=None
+    # (not release_core's unknown-tier reject).
+    for tier in (None, "", "X"):
+        for has_rep in (True, False):
+            r = GCAL.gate5_label_record(rec_key="d:14", district_id="d", tier=tier, sort_score=0.5,
+                                        primary_label="target_absent", status="labeled",
+                                        created_at="t", has_sendable_rep=has_rep)
+            assert r["auto_recommendation"] is None and r["agreed"] is None
+
+
+def test_gate5_strict_has_sendable_rep_parsing():
+    # #1149: SQL NULL, absent key, and JSON null keep the legacy fallback (None -> accept for tier A);
+    # only JSON true/false (Python bool) are valid values; present non-null non-booleans, empty/malformed
+    # JSON, non-object JSON, and non-standard JSON constants (NaN/Infinity) raise ValueError so callers
+    # skip calibration without discarding the human label.
+    assert GCAL.decode_gate5_signals(None) == (None, None)
+    assert GCAL.decode_gate5_signals("{}") == (None, None)
+    assert GCAL.decode_gate5_signals(json.dumps({"has_sendable_rep": None})) == (None, None)
+    assert GCAL.decode_gate5_signals(json.dumps({"has_sendable_rep": True})) == (None, True)
+    assert GCAL.decode_gate5_signals(json.dumps({"has_sendable_rep": False})) == (None, False)
+    rec_null = GCAL.gate5_label_record(rec_key="d:s", district_id="d", tier="A", sort_score=0.9,
+                                       primary_label="target_absent", status="labeled",
+                                       created_at="t", has_sendable_rep=None)
+    assert rec_null["auto_recommendation"] == "accept" and rec_null["agreed"] is False
+    for bad in ("garbage", "false", "true", 0, 1, [], {}):
+        with pytest.raises(ValueError):
+            GCAL.decode_gate5_signals(json.dumps({"has_sendable_rep": bad}))
+        for tier in ("A", "X"):
+            with pytest.raises(ValueError):
+                GCAL.gate5_label_record(rec_key="d:s", district_id="d", tier=tier, sort_score=0.9,
+                                        primary_label="target_absent", status="labeled",
+                                        created_at="t", has_sendable_rep=bad)
+    for broken in ("", "   ", "{", "[1, 2]", "123", '{"has_sendable_rep": NaN}', '{"score": Infinity}'):
+        with pytest.raises(ValueError):
+            GCAL.decode_gate5_signals(broken)
+
+
+def test_gate5_delegates_to_release_core_with_no_second_tier_table(monkeypatch):
+    # #1149: no private tier table in gate_calibration; auto recommendation comes from release_core.
+    assert not hasattr(GCAL, "_TIER_TO_AUTO")
+    seen = []
+    real = REL.release_core
+
+    def spy(*args, **kwargs):
+        seen.append(args)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(GCAL.REL, "release_core", spy)
+    to_auto = {"send": "accept", "hold": "escalate", "reject": "reject"}
+    expected_calls = []
+    for tier, csy, has_rep in itertools.product(("A", "B", "C", "D"), (None, "2012-13", "2024-25"), (True, False)):
+        expected_calls.append((None, False, tier, csy, has_rep))
+        rec = GCAL.gate5_label_record(rec_key="d:p", district_id="d", tier=tier, sort_score=0.5,
+                                      primary_label="target_absent", status="labeled",
+                                      created_at="t", content_school_year=csy, has_sendable_rep=has_rep)
+        expected = to_auto[real(None, False, tier, csy, has_rep)[0]]
+        assert rec["auto_recommendation"] == expected, (tier, csy, has_rep)
+    assert seen == expected_calls
+
+
+def test_ingest_carries_has_sendable_rep_in_signals_json(monkeypatch, tmp_path):
+    # #1149: Stage-5 ingest stores has_sendable_rep in signals_json using release.best_send so
+    # save_label needs no second DB read.
+    monkeypatch.setattr(BS, "ingest_cross_stage_cache", lambda *a, **k: None)
+    monkeypatch.setattr(BS, "delete_district_signal_rows", lambda *a, **k: None)
+    monkeypatch.setattr(BS, "load_candidates", lambda ddir: {})
+    monkeypatch.setattr(BS, "HARVEST_SLICES_DIR", tmp_path / "slices")
+    monkeypatch.setattr(SSAMP, "band_rosters_for_district",
+                        lambda did, year=None: {b: {"slot_recs": []} for b in ("elementary", "middle", "high")})
+
+    class _FakeRes:
+        def fetchall(self):
+            return []
+
+    class _FakeSess:
+        def __init__(self):
+            self.rows = []
+
+        def execute(self, stmt, params=None):
+            if str(stmt).startswith("INSERT INTO record"):
+                self.rows.append(params)
+            return _FakeRes()
+
+    def _run_ingest(name, *, usable_text, chrome_only=False):
+        did = "9911490"
+        ddir = tmp_path / name / f"{did}_d"
+        rdir = ddir / "captures" / "h0"
+        rdir.mkdir(parents=True)
+        (ddir / "discovery.json").write_text(json.dumps(
+            {"district_id": did, "name": "D", "state": "AK", "schools": []}))
+        body = "Bell schedule 8:00 AM - 3:00 PM " * 10
+        (rdir / "page.txt").write_text(body)
+        if chrome_only:
+            (rdir / "page.header.txt").write_text(body)
+        (ddir / "captures.json").write_text(json.dumps(
+            [{"hash": "h0", "url": "http://d.org/a", "ok": True, "kind": "html", "files": {"txt": "page.txt"}}]))
+        (ddir / "processed.json").write_text(json.dumps(
+            [{"hash": "h0", "url": "http://d.org/a", "usable": usable_text,
+              "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": len(body),
+                         "n_times": 20, "usable": usable_text}]}]))
+        sess = _FakeSess()
+        BS.ingest_district(sess, ddir, splits=set(), batches={}, nces={})
+        (row,) = sess.rows
+        return json.loads(row["signals_json"])
+
+    assert _run_ingest("with_rep", usable_text=True)["has_sendable_rep"] is True
+    assert _run_ingest("unusable_only", usable_text=False)["has_sendable_rep"] is False
+    assert _run_ingest("chrome_only", usable_text=False, chrome_only=True)["has_sendable_rep"] is False
 
 
 def test_gate5_returns_none_when_there_is_no_terminal_decision():
@@ -171,8 +311,10 @@ ZZ = "ZZCAL"
 
 def _cleanup(con):
     con.execute(text("DELETE FROM calibration_event WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
+    con.execute(text("DELETE FROM representation WHERE rec_key LIKE :p"), {"p": f"{ZZ}%"})
     con.execute(text("DELETE FROM label WHERE rec_key LIKE :p"), {"p": f"{ZZ}%"})
     con.execute(text("DELETE FROM record WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
+    con.execute(text("DELETE FROM district_target WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
     con.execute(text("DELETE FROM district WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
     con.execute(text("DELETE FROM extraction_request WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
     con.execute(text("DELETE FROM extraction WHERE district_id LIKE :p"), {"p": f"{ZZ}%"})
@@ -219,6 +361,249 @@ def test_gate5_label_writes_a_calibration_row(client):
     assert row["gate"] == "gate@5" and row["proxy_name"] == "sort_score" and row["proxy_value"] == 0.11
     assert row["human_decision"] == "accept" and row["auto_recommendation"] == "reject"
     assert row["agreed"] is False and row["state"] == "WI"
+
+
+@pytest.mark.integration
+@pytest.mark.govdb
+def test_gate5_label_uses_stored_has_sendable_rep_and_preserves_missing_tier(client):
+    # #1149 end-to-end through /api/label/{rec_key}: rep-less tier A logs auto='reject' (agreeing
+    # with target_absent), sendable/pre-reingest tier A stays 'accept', and missing tier stays None.
+    did = ZZ + "R"
+    cases = [
+        (f"{did}:no_rep", "A", json.dumps({"has_sendable_rep": False}), "reject", True),
+        (f"{did}:has_rep", "A", json.dumps({"has_sendable_rep": True}), "accept", False),
+        (f"{did}:legacy", "A", json.dumps({}), "accept", False),
+        (f"{did}:no_tier", None, json.dumps({"has_sendable_rep": False}), None, None),
+    ]
+    with gdb.session_scope() as con:
+        con.execute(text("INSERT INTO district (district_id, name, state) VALUES (:d,'ZZ','WI')"), {"d": did})
+        for rk, tier, sig_json, _, _ in cases:
+            con.execute(text("""INSERT INTO record (rec_key, district_id, url, tier, sort_score,
+                signals_json, is_cluster_rep) VALUES (:rk,:d,'http://z',:t,0.9,:sj,1)"""),
+                {"rk": rk, "d": did, "t": tier, "sj": sig_json})
+            con.execute(text("INSERT INTO label (rec_key, status) VALUES (:rk,'unlabeled')"), {"rk": rk})
+    for rk, _, _, exp_auto, exp_agreed in cases:
+        r = client.post(f"/api/label/{rk}", json={"primary_label": "target_absent", "status": "labeled"})
+        assert r.status_code == 200
+        with gdb.session_scope() as con:
+            row = con.execute(text(
+                "SELECT auto_recommendation, agreed FROM calibration_event WHERE item_id = :rk"),
+                {"rk": rk}).mappings().one()
+        assert row["auto_recommendation"] == exp_auto and row["agreed"] is exp_agreed, rk
+
+
+@pytest.mark.integration
+@pytest.mark.govdb
+def test_gate5_label_survives_pure_calibration_exception(client, monkeypatch, capsys):
+    # #1149: a failure in the pure calibration-building step must never roll back a new label
+    # or an edit to a previously labeled row; omit the event and surface a diagnostic instead.
+    did = ZZ + "E"
+    rk_new, rk_edit = f"{did}:new", f"{did}:edit"
+    with gdb.session_scope() as con:
+        con.execute(text("INSERT INTO district (district_id, name, state) VALUES (:d,'ZZ','WI')"), {"d": did})
+        for rk in (rk_new, rk_edit):
+            con.execute(text("""INSERT INTO record (rec_key, district_id, url, tier, sort_score,
+                signals_json, is_cluster_rep) VALUES (:rk,:d,'http://z','A',0.9,:sj,1)"""),
+                {"rk": rk, "d": did, "sj": json.dumps({"has_sendable_rep": False})})
+        con.execute(text("INSERT INTO label (rec_key, status) VALUES (:rk,'unlabeled')"), {"rk": rk_new})
+        con.execute(text("""INSERT INTO label (rec_key, primary_label, note, status)
+            VALUES (:rk,'school_bell_table','before','labeled')"""), {"rk": rk_edit})
+
+    def _boom(*args, **kwargs):
+        raise RuntimeError("cal")
+
+    monkeypatch.setattr(GCAL.REL, "release_core", _boom)
+    no_raise_client = TestClient(SRV.app, raise_server_exceptions=False)
+
+    r1 = no_raise_client.post(f"/api/label/{rk_new}",
+                              json={"primary_label": "target_absent", "status": "labeled"})
+    r2 = no_raise_client.post(f"/api/label/{rk_edit}",
+                              json={"primary_label": "target_absent", "note": "after", "status": "labeled"})
+    assert r1.status_code == 200 and r2.status_code == 200
+    out = capsys.readouterr().out
+    assert "[gate5-cal]" in out and rk_new in out and rk_edit in out
+
+    with gdb.session_scope() as con:
+        l1 = con.execute(text("SELECT status, primary_label FROM label WHERE rec_key=:rk"),
+                         {"rk": rk_new}).fetchone()
+        l2 = con.execute(text("SELECT status, primary_label, note FROM label WHERE rec_key=:rk"),
+                         {"rk": rk_edit}).fetchone()
+        n_cal = con.execute(text("SELECT COUNT(*) FROM calibration_event WHERE district_id=:d"),
+                            {"d": did}).scalar()
+    assert l1 == ("labeled", "target_absent")
+    assert l2 == ("labeled", "target_absent", "after")
+    assert n_cal == 0
+
+
+@pytest.mark.integration
+@pytest.mark.govdb
+def test_gate5_label_handles_malformed_signals_invalid_flag_and_unknown_tier(client, capsys):
+    # #1149: malformed/empty signals_json, NaN constants, and present non-null non-bool has_sendable_rep
+    # must keep the label, record NO calibration event, and log a diagnostic; SQL NULL, absent key ({}),
+    # and JSON null keep the legacy fallback; unknown tier stays unscored.
+    did = ZZ + "M"
+    skip_rows = [
+        (f"{did}:badjson", "A", "{"),
+        (f"{did}:empty", "A", ""),
+        (f"{did}:nan", "A", '{"has_sendable_rep": NaN}'),
+        (f"{did}:garbage", "A", json.dumps({"has_sendable_rep": "garbage"})),
+        (f"{did}:strfalse", "A", json.dumps({"has_sendable_rep": "false"})),
+        (f"{did}:intzero", "A", json.dumps({"has_sendable_rep": 0})),
+    ]
+    fallback_rows = [
+        (f"{did}:sqlnull", "A", None, "accept", False),
+        (f"{did}:legacy", "A", "{}", "accept", False),
+        (f"{did}:nullflag", "A", json.dumps({"has_sendable_rep": None}), "accept", False),
+        (f"{did}:tierx", "X", "{}", None, None),
+    ]
+    with gdb.session_scope() as con:
+        con.execute(text("INSERT INTO district (district_id, name, state) VALUES (:d,'ZZ','WI')"), {"d": did})
+        for rk, tier, sj in [(r[0], r[1], r[2]) for r in skip_rows] + [(r[0], r[1], r[2]) for r in fallback_rows]:
+            con.execute(text("""INSERT INTO record (rec_key, district_id, url, tier, sort_score,
+                signals_json, is_cluster_rep) VALUES (:rk,:d,'http://z',:t,0.9,:sj,1)"""),
+                {"rk": rk, "d": did, "t": tier, "sj": sj})
+            con.execute(text("INSERT INTO label (rec_key, status) VALUES (:rk,'unlabeled')"), {"rk": rk})
+
+    no_raise_client = TestClient(SRV.app, raise_server_exceptions=False)
+    for rk, _, _ in skip_rows:
+        r = no_raise_client.post(f"/api/label/{rk}",
+                                 json={"primary_label": "target_absent", "status": "labeled"})
+        assert r.status_code == 200, rk
+    out = capsys.readouterr().out
+    for rk, _, _ in skip_rows:
+        assert "[gate5-cal]" in out and rk in out, rk
+
+    for rk, _, _, _, _ in fallback_rows:
+        r = no_raise_client.post(f"/api/label/{rk}",
+                                 json={"primary_label": "target_absent", "status": "labeled"})
+        assert r.status_code == 200, rk
+
+    with gdb.session_scope() as con:
+        for rk, _, _ in skip_rows:
+            lbl = con.execute(text("SELECT status, primary_label FROM label WHERE rec_key=:rk"),
+                              {"rk": rk}).fetchone()
+            n_cal = con.execute(text("SELECT COUNT(*) FROM calibration_event WHERE item_id=:rk"),
+                                {"rk": rk}).scalar()
+            assert lbl == ("labeled", "target_absent") and n_cal == 0, rk
+        for rk, _, _, exp_auto, exp_agreed in fallback_rows:
+            ev = con.execute(text("SELECT auto_recommendation, agreed FROM calibration_event WHERE item_id=:rk"),
+                             {"rk": rk}).mappings().one()
+            assert ev["auto_recommendation"] == exp_auto and ev["agreed"] is exp_agreed, rk
+
+
+@pytest.mark.integration
+@pytest.mark.govdb
+def test_has_sendable_rep_preserves_release_fingerprint_and_handoff_hash(client, monkeypatch, tmp_path):
+    # #1149: adding has_sendable_rep to signals_json must NOT change the release data fingerprint or
+    # frozen handoff hash for unchanged input; a real content change must still move both.
+    monkeypatch.setattr(BS, "ingest_cross_stage_cache", lambda *a, **k: None)
+    monkeypatch.setattr(BS, "load_candidates", lambda ddir: {})
+    monkeypatch.setattr(BS, "HARVEST_SLICES_DIR", tmp_path / "slices")
+    monkeypatch.setattr(SSAMP, "band_rosters_for_district",
+                        lambda did, year=None: {b: {"slot_recs": []} for b in ("elementary", "middle", "high")})
+
+    did = ZZ + "F"
+    ddir = tmp_path / f"{did}_d"
+    rdir = ddir / "captures" / "h0"
+    rdir.mkdir(parents=True)
+    (ddir / "discovery.json").write_text(json.dumps(
+        {"district_id": did, "name": "ZZ Fingerprint", "state": "AK", "schools": []}))
+    body = "Bell schedule 8:00 AM - 3:00 PM " * 10
+    (rdir / "page.txt").write_text(body)
+    (ddir / "captures.json").write_text(json.dumps(
+        [{"hash": "h0", "url": "http://d.org/a", "ok": True, "kind": "html", "files": {"txt": "page.txt"}}]))
+    (ddir / "processed.json").write_text(json.dumps(
+        [{"hash": "h0", "url": "http://d.org/a", "usable": True,
+          "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": len(body),
+                     "n_times": 20, "usable": True}]}]))
+
+    councils = C6.load_configs()
+    cost_model = COST6.load_cost_model()
+
+    # Initial ingest, then strip only has_sendable_rep to simulate a pre-#1149 legacy row.
+    with gdb.session_scope() as con:
+        BS.ingest_district(con, ddir, splits=set(), batches={}, nces={})
+        row = con.execute(text("SELECT rec_key, signals_json FROM record WHERE district_id=:d"),
+                          {"d": did}).mappings().one()
+        legacy_sig = json.loads(row["signals_json"])
+        assert legacy_sig.pop("has_sendable_rep") is True
+        con.execute(text("UPDATE record SET signals_json=:sj WHERE rec_key=:rk"),
+                    {"sj": json.dumps(legacy_sig), "rk": row["rec_key"]})
+        con.execute(text("UPDATE label SET primary_label='school_bell_table', note='keep', status='labeled' "
+                         "WHERE rec_key=:rk"), {"rk": row["rec_key"]})
+        con.commit()
+
+    def _measure():
+        with gdb.session_scope() as con:
+            fp = REL.district_fingerprints(con, did)
+            bundle = BR.release_bundle(con, [did], councils=councils, cost_model=cost_model)
+            frozen = HND.freeze(bundle.package, councils, {did: fp})
+            raw_sig = con.execute(text("SELECT signals_json FROM record WHERE district_id=:d"),
+                                  {"d": did}).scalar()
+        return fp, frozen["handoff_hash"], json.loads(raw_sig)
+
+    fp_legacy, hash_legacy, sig_legacy = _measure()
+    assert "has_sendable_rep" not in sig_legacy
+
+    # Re-ingest identical input: has_sendable_rep is now stored, but data fingerprint & handoff hash match.
+    with gdb.session_scope() as con:
+        BS.ingest_district(con, ddir, splits=set(), batches={}, nces={})
+        con.commit()
+    fp_reingest, hash_reingest, sig_reingest = _measure()
+    assert sig_reingest["has_sendable_rep"] is True
+    assert fp_reingest == fp_legacy
+    assert hash_reingest == hash_legacy
+
+    # Control: a real content change still moves both the release data fingerprint and frozen handoff hash.
+    changed_body = "2025-26 Elementary Bell Schedule 8:15 AM - 2:45 PM " * 12
+    (rdir / "page.txt").write_text(changed_body)
+    (ddir / "processed.json").write_text(json.dumps(
+        [{"hash": "h0", "url": "http://d.org/a", "usable": True,
+          "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": len(changed_body),
+                     "n_times": 24, "usable": True}]}]))
+    with gdb.session_scope() as con:
+        BS.ingest_district(con, ddir, splits=set(), batches={}, nces={})
+        con.commit()
+    fp_changed, hash_changed, _ = _measure()
+    assert fp_changed["data"] != fp_legacy["data"]
+    assert hash_changed != hash_legacy
+
+
+@pytest.mark.integration
+@pytest.mark.govdb
+def test_ingest_to_loader_has_sendable_rep_parity(client, monkeypatch, tmp_path):
+    # #1149: real PostgreSQL ingest -> load_district_records round-trip across unusable -> usable ->
+    # unusable re-ingests keeps stored signals_json['has_sendable_rep'] in parity with live best_send.
+    monkeypatch.setattr(BS, "ingest_cross_stage_cache", lambda *a, **k: None)
+    monkeypatch.setattr(BS, "load_candidates", lambda ddir: {})
+    monkeypatch.setattr(BS, "HARVEST_SLICES_DIR", tmp_path / "slices")
+    monkeypatch.setattr(SSAMP, "band_rosters_for_district",
+                        lambda did, year=None: {b: {"slot_recs": []} for b in ("elementary", "middle", "high")})
+
+    did = ZZ + "I"
+    ddir = tmp_path / f"{did}_d"
+    rdir = ddir / "captures" / "h0"
+    rdir.mkdir(parents=True)
+    (ddir / "discovery.json").write_text(json.dumps(
+        {"district_id": did, "name": "ZZ Ingest", "state": "AK", "schools": []}))
+    body = "Bell schedule 8:00 AM - 3:00 PM " * 10
+    (rdir / "page.txt").write_text(body)
+    (ddir / "captures.json").write_text(json.dumps(
+        [{"hash": "h0", "url": "http://d.org/a", "ok": True, "kind": "html", "files": {"txt": "page.txt"}}]))
+
+    for expected in (False, True, False):
+        (ddir / "processed.json").write_text(json.dumps(
+            [{"hash": "h0", "url": "http://d.org/a", "usable": expected,
+              "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": len(body),
+                         "n_times": 20, "usable": expected}]}]))
+        with gdb.session_scope() as con:
+            BS.ingest_district(con, ddir, splits=set(), batches={}, nces={})
+            con.commit()
+        with gdb.session_scope() as con:
+            (rec,) = REL.load_district_records(con, did)
+        live_sendable = bool(REL.best_send(rec["reps"], rec["signals"], {}))
+        assert rec["signals"]["has_sendable_rep"] is expected
+        assert live_sendable is expected
 
 
 @pytest.mark.integration

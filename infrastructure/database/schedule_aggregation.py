@@ -18,18 +18,7 @@ from __future__ import annotations
 from statistics import multimode
 from typing import Optional
 
-
-def _to_minutes(hhmm: str) -> Optional[int]:
-    if not hhmm or ":" not in str(hhmm):
-        return None
-    try:
-        h, m = str(hhmm).strip().split(":")[:2]
-        h, m = int(h), int(m)
-        if 0 <= h <= 23 and 0 <= m <= 59:
-            return h * 60 + m
-    except (ValueError, IndexError):
-        return None
-    return None
+from infrastructure.utilities.clock import hhmm_to_min as _to_minutes
 
 
 def compute_instructional_minutes(start: str, end: str,

@@ -20,6 +20,37 @@ def _ca(district_id="9999001", gross=420):
                                      nces_total=3, nces_by_level={"Elementary": 3}, schools_by_band={})
 
 
+@pytest.mark.parametrize("kind", ["override", "hand-add", "council"])
+def test_invalid_clock_stales_even_when_gross_did_not_move(gov_session, kind):
+    fact = dict(band="high", school="Oak", fact_id=71, start_time="08:00", end_time="15:00",
+                gross_minutes=420, method="council_agree")
+    hand = []
+    if kind == "override":
+        fact["human_determination"] = json.dumps({"start_time": "8:00 AM", "reason": "verified"})
+    elif kind == "council":
+        fact["start_time"] = "8:00 AM"
+    else:
+        hand.append(dict(band="middle", school="Elm", start_time="8:00 AM", end_time="15:00"))
+    live = CA.build_closing_argument("9999001", merged_accepted=[fact], merged_unresolved=[],
+                                     nces_total=2, nces_by_level={}, schools_by_band={}, human_added=hand)
+    assert list(live["bands"]) == ["high"]
+    assert live["bands"]["high"]["gross_minutes"] == 420
+    bad, = live["negative_space"]["invalid_clocks"]
+    assert bad["kind"] == kind and bad["start_time"] == "8:00 AM"
+    if kind != "hand-add":
+        assert bad["fact_id"] == 71
+    else:
+        assert (bad["band"], bad["school"]) == ("middle", "Elm")
+    # An old receipt had no rejection marker; all other fingerprint inputs are identical.
+    old = json.loads(json.dumps(live))
+    del old["negative_space"]["invalid_clocks"]
+    APV.record_decision(gov_session, old, disposition="approved")
+    status = APV.decision_status(gov_session, "9999001", current_fingerprint=CA.fingerprint(live))
+    assert status["is_stale"] and not status["is_approved"]
+    with pytest.raises(ValueError, match="Re-enter"):
+        APV.record_decision(gov_session, live, disposition="approved")
+
+
 def test_record_approval_writes_row_and_state_event(gov_session):
     gdb.init_precious_schema()
     s = gov_session
@@ -144,3 +175,59 @@ def test_gate8_receipt_payload_sent_back_carries_reason():
                                   fingerprint="fp-x")
     assert p["disposition"] == "sent_back" and p["reason"] == "middle band unresolved"
     assert p["bands"] == {}
+
+
+def test_dropped_unresolved_does_not_stale_approval_and_freezes_in_receipt(gov_session):
+    """#1220 (V1 drop-only): dropping an unresolved row whose roster identity is already accepted
+    never moves the fingerprint or stales an existing old-shape approval (with the same roster and
+    no new audit keys), and a newly recorded receipt freezes the lossless audit trail."""
+    import copy
+    gdb.init_precious_schema()
+    s = gov_session
+    roster = {
+        "elementary": {
+            "total": 2,
+            "schools": ["Founders Memorial School", "Other Elementary"],
+            "by_source": {"level_clean": 2},
+            "slot_recs": [
+                {"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"},
+                {"school_id": "S2", "name": "Other Elementary", "source": "level_clean"},
+            ],
+        },
+        "_year": "2024_25", "_unattributed": [], "_level_overrides": [],
+    }
+    acc = [{"band": "elementary", "school": "founders memorial", "gross_minutes": 400,
+            "start_time": "08:00", "end_time": "14:40", "models_json": "[]", "method": "consensus"}]
+    unres = [{"band": "elementary", "school": "fms", "status": "unresolved",
+              "method": "disagree", "detail_json": '{"starts": {"m1": "08:00"}}',
+              "extraction_id": 1, "fact_id": 10}]
+    # Live V1 closing argument drops "fms" and records it in negative_space
+    ca_after = CA.build_closing_argument(
+        "9999012", merged_accepted=acc, merged_unresolved=unres, nces_total=2,
+        nces_by_level={"Elementary": 2}, schools_by_band={}, band_rosters=roster)
+    assert ca_after["negative_space"]["dropped_unresolved_count"] == 1
+    assert ca_after["negative_space"]["unresolved"] == []
+
+    # Actual pre-V1 receipt shape with the SAME roster: "fms" still in unresolved, no audit keys.
+    ca_old_shape = copy.deepcopy(ca_after)
+    ca_old_shape["negative_space"]["unresolved"] = list(unres)
+    ca_old_shape["negative_space"].pop("dropped_unresolved_count")
+    ca_old_shape["negative_space"].pop("dropped_unresolved")
+    APV.record_decision(s, ca_old_shape, disposition="approved")
+    s.flush()
+
+    st = APV.decision_status(s, "9999012", current_fingerprint=CA.fingerprint(ca_after))
+    assert st["is_approved"] is True and st["is_stale"] is False
+
+    # Recording a decision on ca_after freezes the audit count, match rules, and lossless row.
+    APV.record_decision(s, ca_after, disposition="approved")
+    s.flush()
+    latest = APV.latest_decision(s, "9999012", with_receipt=True)
+    receipt = json.loads(latest["receipt_json"])
+    assert receipt["negative_space"]["unresolved"] == []
+    assert receipt["negative_space"]["dropped_unresolved_count"] == 1
+    entry = receipt["negative_space"]["dropped_unresolved"][0]
+    assert entry["roster_school_id"] == "S1"
+    assert entry["unresolved_match_rule"] == "acronym"
+    assert entry["accepted_match_rule"] == "exact"
+    assert entry["unresolved_row"]["detail_json"] == '{"starts": {"m1": "08:00"}}'

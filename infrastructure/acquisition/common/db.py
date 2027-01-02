@@ -116,6 +116,8 @@ def session_scope() -> Generator[Session, None, None]:
 # Keep additive-only; never drop/rename here. Backfills must be guarded so re-running is a no-op.
 _PRECIOUS_ALTERS = [
     "ALTER TABLE label ADD COLUMN IF NOT EXISTS facets_json text",   # REQ-114 (V2 facet questionnaire)
+    "ALTER TABLE label ADD COLUMN IF NOT EXISTS has_primary boolean DEFAULT NULL",
+    "ALTER TABLE label ADD COLUMN IF NOT EXISTS out_of_window boolean NOT NULL DEFAULT false",
     "ALTER TABLE extraction_request ADD COLUMN IF NOT EXISTS executed_ref text",   # REQ-118 (execution lineage)
     "ALTER TABLE extraction_request ADD COLUMN IF NOT EXISTS executed_at text",    # REQ-118 (execution lineage)
     "ALTER TABLE batch_district ADD COLUMN IF NOT EXISTS followup_json json",      # #161 (7->3 seed URLs)
@@ -198,6 +200,11 @@ _PRECIOUS_ALTERS = [
 ]
 
 
+# Advisory history is not a precious model or part of a rebuildable ingest cache.
+_PRICE_DDL = text("""CREATE TABLE IF NOT EXISTS catalog_price_observation (
+    id bigserial PRIMARY KEY, model_id text NOT NULL, prompt_price numeric NOT NULL,
+    completion_price numeric NOT NULL, observed_at timestamptz NOT NULL, source text NOT NULL)""")
+
 # Advisory-lock key for init_precious_schema (the issue number; nothing else in the repo uses one).
 _PRECIOUS_BOOTSTRAP_LOCK = 1241
 
@@ -216,12 +223,13 @@ def init_precious_schema() -> None:
     from infrastructure.acquisition.common import discovery_policy  # noqa: F401  (registers discovery_policy_event, #164)
     from infrastructure.acquisition.common import discovered_domain  # noqa: F401  (registers discovered_domain, #164)
     eng = get_engine()
-    Base.metadata.create_all(eng)
     with eng.begin() as con:
         # Two bootstraps racing on an OUTDATED DB must take turns: their backfills and later ALTERs hit
         # the same tables and deadlock. An advisory lock serializes them without touching any table.
         con.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PRECIOUS_BOOTSTRAP_LOCK})
+        Base.metadata.create_all(con)
         execute_ddl_if_needed(con, _PRECIOUS_ALTERS)
+        con.execute(_PRICE_DDL)
 
 
 # Single-action, unqualified forms only. Anything else (a second comma-separated action, a

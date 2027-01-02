@@ -12,6 +12,8 @@ council extractor when it exists. The CODE-side half (Python computes gross = en
 per-band MODE; the model never does) is live and tested below (TestGross, TestMode).
 """
 
+import pytest
+
 from infrastructure.acquisition.stage8_aggregate import aggregate as A  # noqa: E402
 
 
@@ -953,6 +955,83 @@ class TestRosterAnchoredConsensus:
         assert acc[0]["identity"]["rule"] == "ambiguous"
         assert len(acc[0]["identity"]["candidates"]) == 2
 
+    def test_same_stem_roster_collision_cannot_agree_or_be_judged(self):
+        names = ["Lincoln High School", "Lincoln Academy"]
+        ctx = {"roster_recs": {"high": _recs((names[0], "H1"), (names[1], "H2"))}}
+        high, academy = [{"grade_level": "high", "school_name": name,
+                          "start_time": "08:00", "end_time": "15:00"} for name in names]
+        acc, pending = A.consensus_school_facts(
+            {GEM: [high], MIS: [academy]}, {"judge": [high]}, context=ctx)
+        assert not acc
+        assert len(pending) == 2
+        for row in pending:
+            assert row["school"] == "lincoln"
+            assert row["identity"]["rule"] == "ambiguous"
+            assert row["identity"]["candidates"] == sorted(names)
+            assert not A.judge_can_resolve(row)
+        assert {r["identity"]["raw_name"]: r["starts"] for r in pending} == {
+            names[0]: {GEM: "08:00"}, names[1]: {MIS: "08:00"}}
+
+    def test_collision_judge_cannot_supply_times_for_unique_acronym(self):
+        ctx = {"roster_recs": {"high": _recs(("Lincoln High School", "H1"),
+                                             ("Lincoln Academy", "H2"))}}
+        lhs = {"grade_level": "high", "school_name": "LHS",
+               "start_time": "08:00", "end_time": "15:00"}
+        academy = dict(lhs, school_name="Lincoln Academy", start_time="08:30", end_time="15:30")
+        votes = {GEM: [lhs], MIS: [academy]}
+        acc, pending = A.consensus_school_facts(votes, {"judge": [academy]}, context=ctx)
+        assert not acc and len(pending) == 2
+        acc, _ = A.consensus_school_facts(votes, {"judge": [lhs]}, context=ctx)
+        assert acc[0]["identity"]["school_id"] == "H1" and acc[0]["start"] == "08:00"
+
+    def test_grade_span_index_collision(self):
+        ctx = {"roster_recs": {"middle": _recs(("Lincoln K-8 School", "M1"),
+                                               ("Lincoln Middle School", "M2"))}}
+        row = {"grade_level": "middle", "school_name": "Lincoln Middle School",
+               "start_time": "08:00", "end_time": "15:00"}
+        acc, pending = A.consensus_school_facts(
+            {GEM: [row], MIS: [dict(row, school_name="Lincoln School")]}, context=ctx)
+        assert not acc and len(pending) == 2
+
+    def test_collision_keeps_case_and_spacing_variants_together(self):
+        ctx = {"roster_recs": {"high": _recs(("Lincoln High School", "H1"),
+                                             ("Lincoln Academy", "H2"))}}
+        row = {"grade_level": "high", "school_name": " Lincoln High School ",
+               "start_time": "08:00", "end_time": "15:00"}
+        acc, pending = A.consensus_school_facts(
+            {GEM: [row], MIS: [dict(row, school_name="lincoln  high school")]}, context=ctx)
+        assert not acc and len(pending) == 1
+        assert pending[0]["identity"]["raw_name"] == "Lincoln High School"
+        assert set(pending[0]["starts"]) == {GEM, MIS}
+
+    def test_brookwood_keeps_both_same_time_rows_from_one_voter(self):
+        names = ["Brookwood Middle School", "Brookwood Jr High School"]
+        ctx = {"roster_recs": {"middle": _recs((names[0], "M1"), (names[1], "M2"))}}
+        rows = [{"grade_level": "middle", "school_name": name,
+                 "start_time": "08:00", "end_time": "15:00"} for name in names]
+        acc, pending = A.consensus_school_facts({GEM: rows, MIS: rows[1:]}, context=ctx)
+        assert not acc
+        assert len(pending) == 2
+        assert {r["identity"]["raw_name"]: r["ends"] for r in pending} == {
+            names[0]: {GEM: "15:00"}, names[1]: {GEM: "15:00", MIS: "15:00"}}
+
+    @pytest.mark.parametrize("fields", [{}, {"identity_json": None}, {"identity_json": "{}"}])
+    def test_merge_collision_without_raw_name(self, fields):
+        row = dict(band="middle", school="brookwood", extraction_id=1, status="unresolved",
+                   method="ambiguous_school_name", **fields)
+        named = dict(row, identity_json='{"raw_name": "Brookwood Middle School"}')
+        assert A.merge_fact_runs([named, row, row]) == ([], [row, named])
+
+    def test_merge_preserves_latest_collision_siblings_but_not_over_acceptance(self):
+        import json
+        rows = [dict(band="middle", school="brookwood", extraction_id=2, status="unresolved",
+                     method="ambiguous_school_name", identity_json=json.dumps({"raw_name": name}))
+                for name in ("Brookwood Jr High School", "Brookwood Middle School")]
+        old = dict(rows[0], extraction_id=1, method="disagree")
+        assert A.merge_fact_runs([old, *reversed(rows)]) == ([], rows)
+        accepted = dict(old, status="accepted", method="council_agree")
+        assert A.merge_fact_runs([accepted, *rows]) == ([accepted], [])
+
     def test_p7_excluded_type_screened(self):
         """Rung 4: an unmatched preschool-program name routes to unresolved with the explicit
         reason — off the band mode, never silently dropped (bucks-hill-prek, Waterbury)."""
@@ -1146,3 +1225,144 @@ class TestReviewRound777to791:
                            "end_time": "14:30", "school_name": name}]}
             acc, unres = A.consensus_school_facts(rows, context=ctx)
             assert not acc and unres[0]["reason"] == "excluded_school_type", name
+
+
+class TestDropAlreadyAcceptedUnresolved:
+    """#1220 (V1 drop-only): keep merge_fact_runs norm_school-keyed, then drop unresolved rows
+    whose live roster identity is already accepted in any band the row claims."""
+
+    _ROSTER = {
+        "elementary": _recs(("Founders Memorial School", "S1"), ("Other Elementary", "S2")),
+        "middle": _recs(("Founders Memorial School", "S1")),
+        "high": _recs(("Lincoln West School of Science & Health", "H1"),
+                      ("Lincoln West School of Global Studies", "H2")),
+    }
+
+    def test_drops_unresolved_matching_accepted_roster_identity_in_same_band(self):
+        acc = [_f(2, "elementary", "founders memorial", "accepted", 400)]
+        unres = [
+            {**_f(1, "elementary", "fms", "unresolved", None),
+             "fact_id": 10, "method": "disagree", "detail_json": '{"starts": {"a": "08:00"}}'},
+            {**_f(1, "elementary", "other", "unresolved", None), "fact_id": 11},
+        ]
+        kept, dropped = A.drop_already_accepted_unresolved(acc, unres, self._ROSTER)
+        assert [u["school"] for u in kept] == ["other"]
+        assert len(dropped) == 1
+        assert dropped[0] == {
+            "band": "elementary",
+            "claimed_bands": ["elementary"],
+            "matched_band": "elementary",
+            "matched_bands": ["elementary"],
+            "school": "fms",
+            "roster_school_id": "S1",
+            "unresolved_match_rule": "acronym",
+            "accepted_school": "founders memorial",
+            "accepted_match_rule": "exact",
+            "extraction_id": 1,
+            "fact_id": 10,
+            "unresolved_row": unres[0],
+        }
+
+    def test_does_not_drop_unresolved_in_different_band(self):
+        acc = [_f(2, "elementary", "founders memorial", "accepted", 400)]
+        unres = [{**_f(1, "middle", "fms", "unresolved", None), "method": "disagree"}]
+        kept, dropped = A.drop_already_accepted_unresolved(acc, unres, self._ROSTER)
+        assert len(kept) == 1 and dropped == []
+
+    def test_band_disagreement_drops_when_any_claimed_band_is_accepted(self):
+        # Measured V1 (C7 / group_bands): a band_disagreement row stores the alphabetically first
+        # band, but claims every band named in its voter keys. Either claimed band being accepted
+        # drops it, and the audit retains both claimed_bands and matched_band.
+        import json
+        detail = json.dumps({
+            "starts": {"x [elementary]": "08:00", "y [middle]": "08:30"},
+            "ends": {"x [elementary]": "15:00", "y [middle]": "15:30"},
+        })
+        unres_bd = {**_f(1, "elementary", "fms", "unresolved", None),
+                    "fact_id": 10, "method": "band_disagreement", "detail_json": detail}
+        # Direction 1: accepted only in secondary claimed band (middle)
+        kept_mid, drop_mid = A.drop_already_accepted_unresolved(
+            [_f(2, "middle", "founders memorial", "accepted", 420)], [unres_bd], self._ROSTER)
+        assert kept_mid == [] and len(drop_mid) == 1
+        assert drop_mid[0]["band"] == "elementary"
+        assert drop_mid[0]["claimed_bands"] == ["elementary", "middle"]
+        assert drop_mid[0]["matched_band"] == "middle"
+        assert drop_mid[0]["matched_bands"] == ["middle"]
+        # Direction 2: accepted only in stored primary band (elementary)
+        kept_el, drop_el = A.drop_already_accepted_unresolved(
+            [_f(2, "elementary", "founders memorial", "accepted", 400)], [unres_bd], self._ROSTER)
+        assert kept_el == [] and len(drop_el) == 1
+        assert drop_el[0]["claimed_bands"] == ["elementary", "middle"]
+        assert drop_el[0]["matched_band"] == "elementary"
+        assert drop_el[0]["matched_bands"] == ["elementary"]
+        # Missing or malformed detail_json falls back cleanly to stored band
+        for bad_detail in (None, "{not-json", "{}"):
+            u_bad = {**unres_bd, "detail_json": bad_detail}
+            k_mid, d_mid = A.drop_already_accepted_unresolved(
+                [_f(2, "middle", "founders memorial", "accepted", 420)], [u_bad], self._ROSTER)
+            assert len(k_mid) == 1 and d_mid == []
+            k_el, d_el = A.drop_already_accepted_unresolved(
+                [_f(2, "elementary", "founders memorial", "accepted", 400)], [u_bad], self._ROSTER)
+            assert k_el == [] and len(d_el) == 1 and d_el[0]["claimed_bands"] == ["elementary"]
+
+    def test_does_not_drop_ambiguous_unmatched_degenerate_or_without_roster(self):
+        acc = [_f(2, "high", "lincoln west school of science health", "accepted", 420),
+               _f(2, "elementary", "founders memorial", "accepted", 400)]
+        unres = [
+            _f(1, "high", "lincoln west", "unresolved", None),      # ambiguous: H1 vs H2
+            _f(1, "elementary", "totally unknown", "unresolved", None),
+            _f(1, "high", "hs", "unresolved", None),                # degenerate
+        ]
+        kept, dropped = A.drop_already_accepted_unresolved(acc, unres, self._ROSTER)
+        assert [u["school"] for u in kept] == ["lincoln west", "totally unknown", "hs"]
+        assert dropped == []
+        # No roster -> nothing dropped
+        kept_no_r, dropped_no_r = A.drop_already_accepted_unresolved(
+            acc, [_f(1, "elementary", "fms", "unresolved", None)], {})
+        assert len(kept_no_r) == 1 and dropped_no_r == []
+
+    def test_v1_merge_and_drop_do_not_fold_or_mutate_accepted_facts(self):
+        # Three distinct aliases for S1 through the real merge AND drop helper: V1 must drop only
+        # the unresolved alias (`fms`) and must NOT fold or mutate the two accepted aliases.
+        import copy
+        rows = [
+            _f(1, "elementary", "founders memorial", "accepted", 400),
+            _f(2, "elementary", "founders", "accepted", 405),
+            {**_f(1, "elementary", "fms", "unresolved", None), "fact_id": 10},
+            {**_f(1, "elementary", "other", "unresolved", None), "fact_id": 11},
+        ]
+        acc, unres = A.merge_fact_runs(rows)
+        assert [a["school"] for a in acc] == ["founders", "founders memorial"]
+        assert [u["school"] for u in unres] == ["fms", "other"]
+        acc_snapshot = copy.deepcopy(acc)
+        kept, dropped = A.drop_already_accepted_unresolved(acc, unres, self._ROSTER)
+        assert len(dropped) == 1 and dropped[0]["school"] == "fms"
+        assert [u["school"] for u in kept] == ["other"]
+        assert acc == acc_snapshot and len(acc) == 2
+
+    def test_band_disagreement_identity_only_and_ends_only_fall_back_to_stored_band(self):
+        # Strict measured V1 (C7 voter_pairs/group_bands): only start-key band claims expand beyond
+        # the stored band; identity_json.claimed_bands and ends-only keys must NOT expand, while
+        # identity_json stays intact on the audit row when dropped on the stored band.
+        import json
+        ident = json.dumps({"claimed_bands": ["elementary", "middle"]})
+        for detail in ("{}", json.dumps({"ends": {"y [middle]": "15:30"}})):
+            u = {**_f(1, "elementary", "fms", "unresolved", None),
+                 "fact_id": 10, "method": "band_disagreement",
+                 "detail_json": detail, "identity_json": ident}
+            k_mid, d_mid = A.drop_already_accepted_unresolved(
+                [_f(2, "middle", "founders memorial", "accepted", 420)], [u], self._ROSTER)
+            assert len(k_mid) == 1 and d_mid == []
+            k_el, d_el = A.drop_already_accepted_unresolved(
+                [_f(2, "elementary", "founders memorial", "accepted", 400)], [u], self._ROSTER)
+            assert k_el == [] and len(d_el) == 1
+            assert d_el[0]["claimed_bands"] == ["elementary"]
+            assert d_el[0]["unresolved_row"]["identity_json"] == ident
+
+    def test_order_unresolved_facts_canonicalizes_unresolved_while_preserving_accepted_order(self):
+        acc_b = {**_f(1, "elementary", "b school", "accepted", 400), "fact_id": 2}
+        acc_a = {**_f(1, "elementary", "a school", "accepted", 410), "fact_id": 1}
+        unres_hi = {**_f(1, "elementary", "fms", "unresolved", None), "fact_id": 80}
+        unres_lo = {**_f(1, "elementary", "fms school", "unresolved", None), "fact_id": 79}
+        ordered = A.order_unresolved_facts([acc_b, unres_hi, acc_a, unres_lo])
+        assert [r["fact_id"] for r in ordered] == [2, 1, 79, 80]

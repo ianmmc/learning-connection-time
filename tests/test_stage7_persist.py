@@ -352,6 +352,24 @@ def test_858_the_one_params_json_reader_serves_all_three_sites_and_skips_a_malfo
         assert "SELECT target, params_json" not in inspect.getsource(fn), fn.__name__
 
 
+def test_cumulative_counts_keep_collision_siblings(gov_session):
+    from infrastructure.acquisition.process_governance import server as SRV
+    gdb.init_precious_schema()
+    did = "ZZTEST46"
+    pair = ("middle", "brookwood")
+    run = _run_for(did, "split", unresolved=[pair, pair])
+    names = ["Brookwood Middle School", "Brookwood Jr High School"]
+    for row, name in zip(run["districts"][did]["unresolved"], names):
+        row.update(reason="ambiguous_school_name", identity={"raw_name": name})
+    for batch, expected in [(run, (0, 2)), (_run_for(did, "later", unresolved=[pair]), (0, 1)),
+                            (_run_for(did, "resolved", accepted=[pair]), (1, 0))]:
+        R7.persist_run_session(gov_session, batch, created_by="zz")
+        gov_session.flush()
+        counts = gov_session.execute(text(SRV.CUMULATIVE_FACT_COUNTS_SQL)).mappings()
+        result = next(r for r in counts if r["district_id"] == did)
+        assert (result["n_accepted"], result["n_unresolved"]) == expected
+
+
 def test_list_view_sql_matches_merge_fact_runs(gov_session):
     """PR #221 review: the gate@7 list view's cumulative-count SQL (CUMULATIVE_FACT_COUNTS_SQL) and
     AGG.merge_fact_runs are two expressions of ONE rule — 'a pair counts unresolved only if NO run
@@ -620,3 +638,259 @@ def test_persist_stores_a_data_root_relative_receipt_path(gov_session, tmp_path,
     rp = gov_session.execute(text("SELECT receipt_path FROM extraction WHERE extraction_id = :e"),
                              {"e": eid}).scalar()
     assert rp == "acquisition/extractions/r.json"
+
+
+def test_gate7_and_gate8_queues_match_details_after_unresolved_drop(gov_session, monkeypatch):
+    """#1220: gate@7 and gate@8 queues (`extract_districts`, `aggregate_districts`) must use the
+    same merge + roster-identity unresolved drop as both detail views (`extract_district`,
+    `load_closing_argument`), sort on the corrected counts, and preserve the DB `fact_id` in
+    gate@7's audit entry without changing public accepted/unresolved row shapes."""
+    import contextlib
+    from infrastructure.acquisition.common import school_sampling as SS
+    from infrastructure.acquisition.process_governance import server as SRV
+    from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
+
+    gdb.init_precious_schema()
+    s = gov_session
+    did_a, did_b = "ZZ1220A", "ZZ1220B"
+    # ZZ1220A: 1 accepted + 1 alias unresolved ("fms" -> S1, dropped) + 1 genuine unresolved ("other")
+    # Raw SQL counts 2 unresolved; corrected counts 1.
+    R7.persist_run_session(s, _run_for(did_a, "h1220a1", accepted=[("elementary", "founders memorial")],
+                                       unresolved=[("elementary", "other")]), created_by="zz")
+    R7.persist_run_session(s, _run_for(did_a, "h1220a2", accepted=[],
+                                       unresolved=[("elementary", "fms")]), created_by="zz")
+    # ZZ1220B: 1 accepted + 2 genuine unresolved -> corrected counts 2 (must outrank ZZ1220A).
+    R7.persist_run_session(s, _run_for(did_b, "h1220b1", accepted=[("elementary", "founders memorial")],
+                                       unresolved=[("elementary", "other"), ("high", "central high")]),
+                           created_by="zz")
+    s.flush()
+
+    roster = {
+        "elementary": {
+            "total": 2,
+            "schools": ["Founders Memorial School", "Other Elementary"],
+            "by_source": {"level_clean": 2},
+            "slot_recs": [
+                {"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"},
+                {"school_id": "S2", "name": "Other Elementary", "source": "level_clean"},
+            ],
+        },
+        "_year": "2024_25", "_unattributed": [], "_level_overrides": [],
+    }
+    monkeypatch.setattr(SS, "band_rosters_for_district",
+                        lambda d, *a, **k: roster if d in (did_a, did_b) else None)
+
+    @contextlib.contextmanager
+    def _scope():
+        yield s
+
+    monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
+
+    q7 = SRV.extract_districts()
+    q7_by = {r["district_id"]: r for r in q7 if r["district_id"] in (did_a, did_b)}
+    assert (q7_by[did_a]["n_accepted"], q7_by[did_a]["n_unresolved"]) == (1, 1)
+    assert (q7_by[did_b]["n_accepted"], q7_by[did_b]["n_unresolved"]) == (1, 2)
+    q7_order = [r["district_id"] for r in q7 if r["district_id"] in (did_a, did_b)]
+    assert q7_order == [did_b, did_a]
+
+    q8 = SRV.aggregate_districts()
+    q8_by = {r["district_id"]: r for r in q8 if r["district_id"] in (did_a, did_b)}
+    assert (q8_by[did_a]["n_accepted"], q8_by[did_a]["n_unresolved"]) == (1, 1)
+    assert (q8_by[did_b]["n_accepted"], q8_by[did_b]["n_unresolved"]) == (1, 2)
+    q8_order = [r["district_id"] for r in q8 if r["district_id"] in (did_a, did_b)]
+    assert q8_order == [did_b, did_a]
+
+    # Detail views agree with both queues and carry the same DB fact_id in dropped_unresolved.
+    d7 = SRV.extract_district(did_a)
+    ca8 = CA.load_closing_argument(s, did_a, record_drift_event=False)
+    assert (d7["extraction"]["n_accepted"], d7["extraction"]["n_unresolved"]) == (1, 1)
+    assert len(d7["unresolved"]) == 1 and len(ca8["negative_space"]["unresolved"]) == 1
+    assert d7["dropped_unresolved_count"] == 1
+    assert ca8["negative_space"]["dropped_unresolved_count"] == 1
+    drop7 = d7["dropped_unresolved"][0]
+    drop8 = ca8["negative_space"]["dropped_unresolved"][0]
+    assert isinstance(drop7["fact_id"], int) and drop7["fact_id"] == drop8["fact_id"]
+    assert drop7["roster_school_id"] == drop8["roster_school_id"] == "S1"
+    assert drop7["unresolved_match_rule"] == drop8["unresolved_match_rule"] == "acronym"
+    # Public accepted/unresolved rows in gate@7 keep their original shape (no internal columns).
+    for col in ("fact_id", "identity_json", "school_year"):
+        assert col not in d7["accepted"][0]
+        assert col not in d7["unresolved"][0]
+
+
+def test_gate7_preserves_accepted_winner_across_known_years(gov_session, monkeypatch):
+    """#1220: gate@7 detail must NOT change its accepted winner or band value when two known school
+    years exist for the same accepted school — neither with zero unresolved rows nor when an alias
+    unresolved row is dropped. Gate@8 keeps its existing year precedence untouched."""
+    import contextlib
+    from infrastructure.acquisition.common import school_sampling as SS
+    from infrastructure.acquisition.process_governance import server as SRV
+    from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
+
+    gdb.init_precious_schema()
+    s = gov_session
+
+    def _run(did, h, acc_rows, unres_rows):
+        return {
+            "handoff_hash": h,
+            "districts": {did: {
+                "district_id": did, "name": "T", "state": "IA", "n_reps": 1, "n_judged": 0,
+                "telemetry": {"calls": 2, "judge_calls": 0, "errors": 0,
+                              "prompt_tokens": 10, "completion_tokens": 10, "cost_usd": 0.0},
+                "accepted": acc_rows,
+                "unresolved": unres_rows,
+            }},
+            "telemetry": {"calls": 2, "judge_calls": 0, "errors": 0,
+                          "prompt_tokens": 10, "completion_tokens": 10, "cost_usd": 0.0},
+        }
+
+    roster = {
+        "elementary": {
+            "total": 1, "schools": ["Founders Memorial School"], "by_source": {"level_clean": 1},
+            "slot_recs": [{"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"}],
+        },
+        "_year": "2024_25", "_unattributed": [], "_level_overrides": [],
+    }
+    did_clean, did_drop = "ZZ1220Y1", "ZZ1220Y2"
+    for did, tag, unres in [(did_clean, "c", []),
+                            (did_drop, "d", [{"band": "elementary", "school": "fms", "reason": "disagree",
+                                              "starts": {"m1": "08:00"}, "ends": {"m1": "15:00"}}])]:
+        R7.persist_run_session(s, _run(did, f"h1220{tag}1", [
+            {"band": "elementary", "school": "founders memorial", "start": "08:00", "end": "14:40",
+             "gross": 400, "method": "council_agree", "models": ["m1", "m2"], "school_year": "2024-25"},
+        ], []), created_by="zz")
+        R7.persist_run_session(s, _run(did, f"h1220{tag}2", [
+            {"band": "elementary", "school": "founders memorial", "start": "08:00", "end": "15:00",
+             "gross": 420, "method": "council_agree", "models": ["m1", "m2"], "school_year": "2025-26"},
+        ], unres), created_by="zz")
+    s.flush()
+
+    @contextlib.contextmanager
+    def _scope():
+        yield s
+
+    monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
+    monkeypatch.setattr(SS, "band_rosters_for_district",
+                        lambda d, *a, **k: roster if d in (did_clean, did_drop) else None)
+
+    for did, exp_dropped in [(did_clean, 0), (did_drop, 1)]:
+        d7 = SRV.extract_district(did)
+        assert len(d7["accepted"]) == 1
+        assert d7["accepted"][0]["gross_minutes"] == 400
+        assert d7["accepted"][0]["end_time"] == "14:40"
+        assert d7["bands"]["elementary"]["gross_minutes"] == 400
+        assert d7["unresolved"] == []
+        assert d7["dropped_unresolved_count"] == exp_dropped
+        # Gate@8 keeps year precedence (2025-26 -> 420)
+        ca8 = CA.load_closing_argument(s, did, record_drift_event=False)
+        assert ca8["bands"]["elementary"]["gross_minutes"] == 420
+
+
+def test_gate7_and_queues_agree_on_same_run_unresolved_collision_and_withheld(gov_session, monkeypatch):
+    """#1220: same-run unresolved rows that normalize to the same key must resolve to the same
+    winning diagnostic (lowest fact_id in the latest extraction) across gate@7 detail, gate@8
+    detail, both queues, and the withheld route — in both insertion orders."""
+    import contextlib
+    from infrastructure.acquisition.common import school_sampling as SS
+    from infrastructure.acquisition.process_governance import server as SRV
+    from infrastructure.acquisition.stage8_aggregate import closing_argument as CA
+
+    gdb.init_precious_schema()
+    s = gov_session
+
+    roster = {
+        "elementary": {
+            "total": 1, "schools": ["Founders Memorial School"], "by_source": {"level_clean": 1},
+            "slot_recs": [{"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"}],
+        },
+        "middle": {
+            "total": 1, "schools": ["Founders Memorial School"], "by_source": {"level_clean": 1},
+            "slot_recs": [{"school_id": "S1", "name": "Founders Memorial School", "source": "level_clean"}],
+        },
+        "_year": "2024_25", "_unattributed": [], "_level_overrides": [],
+    }
+    u_bd = {
+        "band": "elementary", "school": "fms school", "reason": "band_disagreement",
+        "starts": {"x [elementary]": "08:00", "y [middle]": "08:30"},
+        "ends": {"x [elementary]": "15:00", "y [middle]": "15:30"},
+    }
+    u_ord = {
+        "band": "elementary", "school": "fms", "reason": "disagree",
+        "starts": {"m1": "08:00"}, "ends": {"m1": "15:00"},
+    }
+
+    def _persist(did, h, unres_list):
+        run = {
+            "handoff_hash": h,
+            "districts": {did: {
+                "district_id": did, "name": "T", "state": "IA", "n_reps": 1, "n_judged": 0,
+                "telemetry": {"calls": 2, "judge_calls": 0, "errors": 0,
+                              "prompt_tokens": 10, "completion_tokens": 10, "cost_usd": 0.0},
+                "accepted": [{"band": "middle", "school": "founders memorial", "start": "08:30",
+                              "end": "15:30", "gross": 420, "method": "council_agree",
+                              "models": ["m1", "m2"]}],
+                "unresolved": unres_list,
+            }},
+            "telemetry": {"calls": 2, "judge_calls": 0, "errors": 0,
+                          "prompt_tokens": 10, "completion_tokens": 10, "cost_usd": 0.0},
+        }
+        R7.persist_run_session(s, run, created_by="zz")
+
+    from tests import benchmark_seed as BS
+    did_fwd, did_rev, did_wh = "ZZ1220C1", "ZZ1220C2", "ZZ1220C3"
+    _persist(did_fwd, "h1220c1", [u_bd, u_ord])
+    _persist(did_rev, "h1220c2", [u_ord, u_bd])
+    _persist(did_wh, "h1220c3", [u_bd, u_ord])
+    BS.seed_handoff(s, "h1220c3", dispatch_type="benchmark", district_ids=[did_wh])
+    s.flush()
+
+    def _first_unres_id(did):
+        return s.execute(text(
+            "SELECT MIN(fact_id) FROM school_fact "
+            "WHERE district_id = :d AND status = 'unresolved'"), {"d": did}).scalar()
+
+    fwd_first = _first_unres_id(did_fwd)
+    rev_first = _first_unres_id(did_rev)
+    wh_first = _first_unres_id(did_wh)
+
+    @contextlib.contextmanager
+    def _scope():
+        yield s
+
+    monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
+    monkeypatch.setattr(SS, "band_rosters_for_district",
+                        lambda d, *a, **k: roster if d in (did_fwd, did_rev, did_wh) else None)
+
+    q7 = {r["district_id"]: r for r in SRV.extract_districts()}
+    q8 = {r["district_id"]: r for r in SRV.aggregate_districts()}
+    wh = {r["district_id"]: r for r in SRV.aggregate_withheld()}
+
+    # Forward order: band_disagreement has lower fact_id -> dropped everywhere -> (1, 0)
+    assert (q7[did_fwd]["n_accepted"], q7[did_fwd]["n_unresolved"]) == (1, 0)
+    assert (q8[did_fwd]["n_accepted"], q8[did_fwd]["n_unresolved"]) == (1, 0)
+    d7_fwd = SRV.extract_district(did_fwd)
+    ca8_fwd = CA.load_closing_argument(s, did_fwd, record_drift_event=False)
+    assert (d7_fwd["extraction"]["n_accepted"], d7_fwd["extraction"]["n_unresolved"]) == (1, 0)
+    assert d7_fwd["unresolved"] == [] and ca8_fwd["negative_space"]["unresolved"] == []
+    assert d7_fwd["dropped_unresolved"][0]["fact_id"] == fwd_first
+    assert ca8_fwd["negative_space"]["dropped_unresolved"][0]["fact_id"] == fwd_first
+
+    # Reversed order: ordinary disagree has lower fact_id -> kept everywhere -> (1, 1)
+    assert (q7[did_rev]["n_accepted"], q7[did_rev]["n_unresolved"]) == (1, 1)
+    assert (q8[did_rev]["n_accepted"], q8[did_rev]["n_unresolved"]) == (1, 1)
+    d7_rev = SRV.extract_district(did_rev)
+    ca8_rev = CA.load_closing_argument(s, did_rev, record_drift_event=False)
+    assert (d7_rev["extraction"]["n_accepted"], d7_rev["extraction"]["n_unresolved"]) == (1, 1)
+    assert d7_rev["dropped_unresolved_count"] == 0
+    assert ca8_rev["negative_space"]["dropped_unresolved_count"] == 0
+    assert d7_rev["unresolved"][0]["school"] == "fms"
+    assert ca8_rev["negative_space"]["unresolved"][0]["fact_id"] == rev_first
+
+    # Withheld route: same forward collision agrees with both detail views -> (1, 0)
+    assert did_wh not in q8 and did_wh in wh
+    assert (wh[did_wh]["n_accepted"], wh[did_wh]["n_unresolved"]) == (1, 0)
+    d7_wh = SRV.extract_district(did_wh)
+    ca8_wh = CA.load_closing_argument(s, did_wh, record_drift_event=False)
+    assert (d7_wh["extraction"]["n_accepted"], d7_wh["extraction"]["n_unresolved"]) == (1, 0)
+    assert d7_wh["dropped_unresolved"][0]["fact_id"] == wh_first
+    assert ca8_wh["negative_space"]["dropped_unresolved"][0]["fact_id"] == wh_first

@@ -214,7 +214,7 @@
     const reqSection = reqs.length
       ? `<h4>Request more evidence <span class="muted">(${pending} pending / ${reqs.length})</span> ${composeBtn}</h4>${reqs.map(requestCard).join("")}`
       : `<h4>Request more evidence</h4><div class="empty">None — all claimed bands covered, no barren reps.</div>`;
-    const acc = x.accepted || [], unres = x.unresolved || [];
+    const acc = x.accepted || [], unres = x.unresolved || [], dropped = x.dropped_unresolved || [];
     return `
       <div class="s7-head">
         <h3>${esc(e.district_id)}</h3>
@@ -229,7 +229,9 @@
       <h4>Accepted schools <span class="muted">(${acc.length})</span></h4>
       <table class="s7-tbl"><thead><tr><th>band</th><th>school</th><th>window</th><th>gross</th><th>method</th></tr></thead><tbody>${factRows(acc) || `<tr><td colspan="5" class="muted">none</td></tr>`}</tbody></table>
       ${unres.length ? `<h4>Unresolved <span class="muted">(${unres.length} — held out, not counted)</span></h4>
-        <div class="s7-unres">${unres.map((u) => `<span class="s7-chip">${esc(u.band)}/${esc(u.school)}</span>`).join("")}</div>` : ""}`;
+        <div class="s7-unres">${unres.map((u) => `<span class="s7-chip">${esc(u.band)}/${esc(u.school)}</span>`).join("")}</div>` : ""}
+      ${dropped.length ? `<details class="s7-dropped" data-feat="dropped-unresolved"><summary class="muted">${dropped.length} stale unresolved row${dropped.length === 1 ? "" : "s"} hidden — already accepted under roster identity</summary>
+        <div class="s7-unres">${dropped.map((d) => `<span class="s7-chip" title="${esc(`${d.unresolved_match_rule || "?"} → ${d.accepted_school} (${d.accepted_match_rule || "?"}) in ${d.matched_band || d.band}`)}">${esc(d.band)}/${esc(d.school)} → ${esc(d.accepted_school)}</span>`).join("")}</div></details>` : ""}`;
   }
 
   async function reviewRequest(id, status, did) {

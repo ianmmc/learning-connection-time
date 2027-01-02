@@ -11,7 +11,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional
 
+from infrastructure.acquisition.stage8_aggregate.aggregate import clock_representative
 from infrastructure.acquisition.stage9_incorporate import provenance as P
+from infrastructure.utilities.clock import clock_minutes
 
 # #631: version of the receipt→writes mapping logic (this module + provenance.py + per_grade.py).
 # Stage 9's idempotency key is (facts_fingerprint, MAPPING_VERSION): the frozen receipt can be
@@ -52,12 +54,29 @@ class BandWrite:
                 "statutory_reason": self.statutory_reason}
 
 
+def validate_clocks(receipt):
+    """Check the clocks a write relies on, not superseded evidence or losing votes."""
+    bands = receipt.get("bands") or {}
+    for invalid in (receipt.get("negative_space") or {}).get("invalid_clocks", []):
+        # A rejected entry can leave an entire band missing, triggering statutory fallback.
+        if invalid["band"] not in bands:
+            raise ValueError(f"Invalid stored clocks: {invalid!r}")
+    for band in bands.values():
+        rep = clock_representative(band.get("schools") or [], band.get("gross_minutes"), band.get("method"))
+        for field in ("start_time", "end_time"):
+            clock_minutes(field, band.get(field))
+            if rep:
+                clock_minutes(field, rep.get(field))
+                clock_minutes("human_override." + field, (rep.get("human_override") or {}).get(field))
+
+
 def plan_writes(receipt: dict, *, fingerprint: Optional[str] = None,
                 approval_id: Optional[int] = None, actor: str = "auto:stage9",
                 grade_span_source: Optional[dict] = None) -> list:
     """Deterministic map: frozen receipt -> BandWrites. Council bands first, then statutory-fallback
     for each claimed-but-unsatisfied band. Signed fields come from `receipt`; the (unsigned)
     band_grade_span reads `grade_span_source` (the LIVE closing argument) when provided."""
+    validate_clocks(receipt)
     writes = []
 
     for band, b in (receipt.get("bands") or {}).items():
@@ -80,7 +99,7 @@ def plan_writes(receipt: dict, *, fingerprint: Optional[str] = None,
             year=year, year_basis=basis,
             minutes=gross,
             start_time=start_time, end_time=end_time,
-            confidence=P.band_confidence(sampling),
+            confidence=P.band_confidence(sampling, schools=b.get("schools")),
             schools_sampled=P.collect_schools_sampled(b),
             source_urls=urls,
             source_description=P.council_source_description(band, sampling, agg),

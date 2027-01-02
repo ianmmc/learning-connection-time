@@ -10,6 +10,40 @@ def _result(district_id="D1", reps=None, accepted=None):
             "unresolved": [], "bands": {}}
 
 
+def test_roster_collision_alone_cannot_trigger_followup():
+    pending = [{"band": "middle", "reason": "ambiguous_school_name"}]
+    res = _result(reps=[{"rec_key": "R1", "file": "page.txt", "accepted": [],
+                         "unresolved": pending}])
+    res["unresolved"] = pending
+    for alts in ({}, {"R1": [{"file": "page.png", "kind": "image", "n_times": 4}]}):
+        explain = {}
+        assert not RQ.detect_requests(res, claimed_bands=["middle"], alternates_by_rec=alts,
+                                      explain=explain)
+        assert explain["suppressed_ambiguous_reps"] == 1
+    reqs = RQ.detect_requests(res, claimed_bands=["middle", "high"])
+    assert [(r["route"], r["band"]) for r in reqs] == [("7->2", "high")]
+    pending.append({"band": "middle", "reason": "disagree"})
+    assert {r["route"] for r in RQ.detect_requests(res, claimed_bands=["middle"])} == {"7->3", "7->2"}
+
+
+def test_partial_band_skips_rediscovery_only_for_collision_candidates():
+    names = ["Brookwood Middle School", "Brookwood Jr High School"]
+    pending = [{"band": "middle", "reason": "ambiguous_school_name",
+                "identity": {"raw_name": name, "candidates": names}} for name in names]
+    accepted = [{"band": "middle", "school": "oak"}]
+    res = _result(accepted=accepted, reps=[{"rec_key": "R1", "file": "page.txt",
+                                           "accepted": accepted, "unresolved": pending}])
+    res["unresolved"] = pending
+    slots = [{"school_id": sid, "name": name, "in_pool": True}
+             for sid, name in zip(["M1", "M2"], names)]
+    slots.append({"school_id": "M4", "name": "Pine K-8", "in_pool": False})
+    gaps = {"middle": {"satisfied": False, "unfilled": slots}}
+    assert not RQ.detect_requests(res, claimed_bands=["middle"], slot_gaps=gaps)
+    slots[-1]["in_pool"] = True
+    reqs = RQ.detect_requests(res, claimed_bands=["middle"], slot_gaps=gaps)
+    assert [r["route"] for r in reqs] == ["7->2"]
+
+
 def test_district_band_gap_routes_7to2():
     # elementary + middle have facts; claimed 'high' has none -> a 7->2 rediscover request
     res = _result(accepted=[{"band": "elementary", "school": "a"}, {"band": "middle", "school": "b"}])

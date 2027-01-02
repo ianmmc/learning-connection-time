@@ -10,7 +10,9 @@ import json
 from collections import Counter
 from typing import Optional
 
-from infrastructure.acquisition.common.timeutil import hhmm_to_min, utcnow
+from infrastructure.acquisition.common import slot_spine as SP
+from infrastructure.acquisition.common.timeutil import utcnow
+from infrastructure.utilities.clock import clock_minutes
 from infrastructure.utilities.school_year import (
     content_school_year,
     current_school_year,
@@ -95,13 +97,13 @@ def resolve_schedule_year(band: dict, urls: Optional[list] = None) -> tuple:
 # ----------------------------- band-times consistency (#627) -----------------------------
 def times_consistent(start: Optional[str], end: Optional[str], gross: Optional[int]) -> bool:
     """#627: are a band's representative (start,end) internally consistent with its gross?
-    True when a time is absent/unparseable or gross is None (nothing to contradict), else span
+    Raise on malformed clocks. True when a time is absent or gross is None, else span
     end−start must equal gross. A mean_tiebreak band stores a SYNTHETIC gross (average of two
     distinct-span schools) with one school's real times, so span != gross — writing those times
     fails Stage 9's bell_schedules cross-check (minutes ≤ end−start). plan_writes drops the times
     when this returns False, healing receipts frozen before the aggregate.py fix (new receipts
     already omit them). The original synthetic band stays intact in raw_import.receipt_band."""
-    sm, em = hhmm_to_min(start), hhmm_to_min(end)
+    sm, em = clock_minutes("start_time", start), clock_minutes("end_time", end)
     if sm is None or em is None or gross is None:
         return True
     return (em - sm) == gross
@@ -158,14 +160,22 @@ def collect_schools_sampled(band: dict) -> list:
              "start_time": s.get("start_time"), "end_time": s.get("end_time"),
              "gross": s.get("gross"), "models": s.get("models"),
              "school_year": s.get("school_year")}
-            for s in band.get("schools", [])]
+            for s in band.get("schools", []) if not s.get("excluded")]
 
 
-def band_confidence(sampling: dict) -> str:
+def band_confidence(sampling: dict, *, schools=None) -> str:
     """Bucket a band's confidence from its sampling sufficiency (coverage + plurality)."""
     cov = sampling.get("coverage")
     plur = sampling.get("plurality_share")
-    if cov is not None and cov >= 0.5 and (plur is None or plur >= 0.6):
+    # Only filtering can remove dissent. Preserve legacy receipts' rounded comparison
+    # when every included fact was sampled (#631).
+    n = sampling.get("n_sampled")
+    if n is not None and schools and n < sum(not sc.get("excluded") for sc in schools):
+        sampling = SP.with_all_votes(sampling, schools)
+    all_votes = sampling.get("all_votes_share")
+    if (cov is not None and cov >= 0.5
+            and (plur is None or SP.meets_plurality_threshold(plur))
+            and (all_votes is None or SP.meets_plurality_threshold(all_votes))):
         return "high"
     if cov is not None and cov >= 0.25:
         return "medium"

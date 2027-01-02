@@ -19,6 +19,8 @@ is specified in (exercised by `tests/test_aggregate.py`), while `aggregate_band`
 live per-band mode primitive `district_bands_from_facts` calls. New callers want
 `consensus_school_facts` + `district_bands_from_facts`.
 """
+import json
+import re
 from collections import Counter
 from statistics import mean
 
@@ -296,6 +298,7 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             _rcache[(b, raw_key)] = resolve_school_identity(raw_key, b, roster_recs)
         return _rcache[(b, raw_key)]
 
+    collisions = {}
     groups = {}   # (band, nschool) -> {model: [(start_min, end_min, start_raw, end_raw)]}
     ident = {}    # (band, nschool) -> {"school_id","roster_school","rostered_bands",
                   #                     "rules":{raw_key: rule}} | {"rule":"ambiguous",...} | None
@@ -306,6 +309,17 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
             b, s, e = nr
             rkey, rinfo = _resolve(b, r.get("school_name"))
             key = (b, rkey)
+            # #1346: unlike an ambiguous abbreviation, a shared roster stem loses the
+            # distinction between full names before even one voter's rows are grouped.
+            if rinfo and rinfo.get("stem_collision"):
+                raw = str(r["school_name"]).strip()
+                pending = collisions.setdefault((b, _base_name(raw)), {
+                    "band": b, "school": rkey, "reason": "ambiguous_school_name",
+                    "identity": {"rule": rinfo["rule"], "candidates": rinfo["candidates"],
+                                 "raw_name": raw}, "starts": {}, "ends": {}})
+                pending["starts"].setdefault(model, r.get("start_time"))
+                pending["ends"].setdefault(model, r.get("end_time"))
+                continue
             if rinfo and rinfo.get("school_id"):
                 gi = ident.get(key)
                 if not (gi and gi.get("school_id")):   # a None/ambiguous placeholder never wins
@@ -324,10 +338,12 @@ def consensus_school_facts(model_rows, judge_rows=None, context=None):
                 nr = normalize_row(r)            # #716: uniform — judge rows too
                 if nr is None: continue
                 b, s, e = nr
-                jkey, _ = _resolve(b, r.get("school_name"))   # judge rows group by the SAME
+                jkey, jinfo = _resolve(b, r.get("school_name"))
+                if jinfo and jinfo.get("stem_collision"):
+                    continue  # A unique acronym can still have this same roster key.
                 jgroups.setdefault((b, jkey), []).append((s, e, r.get("start_time"), r.get("end_time"), r))
 
-    accepted, unresolved = [], []
+    accepted, unresolved = [], list(collisions.values())
 
     # ---- #721: band adjudication by roster placement, BEFORE consensus ----------------------
     # Same resolved school_id claimed under 2+ bands — or unanimously under ONE band the roster
@@ -566,7 +582,8 @@ def merge_fact_runs(facts, *, with_superseded=False):
         is never evidence of staleness); ties and unknown cases fall through unchanged to
       - the EARLIEST run wins (fill-gaps-not-overwrite; correcting a solid fact is a gate@8 human
         determination, never a silent later-run override);
-      - among UNRESOLVED only: the LATEST run wins (the freshest disagreement diagnostic).
+      - among UNRESOLVED only: the LATEST run wins, retaining split collision diagnostics
+        by spelling within that run (#1346).
     Year-superseded facts are KEPT, not dropped — the third return list — so the closing argument
     can surface WHY the stale rows left the mode (no-silent-caps). The never-regress rule is
     untouched: year precedence only ever compares accepted vs accepted.
@@ -583,8 +600,8 @@ def merge_fact_runs(facts, *, with_superseded=False):
     groups = {}
     for f in facts:
         groups.setdefault((f["band"], _norm_school(f["school"])), []).append(f)
-    best, superseded = {}, []
-    for key, rows in groups.items():
+    accepted, pending, superseded = [], [], []
+    for rows in groups.values():
         acc = [f for f in rows if f["status"] == "accepted"]
         if acc:
             # #662, and it runs BEFORE the year axis on purpose: an injected `gt://` artifact carries
@@ -604,15 +621,132 @@ def merge_fact_runs(facts, *, with_superseded=False):
             superseded.extend(losers)
             # earliest accepted stands among the survivors; min() is stable, so two rows from the
             # SAME run keep the first row seen (the strict-< behavior the PR #221 mutants pinned)
-            best[key] = min(survivors, key=lambda f: f["extraction_id"])
+            accepted.append(min(survivors, key=lambda f: f["extraction_id"]))
         else:
-            best[key] = max(rows, key=lambda f: f["extraction_id"])   # freshest diagnostic
+            latest = max(f["extraction_id"] for f in rows)
+            diagnostics = {}
+            for f in rows:
+                if f["extraction_id"] != latest:
+                    continue
+                name = ""
+                if f.get("method") == "ambiguous_school_name":
+                    # Match the SQL count's single unnamed group for nullable identities.
+                    info = json.loads(f.get("identity_json") or "{}")
+                    name = (info or {}).get("raw_name") or ""
+                diagnostics.setdefault(name, f)
+            pending.extend(diagnostics[name] for name in sorted(diagnostics))
     key_fn = lambda f: (f["band"], f["school"])  # noqa: E731
-    out = (sorted((f for f in best.values() if f["status"] == "accepted"), key=key_fn),
-           sorted((f for f in best.values() if f["status"] != "accepted"), key=key_fn))
+    out = (sorted(accepted, key=key_fn), sorted(pending, key=key_fn))
     if with_superseded:
         return out + (sorted(superseded, key=lambda f: (f["band"], f["school"], f["extraction_id"])),)
     return out
+
+
+_BAND_KEY_RE = re.compile(r"^(.*) \[(%s)\]$" % "|".join(BANDS))
+
+
+def order_unresolved_facts(facts):
+    """#1220: put unresolved rows in canonical (extraction_id, fact_id) order before merge_fact_runs
+    while preserving the caller's ordering of accepted rows, so same-run unresolved ties pick the
+    same winning diagnostic across gate@7 detail, gate@8 detail, and both queues."""
+    accepted = [f for f in facts if f.get("status") == "accepted"]
+    unresolved = sorted(
+        (f for f in facts if f.get("status") != "accepted"),
+        key=lambda f: (f["extraction_id"], f.get("fact_id") if f.get("fact_id") is not None else -1),
+    )
+    return accepted + unresolved
+
+
+def _claimed_bands(u):
+    """Bands an unresolved group claims. For a `band_disagreement` row, the stored `band` is just
+    the alphabetically first claim; the `starts` voter keys in `detail_json` (e.g. `model [middle]`)
+    name all claimed bands, matching the #1220 measured V1 rule (`voter_pairs` / `group_bands`) with
+    stored-band fallback when no start-key claims are recoverable."""
+    stored = [u["band"]] if u.get("band") else []
+    if (u.get("method") or u.get("reason")) != "band_disagreement":
+        return stored
+    raw_detail = u.get("detail_json")
+    if isinstance(raw_detail, str):
+        try:
+            detail = json.loads(raw_detail)
+        except (TypeError, ValueError):
+            detail = None
+    elif isinstance(raw_detail, dict):
+        detail = raw_detail
+    else:
+        detail = None
+    src = detail if isinstance(detail, dict) else u
+    starts = src.get("starts")
+    found = set()
+    if isinstance(starts, dict):
+        for k in starts:
+            if isinstance(k, str):
+                m = _BAND_KEY_RE.match(k)
+                if m:
+                    found.add(m.group(2))
+    return sorted(found) or stored
+
+
+def drop_already_accepted_unresolved(accepted, unresolved, roster_recs):
+    """#1220 (V1 drop-only): keep `merge_fact_runs` unchanged, then drop any remaining unresolved
+    row whose roster identity (`resolve_school_identity` -> `school_id`) is already accepted in any
+    band the row claims (`_claimed_bands`: stored band for ordinary rows, all claimed bands for
+    `band_disagreement`, matching the measured V1 rule) under a different stored name.
+
+    Does NOT re-key the merge or fold accepted facts (V2 is a separate decision). Only uniquely
+    resolved roster identities (`info.get("school_id")`) match — ambiguous, unmatched, and
+    degenerate names stay in `unresolved`. Pure + deterministic; returns `(kept, dropped)` where
+    `kept` preserves input order and each `dropped` entry records both match rules, claimed/matched
+    bands, and a lossless copy of the original unresolved row for audit."""
+    if not roster_recs or not accepted or not unresolved:
+        return list(unresolved), []
+    cache = {}
+
+    def _resolve(band, name):
+        ck = (band, name)
+        if ck not in cache:
+            _, info = resolve_school_identity(name, band, roster_recs)
+            if info and info.get("school_id"):
+                cache[ck] = (info["school_id"], info.get("rule"))
+            else:
+                cache[ck] = (None, None)
+        return cache[ck]
+
+    acc_by_band_sid = {}
+    for f in sorted(accepted, key=lambda r: (r["band"], r["school"])):
+        sid, rule = _resolve(f["band"], f["school"])
+        if sid:
+            acc_by_band_sid.setdefault((f["band"], sid), (f, rule))
+
+    kept, dropped = [], []
+    for u in unresolved:
+        claimed = _claimed_bands(u)
+        matches = []
+        for b in claimed:
+            sid, u_rule = _resolve(b, u["school"])
+            hit = acc_by_band_sid.get((b, sid)) if sid else None
+            if hit is not None:
+                winner, acc_rule = hit
+                matches.append((b, sid, u_rule, winner, acc_rule))
+        if matches:
+            matched_band, sid, u_rule, winner, acc_rule = matches[0]
+            dropped.append({
+                "band": u["band"],
+                "claimed_bands": claimed,
+                "matched_band": matched_band,
+                "matched_bands": [m[0] for m in matches],
+                "school": u["school"],
+                "roster_school_id": sid,
+                "unresolved_match_rule": u_rule,
+                "accepted_school": winner["school"],
+                "accepted_match_rule": acc_rule,
+                "extraction_id": u.get("extraction_id"),
+                "fact_id": u.get("fact_id"),
+                "unresolved_row": dict(u),
+            })
+        else:
+            kept.append(u)
+    return kept, dropped
 
 
 def detect_year_conflicts(facts):
@@ -700,6 +834,13 @@ def _dedupe_resolved_aliases(accepted):
     return out
 
 
+def clock_representative(schools, gross, method):
+    """Only an exact gross match supplies clocks; the first wins ties in receipt order."""
+    if gross is None or method == "mean_tiebreak":
+        return None
+    return next((s for s in schools if not s.get("excluded") and s.get("gross") == gross), None)
+
+
 def district_bands_from_facts(accepted):
     """Mode (deterministic) over accepted per-school gross values, per band. Returns
     {band: {gross_minutes, start, end, n_schools, method, schools:[...]}}. Facts with a degenerate
@@ -715,12 +856,9 @@ def district_bands_from_facts(accepted):
         val, method = aggregate_band(grosses)
         # #403: aggregate_band ignores None VALUES, so val is None only when every fact's gross is
         # None — nothing aggregable, omit the band (same posture as an empty band). A None-gross fact
-        # must not crash (or win) the representative min() below; it stays in schools[] though — it's
+        # must not win the representative selection; it stays in schools[] though — it's
         # an accepted fact, and hiding it would be a silent drop.
         if val is None: continue
-        # representative start/end = those of a school whose gross is closest to the value
-        rep = min((f for f in facts if f["gross"] is not None),
-                  key=lambda f: abs(f["gross"] - val))
         # #627 INVARIANT: a band that carries representative times must be internally consistent —
         # its gross MUST equal the span of those times, or Stage 9's bell_schedules cross-check
         # (minutes ≤ end−start) fails loud. A mean_tiebreak VALUE is a synthetic average that
@@ -728,9 +866,9 @@ def district_bands_from_facts(accepted):
         # rep's span != val; emit the value WITHOUT representative times (per-school real times stay
         # in schools[] below). Every other method takes a single school's (start,end,gross) verbatim,
         # so rep["gross"] == val and the times are kept.
-        keep_times = method != "mean_tiebreak" and rep["gross"] == val
-        rep_start = rep["start"] if keep_times else None
-        rep_end = rep["end"] if keep_times else None
+        rep = clock_representative(facts, val, method)
+        rep_start = rep["start"] if rep else None
+        rep_end = rep["end"] if rep else None
         out[band] = {"gross_minutes": val, "start_time": rep_start, "end_time": rep_end,
                      "n_schools": len(facts), "method": method,
                      "schools": [{"school": f["school"], "start_time": f["start"], "end_time": f["end"],
