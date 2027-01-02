@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T00:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4067,7 +4067,7 @@ requirements:
       7->1 escalation ladders (PR 3b, re-keyed by #719) escalate by DIAGNOSIS: AS BUILT, geo
       routing is confined to districts with NO usable scoping domain (the Millard class) — a
       confinement of the CURRENT BUILD, NOT a property of geo itself. REQ-184 records geo's
-      SECOND, unbuilt job (reaching off-domain documents for a district that HAS a domain), and
+      SECOND job (Stage 2 can now reach off-domain documents independently of host derivation), and
       this clause must never be read as making that unrepresentable: re-deriving 'geo means
       domain-discovery only' from this sentence is precisely the failure #871 exists to prevent,
       and it has already happened once from this wording. A domain-having district
@@ -4079,7 +4079,7 @@ requirements:
     acceptance_criteria:
       - "Scope-pure batches: discovery_scope is a single batch-level field; benchmark is never geo"
       - "ONE query vocabulary, two scoping renderings (site: vs geo tokens) — no second vocabulary knob (REQ-089 anti-drift)"
-      - "A geo run without a derivation keeps NOTHING (fail-closed) and resolves manual_flag; wave 2 never runs unscoped"
+      - "Without derivation, refuse all sites; only evidenced off_domain_asset hits (REQ-184) may survive. Wave 2 never runs unscoped."
       - "Derivation: family-merged majority host (www stripped, observed-ancestor folding only — no registrable-domain guessing), >=40% share AND >=3 distinct schools, full raw+merged tally receipt in discovery.json"
       - "discovered_domain rows are human-confirmed only (propose-with-evidence), git-twinned, and never modify NCES/lea_info"
       - "Escalation ladders (PR 3b; DIAGNOSIS-keyed since #719/PR #726), position always DERIVED from ever-approved follow-up history (batch_store.followup_rounds), never a stored counter, exhaustion + widening both counting SCOPE-PURE rounds (batch_store.ladder_exhausted(rounds, has_domain): domain ladder >=3 domain rounds, geo ladder >=2 geo rounds — the ONE predicate both composers share): a district WITH a usable scoping domain (usable_scoping_domains, dual-source) always composes DOMAIN-scoped, widening on >=1 prior domain round; geo is only for domain-less districts (5->1 zero-yield: domain-having -> domain+widened, domain-less -> geo+standard -> geo+widened; a geo compose for a domain-having district is UNREPRESENTABLE — build_followup_batch refuses loudly). 7->1 scope-splits the compose into up to two scope-pure batches, each directive's executed_ref = its district's batch, one transaction; 100% no-scoping-domain refusal at Stage 2 surfaces as a loud batch outcome + durable state_event note, never a quiet manual_flag_all"
@@ -4091,7 +4091,7 @@ requirements:
       - tests/test_escalation_ladders.py
       - tests/test_queue_create_scope.py
     created: "2026-07-19T00:00:00Z"
-    updated: "2026-08-24T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "Full agreed design: issue #164's AGREED DESIGN comment (2026-07-19, Ian-approved after
       the planning debate — three escalation paths, the reversed 5->1/7->1 ladders, the toggle
       unification with interleave-as-mechanism). Millard 3173740 = the acceptance case; the live
@@ -5082,24 +5082,21 @@ requirements:
       next reader inherits."
   - id: REQ-184
     github_issue: "#871 (epic #128)"
-    description: "Geo-scoped discovery carries TWO jobs — disambiguate a common school name for a domain-less district, and REACH off-domain documents (PDFs/Word docs on a CDN or Google Drive) for a district that has a domain but insufficient on-domain signal. Only the first is built."
+    description: "Stage 2 uses geography both to disambiguate schools and to reach off-domain documents when on-domain signal is insufficient. off_domain_asset is a distinct discovery scope, not authority to admit a site."
     type: functional
     priority: should
-    status: proposed
+    status: tested
     acceptance_criteria:
-      - "A geo round can keep at least one off-domain DOCUMENT result. Must fail against the code as of 2026-08-21 — the gate has no branch returning True for an opaque Drive file URL"
-      - "The #227 protection still holds: an unscoped, non-document, off-domain SITE is still refused"
-      - "STAGE2_DISCOVER_DESIGN.md records the intent, so a later reader cannot re-derive geo as domain-discovery-only (this issue's root cause)"
+      - "Preserve ordinary on-domain and CMS-slug decisions against the known or derived domain. Only off-domain hits can receive off_domain_asset."
+      - "With or without a derived host, a geo-anchored Wave 1 hit can qualify by URL path ending in .pdf, .doc or .docx, or on Google Drive/Docs by the full school or district name at word boundaries in the SERP title."
+      - "Each asset admission in discovery.json records discovery_scope: off_domain_asset, the actual matching query and its satisfier."
+      - "Unscoped sites remain refused (#227); no new CMS hosts or security_block exceptions. Stage 5 scores the admitted documents."
+      - "STAGE2_DISCOVER_DESIGN.md records both jobs and distinguishes admission from routing."
+    tests:
+      - tests/test_stage2_off_domain_asset.py
     created: "2026-08-21T00:00:00Z"
-    updated: "2026-08-21T00:00:00Z"
-    notes: "Ian, 2026-08-21 — the intent had never been written down, which is why #719 reasonably
-      read geo as domain-discovery-only and made it unrepresentable for domain-having districts.
-      Measured: the gate refuses off-domain documents in BOTH branches (derivation fails ->
-      no-scoping-domain; derivation succeeds -> off-district). drive.google.com and docs.google.com
-      are IN CMS_HOSTS and still unreachable, because the cms-slug branch requires the district slug
-      in the URL and a real Drive URL is an opaque file ID. NOT a revert of #719, which removed a
-      guaranteed no-op: the gate must be able to KEEP an off-domain document before routing anyone
-      into that round is worth anything. Sequencing, not reversal."
+    updated: "2027-01-02T00:00:00Z"
+    notes: "Stage 2 accepts the distinct scope and individually evidenced assets in geo rounds. Stage 1 routing (#719, REQ-157) is unchanged."
   - id: REQ-185
     github_issue: "#671 (epic #96)"
     description: "CONSOLE INVARIANT — a status surface never asserts completion from evidence that predates the work it is describing. Batch-scoped stage done-ness is 'this batch dispatched it AND a stage OUTCOME landed after that dispatch', defined once in DS.completed_by_batch."

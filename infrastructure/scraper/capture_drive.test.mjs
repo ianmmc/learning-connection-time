@@ -1,6 +1,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { isGoogleUrl, extractFileId, driveExportCandidates } from './capture_drive.mjs';
+
+test('isGoogleUrl agrees with the Stage 2 title gate (#871)', () => {
+  const fixture = new URL('../../tests/fixtures/google_host_cases.json', import.meta.url);
+  for (const { host, match } of JSON.parse(readFileSync(fixture, 'utf8'))) {
+    assert.equal(isGoogleUrl(`https://${host}/file/d/id/view`), match, host);
+  }
+});
 
 test('isGoogleUrl recognizes drive.google.com and docs.google.com only', () => {
   assert.equal(isGoogleUrl('https://drive.google.com/file/d/abc123/view'), true);

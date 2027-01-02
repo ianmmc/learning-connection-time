@@ -303,14 +303,17 @@ def discover_district(batch: dict, district: dict, registry: dict, *,
     injectable for tests (no live HTTP / no `claude -p`)."""
     wave1_search = wave1_search or brightdata_then_serper
     wave2_runner = wave2_runner or _wave2_claude
-    geo = batch.get("discovery_scope") == "geo"   # #164: scope is a BATCH axis (scope-pure)
-    domain = "" if geo else district.get("domain", "")
-    roster = D2.build_roster(district, geo=geo)
-    D2.run_wave1(roster, domain, wave1_search)
+    geo = batch.get("discovery_scope") == "geo"
+    assets = batch.get("discovery_scope") == D2.ASSET_SCOPE
+    domain = "" if geo or assets else district.get("domain", "")
+    roster = D2.build_roster(district, geo=geo or assets)
+    # Asset queries omit site: but the ordinary gate still owns district and CMS-slug hits.
+    D2.run_wave1(roster, domain, wave1_search, gate_domain=district.get("domain") if assets else None)
     geo_receipt = None
+    if assets:
+        D2.apply_asset_evidence(roster)  # No host proposal or unscoped Wave 2 for asset searches.
     if geo:
-        # #164: tally -> derive -> re-gate. No derivation leaves every school fail-closed
-        # (gate_urls' blank-domain refusal) -> the district honestly resolves manual_flag;
+        # #164: tally -> derive -> re-gate. Only evidenced assets survive a failed derivation;
         # a derivation re-gates everything scoped AND becomes wave 2's scoping host below.
         derived, geo_receipt = D2.apply_geo_derivation(roster)
         domain = derived or ""
@@ -321,16 +324,16 @@ def discover_district(batch: dict, district: dict, registry: dict, *,
             # without this the live manifests showed domain="" beside a correct derived_host.
             district["domain"] = derived
     residual = D2.residual_schools(roster)
-    if residual and (not geo or domain):
+    if residual and not assets and (not geo or domain):
         # geo without a derived host NEVER runs wave 2 (it would be an unscoped national
         # search — the #227 class); with one, wave 2 runs domain-scoped as normal.
         wave2_runner(district, residual, domain)
-    # #719: a geo run whose derivation failed leaves EVERY raw hit refused by the #229 gate
+    # #719: a failed derivation with no asset keeps leaves EVERY raw hit refused by the #229 gate
     # (reason 'no-scoping-domain') — a TOTAL refusal that used to wear manual_flag_all's clothes
     # (6 batches / 70 schools / 0 resolved read as a normal outcome for 18 days). Stash the count
     # on the district dict so run_batch can surface it as a LOUD batch-level outcome; the outcome
     # string itself keeps the found_all/found_partial/manual_flag_all vocabulary.
-    if geo and not district.get("domain"):
+    if geo and not district.get("domain") and not any(map(D2.kept_in, roster)):
         n_raw = sum(len(r.get("wave1_raw_urls", [])) for r in roster)
         if n_raw:
             district["_geo_refused"] = n_raw

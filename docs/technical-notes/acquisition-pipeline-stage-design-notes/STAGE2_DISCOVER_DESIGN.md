@@ -19,8 +19,8 @@ district, `data/raw/lea-website-captures/<id>_<slug>/discovery.json` (audit trai
 `found_all` outcome per the reconcile/status machinery, feeding Stage 3. The geo derivation ladder defect
 that surfaced on a live production district during that window — **issue #672, CLOSED** — is resolved:
 detection (`rung_regression`) shipped, its criterion 2 re-scoped as intentionally not implemented; see
-§2f. **Issue #871 (open, epic #128)** is a distinct, later finding — geo escalation's *reach* job (finding
-off-domain PDFs/Docs) was never built, only its *disambiguation* job — see §2g.
+§2f. Stage 2 also admits individual geo-anchored documents (#871); §2g distinguishes document
+reach from host derivation.
 
 **Code:** `common/discover.py` (`brightdata_search`, `serper_search`, `domain_of`, `is_scoping_domain`,
 the gate — the retired `openrouter_search`/`perplexity_search` were deleted 2026-07-06, #87);
@@ -109,24 +109,11 @@ in §5's 2026-06-23 entries). They're superseded for routine use by `headless.py
 `run_batch`, but not removed.
 
 ### 2c. Gate, flatten, provenance
-- **Gate** (`discover_stage2.gate_urls`, per-school) — the single gating chokepoint every Wave 1/Wave 2
-  URL passes through, regardless of which path fed it: **first**, `is_scoping_domain(domain)` — a real
-  dotted hostname, non-blank, no whitespace. If the domain fails that check, `gate_urls` **fails closed**:
-  every URL for that district is rejected outright, reason `"no-scoping-domain — unscoped discovery
-  refused (#229)"`, before `common.discover.gate()` is ever called. This is defense-in-depth against a
-  blank/junk domain reaching Stage 2 through *any* path (a Stage-1 admission-guard gap, a manual DB edit,
-  a future batch builder, a remediation script) — not just Stage 1's own admission check. Only for a
-  domain that **passes** `is_scoping_domain` does `gate_urls` fall into `gate()`'s on-domain/CMS-slug/news
-  logic: reject no-host and news/aggregator hosts always; keep only **on-domain** URLs or a **CMS-slug**
-  match (host ends with an approved `cms_hosts` suffix on a **dot boundary** — `h == suffix or
-  h.endswith("." + suffix)` — **and** the URL contains the district slug); reject off-district otherwise.
-  The dot-boundary check matters: a naive suffix match would reject `halifax.com` as the news host
-  `x.com`, or accept `evilschoolwires.com` as the CMS vendor `schoolwires.com`. `cms_hosts` is
-  human-curated config-as-data, school-district vendors only (never general CDNs). `gate()` itself still
-  carries an unscoped fallback (`return True, "unscoped"` for a blank domain, keep any non-news result) —
-  that branch is still used directly by Stage 1/benchmark code elsewhere, but for a genuinely blank/junk
-  domain reaching Stage 2, `gate_urls`'s pre-check now short-circuits before `gate()`'s unscoped branch is
-  ever reached (§5's 2026-07-11/12 entry).
+- **Site gate** (`discover_stage2.gate_urls`, per school): blank or junk domains fail closed
+  (#229). With a usable domain, keep on-domain results and approved CMS hosts with the district
+  slug in the URL. Host suffixes match on dot boundaries. Missing hosts and news/aggregators are
+  barred, including for the separate Wave 1 asset decision (§2g). Stage 2 never uses the legacy
+  unscoped keep-all fallback. Wave 2 remains domain-scoped in geo rounds.
 - **`flatten()`** dedups all kept URLs across schools by normalized URL, collapsing a shared hub page into
   one capture target listing all its schools. Each candidate's `tools[]` records the **true serving
   provider** per URL — `"brightdata"` / `"serper"` (whichever the Wave-1 cascade actually used) or
@@ -329,50 +316,30 @@ the STATUS layer, and that is what a fix should target: the district's last stag
 `manual_flag_all`, and `candidates.json`'s top-level `domain` is blanked to `''` (the field Stage 3/4
 status views read), on a district with 18 labeled records.
 
-### 2g. Geo escalation means TWO things, and only one of them is built (#871, open)
+### 2g. Geo disambiguation and off-domain document reach (#871)
 
-**The intent, on the record (Ian, 2026-08-21).** Escalating a district that HAS a known domain but
-INSUFFICIENT schedule signal into a geo-constrained search is *deliberate*, and the reason is **reach**,
-not name disambiguation: bell schedules are frequently PDFs or Word documents parked on a CDN or a Google
-Drive, **off the district's own domain**. A geo-anchored query is how those get found. This intent had
-never been written down, which is the root cause of everything below — §2c/§2f described geo purely as
-the domain-DISCOVERY path for domain-less districts, and #719 reasonably read it that way.
+Geography serves two jobs. A district without a usable domain can derive a host (§2f). A district
+with a known domain but insufficient schedule signal may need a document hosted elsewhere, such as
+a CDN PDF or an opaque Google Drive file. Finding that file does not establish ownership of its host.
 
-So `discovery_scope: "geo"` currently carries two unrelated jobs:
+Stage 2 accepts `discovery_scope: "off_domain_asset"` for Wave 1: omit the site restriction from
+geo queries but gate against the known district domain first. Only off-domain hits can receive
+asset scope. This mode neither proposes a host nor runs Wave 2. Stage 1's #719 routing is unchanged.
+In a `geo` round the asset rule applies after either derivation outcome. Existing on-domain and CMS-slug
+decisions take precedence. Only total refusal triggers the #719 refusal count.
 
-1. **Disambiguate** a common school name nationally for a district with no usable domain (the Millard
-   class) — *built, and the only one the code serves.*
-2. **Reach off-domain documents** for a district that has a domain but little on-domain signal —
-   *intended, never built.*
+The actual query must carry the rendered city and/or ZIP anchor, not just a state or batch flag.
+Keep a URL path ending in .pdf, .doc or .docx (case insensitive, ignoring query and fragment).
+For approved drive.google.com and docs.google.com hosts, a full school or district name in the
+SERP title (case insensitive, at word boundaries) can stand in for a readable URL slug. No general
+host or CDN joins CMS_HOSTS. Unscoped sites remain refused; Stage 3's security_block bar still
+applies. Stage 5 scores the documents. Monitor #227 rather than assuming precision.
 
-**The gap.** `gate_urls` / `gate` have exactly two outcomes in a geo run and neither keeps an off-domain
-document: derivation fails → every URL refused `no-scoping-domain` (#229 fail-closed); derivation
-succeeds → only `on-domain` + `cms-slug` kept, so a CDN or Drive URL is refused `off-district`. The
-`cms-slug` branch looks like the escape hatch and is not — it requires the district slug to appear
-literally in the URL, and a real Drive URL is an opaque file ID. Measured against the live gate:
-
-```
-(False, 'off-district')  https://drive.google.com/file/d/1AbC_xyz/view
-(True,  'cms-slug')      https://drive.google.com/wyandanch/bell.pdf
-```
-
-`drive.google.com` and `docs.google.com` are IN `CMS_HOSTS` and are still unreachable: the whitelist
-admits the host, the slug rule then rejects every URL that host actually serves. Generic CDNs and S3 are
-excluded from `CMS_HOSTS` outright (deliberate policy, never a general host/CDN) — which is why
-Wyandanch's `core-docs.s3…` top host in §2f could never have helped.
-
-**Interaction with #719 — do NOT read this as a revert.** #719 made geo unrepresentable for a
-domain-having district, i.e. exactly the population job 2 is about. That was correct *given the gate as
-it stands*: such a round refuses 100% of results and spends SERP budget for nothing (70 schools / 6
-batches / 0 resolved). The capability is now blocked twice — routing will not compose it, and the gate
-would refuse it if it did. Restoring job 2 means making a geo round able to KEEP an off-domain document
-first; only then is routing a domain-having district into it worth anything. Sequencing, not reversal.
-
-Tracked as **#871** (epic #128), which carries the open design questions: admit document-SHAPED
-off-domain URLs (`.pdf`/`.doc`/`.docx`) on a geo-anchored query; give `cms-slug` a second satisfier for
-opaque document hosts; or split job 2 into its own scope (`discovery_scope: "asset"`) rather than
-overloading `geo`. Whether that re-opens the #227 national-contamination class is the question to settle
-first — #227 was about keeping whole unscoped SITES, and this is narrower.
+In `discovery.json`, count kept `schools[].wave1_gated[]` entries with
+`discovery_scope: "off_domain_asset"`. Each records the first qualifying query, provider, title
+and satisfier (`document_shape`, `school_title` or `district_title`), even when an earlier query
+returned the URL without qualifying evidence. This counts school/URL admissions, not the deduplicated
+capture targets in `candidates.json`.
 
 **Seed-URL injection (dormant, #161):** `write_discovery()` also injects any `seed_urls` present on the
 district entry straight into `candidates.json` (tool `seed_7to3`, deduped by normalized URL against
@@ -445,12 +412,7 @@ header during a run.
   against the standard rung's own derivation was re-scoped as a deliberate non-fix (Ian) — a derived-but-
   unconfirmed host is a cost the ramp-up model accepts, and the residue only buys 3 URLs on the one
   district that exhibits the mechanism. Not revisited unless new evidence changes that trade-off.
-- **Geo escalation's off-domain "reach" job is unbuilt** (#871, open, epic #128, §2g) — `discovery_scope:
-  "geo"` was meant to do two things (disambiguate a common school name AND reach off-domain PDFs/Docs on
-  a CDN or Drive) but the gate only ever admits on-domain/CMS-slug URLs, so job 2 has never worked. Open
-  design questions: admit document-shaped off-domain URLs on a geo query, give `cms-slug` a second
-  satisfier for opaque document hosts, or split into a new `discovery_scope: "asset"` — and whether any of
-  those re-open the #227 national-contamination class. Ian's call.
+- **Off-domain document precision** (#871, §2g): monitor Stage 5 outcomes by satisfier for #227 noise.
 
 ---
 
