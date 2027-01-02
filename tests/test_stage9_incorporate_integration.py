@@ -10,6 +10,7 @@ CA.fingerprint over the patched receipts and real DB writes on both sides.
 Skips cleanly if either DB is unreachable (mirrors the gov_session fixture).
 """
 import json
+from contextlib import nullcontext
 from unittest.mock import Mock
 
 import pytest
@@ -683,6 +684,78 @@ def test_a_struck_benchmark_school_does_not_refuse_the_write(env, monkeypatch):
 
     res = INC.incorporate_district(env)
     assert res.status == "incorporated"
+
+
+def test_exact_collision_preempts_shadow_prompt(env, frozen_approval, gov_session):
+    ca, _ = frozen_approval
+    with INC.lct_session_scope() as s:
+        for year in ("2023-24", "2024-25"):
+            INC.Q.add_bell_schedule(s, env, year, "middle", 390, method="human_provided",
+                                    created_by="ian")
+    assert INC.approval_shadow_plan(gov_session, ca) is None
+    with pytest.raises(RuntimeError, match="refuses to overwrite"):
+        INC.incorporate_district(env)
+
+
+@pytest.mark.parametrize("case", ["statutory", "absent", "measured", "same_year_absent"])
+def test_human_schedule_needs_matching_approval(env, frozen_approval, gov_session, case, monkeypatch):
+    year = "2024-25" if case == "same_year_absent" else "2023-24"
+    ca, replace = frozen_approval
+    if case == "statutory":
+        ca["negative_space"]["unsatisfied_bands"] = ["high"]
+    if case == "measured":
+        ca["bands"]["high"] = _council_band()
+    replace(json.dumps(ca))
+    assert INC.approval_shadow_plan(gov_session, ca) is None
+    with INC.lct_session_scope() as s:
+        INC.Q.add_bell_schedule(s, env, year, "high", 390, method="human_provided",
+                                created_by="ian")
+    with INC.lct_session_scope() as s, monkeypatch.context() as m:
+        s.execute(text("SET TRANSACTION READ ONLY"))
+        m.setattr(INC, "lct_session_scope", lambda: nullcontext(s))
+        plan = INC.approval_shadow_plan(gov_session, ca)
+        assert year in INC.incorporate_district(env, dry_run=True).reason
+    row, = plan["rows"]
+    assert (row["grade_level"], row["year"], row["minutes"]) == ("high", year, 390)
+    with pytest.raises(RuntimeError, match=f"human_provided.*high.*{year}"):
+        INC.incorporate_district(env)
+    assert not _grade_rows(env) and len(_bell_rows(env)) == 1
+
+    confirmed = {**ca, "confirmed_shadow": plan}
+    APV.record_decision(gov_session, confirmed, disposition="approved", reason="  ")
+    with pytest.raises(RuntimeError, match="human_provided"):
+        INC.incorporate_district(env)
+    APV.record_decision(gov_session, confirmed, disposition="approved", actor="reviewer",
+                        reason="The old schedule was retired")
+    assert INC.incorporate_district(env, refresh_twin=False).status == "incorporated"
+    assert _grade_rows(env)
+    with INC.lct_session_scope() as s:
+        s.get(INC.BellSchedule, row["id"]).instructional_minutes = 395
+    with pytest.raises(RuntimeError, match="human_provided.*395"):
+        INC.incorporate_district(env, force=True)
+
+    # Re-approve through the console, keeping the new approval on the rollback-only session.
+    from fastapi.testclient import TestClient
+    from infrastructure.acquisition.process_governance import server as SRV
+    with monkeypatch.context() as m:
+        m.setattr(gdb, "session_scope", lambda: nullcontext(gov_session))
+        m.setattr(gov_session, "commit", gov_session.flush)
+        m.setattr(SRV, "_backup_stage8_approvals", lambda *_: None)
+        m.setattr(SRV, "_gate8_refresh_twin_and_receipt", lambda *a, **kw: None)
+        m.setattr(SRV.CAL, "record_calibration", lambda *_: None)
+        m.setattr(SRV, "_incorporate_after_approval", lambda *a, **kw: None)
+        client = TestClient(SRV.app)
+        url = f"/api/aggregate/decision/{env}"
+        body = {"disposition": "approved", "expected_fingerprint": CA.fingerprint(ca), "actor": "reviewer"}
+        updated = client.post(url, json=body).json()["confirm_shadow"]
+        assert updated["rows"][0]["minutes"] == 395
+        body.update(confirmed_shadow=updated, reason="Reviewed the corrected schedule")
+        assert client.post(url, json=body).json()["ok"]
+        latest = APV.latest_decision(gov_session, env, with_receipt=True)
+        assert json.loads(latest["receipt_json"])["confirmed_shadow"] == updated
+        assert latest["reason"] == body["reason"]
+    assert INC.incorporate_district(env).status == "already_incorporated"
+    assert INC.incorporate_district(env, force=True, refresh_twin=False).status == "incorporated"
 
 
 def test_legacy_row_collision_fails_loud(env, monkeypatch):

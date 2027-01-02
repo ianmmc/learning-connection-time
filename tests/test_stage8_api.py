@@ -3,10 +3,12 @@
 and exercised end-to-end by the Playwright self-verify against the live DB."""
 import contextlib
 import json
+from unittest.mock import Mock
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import text
+from sqlalchemy.exc import SQLAlchemyError
 
 from infrastructure.acquisition.process_governance import server as SRV
 from tests.test_stage7_api import _Con, _Result, _use   # reuse the fake session harness
@@ -527,12 +529,21 @@ class _Res9:
         self.status, self.reason, self.written, self.grades = status, reason, list(written), grades
 
 
-def _approve(monkeypatch, *, result=None, raises=None, disposition="approved"):
+def _approve(monkeypatch, *, result=None, raises=None, disposition="approved", plan=None,
+             offline=False, **extra):
     """Drive the real decide endpoint through to the #682 wiring, DB-free."""
     ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
           "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
-    monkeypatch.setattr(SRV.APV8, "record_decision", lambda *a, **k: 42)
+    if offline:
+        monkeypatch.setattr(SRV.INC9, "lct_session_scope", Mock(side_effect=SQLAlchemyError("offline")))
+    else:
+        monkeypatch.setattr(SRV.INC9, "approval_shadow_plan", lambda *_: plan, raising=False)
+
+    def record(con, receipt, **kw):
+        seen["approval"] = (receipt, kw)
+        return 42
+    monkeypatch.setattr(SRV.APV8, "record_decision", record)
     monkeypatch.setattr(SRV, "_backup_stage8_approvals", lambda con: 0)
     monkeypatch.setattr(SRV, "_gate8_refresh_twin_and_receipt", lambda *a, **k: None)
     monkeypatch.setattr(SRV.CAL, "record_calibration", lambda con, rec: None)
@@ -551,7 +562,7 @@ def _approve(monkeypatch, *, result=None, raises=None, disposition="approved"):
     _use(monkeypatch, _Con(([_Result()] if disposition == "approved" else []) + [_Result(rows=[{"name": "Test District", "state": "PA"}])]))
     r = client.post("/api/aggregate/decision/D1",
                     json={"disposition": disposition, "expected_fingerprint": SRV.CA8.fingerprint(ca),
-                          "reason": "thin" if disposition == "sent_back" else None, "actor": "ian"})
+                          "reason": "thin" if disposition == "sent_back" else None, "actor": "ian", **extra})
     return r, seen
 
 
@@ -564,6 +575,66 @@ def test_approval_fires_the_stage9_write(monkeypatch):
     inc = r.json()["incorporation"]
     assert inc["status"] == "incorporated" and inc["bands"] == ["elementary"] and inc["grades"] == 6
     assert not seen["blocked"]                          # a successful write stamps nothing extra
+    assert "confirmed_shadow" not in seen["approval"][0]
+
+
+def test_offline_lct_refuses_approval(monkeypatch):
+    r, seen = _approve(monkeypatch, offline=True)
+    assert r.status_code == 503 and "retry" in r.json()["detail"]
+    assert "approval" not in seen and not seen["calls"]
+
+
+def test_shadow_confirmation_precedes_approval(monkeypatch):
+    plan = {"rows": [{"id": 7, "year": "2023-24", "minutes": 410}]}
+    r, seen = _approve(monkeypatch, plan=plan)
+    assert r.json() == {"ok": False, "confirm_shadow": plan}
+    assert "approval" not in seen and not seen["calls"]
+    for confirmation, reason, status in [({}, "why", 409), (plan, "  ", 400), (plan, None, 400)]:
+        r, seen = _approve(monkeypatch, plan=plan, confirmed_shadow=confirmation, reason=reason)
+        assert r.status_code == status
+        assert "approval" not in seen and not seen["calls"]
+    r, seen = _approve(monkeypatch, plan=plan, confirmed_shadow=plan, reason="Schedule retired")
+    assert r.json()["ok"] and seen["calls"]
+    receipt, kw = seen["approval"]
+    assert receipt["confirmed_shadow"] == plan
+    assert kw["reason"] == "Schedule retired" and kw["actor"] == "ian"
+
+
+def test_console_only_posts_confirmation_with_an_explanation():
+    import shutil
+    import subprocess
+    from pathlib import Path
+
+    if not shutil.which("node"):
+        import pytest
+        pytest.skip("node unavailable")
+    js = (Path(SRV.__file__).parent / "static/stage8.js").read_text()
+    decide = js[js.index("async function decide("):js.index("async function override(")]
+    subprocess.run(["node", "-e", decide + """
+        const assert = require("node:assert/strict");
+        const plan = {rows: [{id: 7, year: "2023-24"}], bands: []};
+        const currentActor = () => "reviewer", REVIEWED_FP = "fp", postJSON = x => x;
+        const reportIncorporation = () => {}, loadDistricts = () => {}, openDistrict = () => {};
+        const posts = [], api = async (_, body) => posts.push(body) === 1 ? {confirm_shadow: plan} : {};
+        async function check(confirm, reason, count) {
+            posts.length = 0;
+            const answers = [true, confirm];
+            global.window = {confirm: () => answers.shift(), prompt: () => reason};
+            await decide("D1", "approved");
+            assert.equal(posts.length, count);
+            assert.equal(posts[0].confirmed_shadow, undefined);
+            if (count === 2) {
+                assert.deepEqual(posts[1].confirmed_shadow, plan);
+                assert.equal(posts[1].reason, "Retired");
+            }
+        }
+        (async () => {
+            await check(false, "Retired", 1);
+            await check(true, null, 1);
+            await check(true, "  ", 1);
+            await check(true, " Retired ", 2);
+        })().catch(e => { console.error(e); process.exitCode = 1; });
+    """], check=True)
 
 
 def test_send_back_never_fires_the_write(monkeypatch):
@@ -715,6 +786,7 @@ def test_decision_409_when_open_evidence_request_exists(monkeypatch):
           "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
     seen = {"cal": 0, "backup": 0, "inc": 0}
+    monkeypatch.setattr(SRV.INC9, "approval_shadow_plan", lambda *_: None)
     monkeypatch.setattr(SRV.CAL, "record_calibration",
                         lambda con, rec: seen.__setitem__("cal", seen["cal"] + 1))
     monkeypatch.setattr(SRV, "_backup_stage8_approvals",

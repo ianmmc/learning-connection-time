@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -4271,6 +4271,7 @@ requirements:
     priority: should
     status: tested
     acceptance_criteria:
+      - "Gate@8 checks LCT before approval or re-approval; if unavailable, refuse without recording and ask to retry. When per-grade minutes would bypass human_provided schedules of any year, require confirmation of the exact rows and projection, with reviewer, timestamp and nonblank explanation. Stage 9 checks the logged confirmation even on forced writes; an exact (year, grade_level) collision with a non-Stage-9 row still blocks the write (#1342)."
       - "per_grade.project() maps each grade to its owning band from the live band_grade_span; a grade served by >=2 bands uses a deterministic tie-rule (canonical band wins when among the serving set, else lowest-band) recorded in overlap_flag (never silent); a grade served by no band gets no row (LCT falls back to statutory)"
       - "district_grade_minutes (migration 025/026) holds one current row per (district, grade) KG..12 with method chk-constrained to council_extraction|statutory_fallback; Stage 9 UPSERTs + reconciles it inside the LCT write txn AND verifies it in-DB (Rule #6, like bell_schedules)"
       - "weighted_scope_minutes reuses a grade's STORED statutory value (Stage 9 resolved it against the grade's REAL serving band) — never re-derives via the canonical band; a floating 7-9 middle's grade 9 weights the middle rate, not high"
@@ -4285,7 +4286,7 @@ requirements:
       - tests/test_stage9_incorporate_integration.py
       - tests/test_per_grade_lct_sample.py
     created: "2026-07-21T00:00:00Z"
-    updated: "2026-07-22T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
     notes: "The link that makes approved minutes move LCT numbers (STAGE9_INCORPORATE_DESIGN.md §4).
       Added 2026-07-21 during the PR #607 max-effort review, which also hardened the Stage-9 write:
       benchmark districts are refused (then a PERMANENT district-keyed wall; re-scoped to fact provenance by epic #617 / REQ-169 on 2026-07-25 — the permanent form refused correct minutes from later honest runs); a TOCTOU re-check ensures the
@@ -4296,7 +4297,7 @@ requirements:
       by a non-Stage-9 method was originally PROTECTED from overwrite (silently skipped) — round-2 found
       this orphaned the skipped band's per-grade rows and left the human value invisible to the LCT calc,
       and replaced it with FAIL-LOUD on a foreign-method collision: the write raises before anything
-      commits; a human resolves the conflict (remove the manual row, or exclude the band at gate@8) and
+      commits; a human resolves the exact (year, grade_level) conflict before the write and
       re-runs (STAGE9_INCORPORATE_DESIGN.md §2g). PR #610 (2026-07-22) fixed the sign-off script's own bug
       (above) and added a bulk `_legacy_secondary_by_district()` fetch (was N+1) ordered by `year DESC`
       then `calculated_at DESC` — not calculated_at alone, since a TARGET_YEAR recompute clears only its
