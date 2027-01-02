@@ -20,6 +20,16 @@ def _ca(district_id="9999001", gross=420):
                                      nces_total=3, nces_by_level={"Elementary": 3}, schools_by_band={})
 
 
+def test_gate8_receipt_projects_only_confirmed_shadows():
+    ca = _ca()
+    kwargs = dict(disposition="approved", approval_id=42, actor="reviewer", fingerprint=CA.fingerprint(ca))
+    assert "confirmed_shadow" not in APV.gate8_receipt_payload(ca, reason=None, **kwargs)
+    plan = {"rows": [{"id": 7, "year": "2023-24"}]}
+    receipt = APV.gate8_receipt_payload({**ca, "confirmed_shadow": plan}, reason="Retired", **kwargs)
+    assert receipt["confirmed_shadow"] == plan
+    assert (receipt["reason"], receipt["actor"], receipt["approval_id"]) == ("Retired", "reviewer", 42)
+
+
 @pytest.mark.parametrize("kind", ["override", "hand-add", "council"])
 def test_invalid_clock_stales_even_when_gross_did_not_move(gov_session, kind):
     fact = dict(band="high", school="Oak", fact_id=71, start_time="08:00", end_time="15:00",
@@ -331,6 +341,7 @@ def test_http_decision_refused_while_open_and_allowed_once_resolved_govdb(gov_se
     monkeypatch.setattr(SRV.gdb, "session_scope", _scope)
     monkeypatch.setattr(s, "commit", s.flush)
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, d: ca)
+    monkeypatch.setattr(SRV.INC9, "approval_shadow_plan", lambda *_: None)
     monkeypatch.setattr(SRV, "_backup_stage8_approvals", lambda con: 0)
     monkeypatch.setattr(SRV, "_gate8_refresh_twin_and_receipt", lambda *a, **k: None)
     monkeypatch.setattr(SRV.CAL, "record_calibration", lambda con, rec: None)
