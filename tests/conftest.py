@@ -167,6 +167,14 @@ def gov_session():
         conn.close()
 
 
+@pytest.fixture
+def price_session(gov_session):
+    from sqlalchemy import text
+    from infrastructure.acquisition.common import db as gdb
+    gov_session.execute(text(str(gdb._PRICE_DDL).replace("CREATE TABLE", "CREATE TEMP TABLE", 1)))
+    return gov_session
+
+
 # --- Configuration ---
 
 TEST_DATABASE_URL = os.getenv(

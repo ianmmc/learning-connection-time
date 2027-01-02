@@ -1112,6 +1112,7 @@ def _bundle_alternate(s, district_id: str, actor: str, root, catalog=None) -> di
     # state_events + the directive flips), the immutable file LAST — a DB failure rolls back cleanly
     # with no orphaned file. The district_status backup refresh is post-commit (below), never here.
     H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
+    H6.observe_dispatch_prices(s, doc, catalog)
     _flip(s, swept, doc["handoff_hash"])          # ALL bundled directives -> one executed_ref = one round
     HND.write(doc, root=root)
     return {"ok": True, "handoff_hash": doc["handoff_hash"], "path": str(path),
@@ -1219,6 +1220,7 @@ def _dispatch_recover_band(s, district_id: str, band: str, rec_key: str, file: s
     s.flush()
     # Commit-order (#143): every DB statement first, the immutable file last.
     H6.record_dispatch(s, doc, path, actor=actor, metas={district_id: meta})
+    H6.observe_dispatch_prices(s, doc, catalog)
     _flip(s, [req.request_id], doc["handoff_hash"])
     HND.write(doc, root=root)
     return {"ok": True, "handoff_hash": doc["handoff_hash"], "path": str(path),

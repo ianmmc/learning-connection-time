@@ -20,6 +20,37 @@ def _ca(district_id="9999001", gross=420):
                                      nces_total=3, nces_by_level={"Elementary": 3}, schools_by_band={})
 
 
+@pytest.mark.parametrize("kind", ["override", "hand-add", "council"])
+def test_invalid_clock_stales_even_when_gross_did_not_move(gov_session, kind):
+    fact = dict(band="high", school="Oak", fact_id=71, start_time="08:00", end_time="15:00",
+                gross_minutes=420, method="council_agree")
+    hand = []
+    if kind == "override":
+        fact["human_determination"] = json.dumps({"start_time": "8:00 AM", "reason": "verified"})
+    elif kind == "council":
+        fact["start_time"] = "8:00 AM"
+    else:
+        hand.append(dict(band="middle", school="Elm", start_time="8:00 AM", end_time="15:00"))
+    live = CA.build_closing_argument("9999001", merged_accepted=[fact], merged_unresolved=[],
+                                     nces_total=2, nces_by_level={}, schools_by_band={}, human_added=hand)
+    assert list(live["bands"]) == ["high"]
+    assert live["bands"]["high"]["gross_minutes"] == 420
+    bad, = live["negative_space"]["invalid_clocks"]
+    assert bad["kind"] == kind and bad["start_time"] == "8:00 AM"
+    if kind != "hand-add":
+        assert bad["fact_id"] == 71
+    else:
+        assert (bad["band"], bad["school"]) == ("middle", "Elm")
+    # An old receipt had no rejection marker; all other fingerprint inputs are identical.
+    old = json.loads(json.dumps(live))
+    del old["negative_space"]["invalid_clocks"]
+    APV.record_decision(gov_session, old, disposition="approved")
+    status = APV.decision_status(gov_session, "9999001", current_fingerprint=CA.fingerprint(live))
+    assert status["is_stale"] and not status["is_approved"]
+    with pytest.raises(ValueError, match="Re-enter"):
+        APV.record_decision(gov_session, live, disposition="approved")
+
+
 def test_record_approval_writes_row_and_state_event(gov_session):
     gdb.init_precious_schema()
     s = gov_session

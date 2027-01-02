@@ -352,6 +352,24 @@ def test_858_the_one_params_json_reader_serves_all_three_sites_and_skips_a_malfo
         assert "SELECT target, params_json" not in inspect.getsource(fn), fn.__name__
 
 
+def test_cumulative_counts_keep_collision_siblings(gov_session):
+    from infrastructure.acquisition.process_governance import server as SRV
+    gdb.init_precious_schema()
+    did = "ZZTEST46"
+    pair = ("middle", "brookwood")
+    run = _run_for(did, "split", unresolved=[pair, pair])
+    names = ["Brookwood Middle School", "Brookwood Jr High School"]
+    for row, name in zip(run["districts"][did]["unresolved"], names):
+        row.update(reason="ambiguous_school_name", identity={"raw_name": name})
+    for batch, expected in [(run, (0, 2)), (_run_for(did, "later", unresolved=[pair]), (0, 1)),
+                            (_run_for(did, "resolved", accepted=[pair]), (1, 0))]:
+        R7.persist_run_session(gov_session, batch, created_by="zz")
+        gov_session.flush()
+        counts = gov_session.execute(text(SRV.CUMULATIVE_FACT_COUNTS_SQL)).mappings()
+        result = next(r for r in counts if r["district_id"] == did)
+        assert (result["n_accepted"], result["n_unresolved"]) == expected
+
+
 def test_list_view_sql_matches_merge_fact_runs(gov_session):
     """PR #221 review: the gate@7 list view's cumulative-count SQL (CUMULATIVE_FACT_COUNTS_SQL) and
     AGG.merge_fact_runs are two expressions of ONE rule — 'a pair counts unresolved only if NO run

@@ -195,7 +195,8 @@ def resolve_school_identity(name, band, roster_recs):
                 "rostered_bands": [bands this school_id appears in]}         — resolved, or
                {"rule": "ambiguous", "candidates": [raw names]}              — 2+ roster schools
                 match: the split MUST be kept (#681's false-agreement defect otherwise; §7 of the
-                findings report), the info only makes the ambiguity gate@8-visible.
+                findings report). stem_collision marks a shared same-band by_norm entry,
+                not a short name matching several distinct stems.
 
     The judge cannot mint an identity (the #707 rule): this changes GROUPING only — consensus
     thresholds are untouched by the caller's contract."""
@@ -245,7 +246,7 @@ def resolve_school_identity(name, band, roster_recs):
                 meta[1].append(b)
 
     def _try(recs):
-        """Run the FORMS x RULES ladder against one roster view; return (rule, {school_id}) or
+        """Run the FORMS x RULES ladder against one roster view; return (rule, {school_id}, by_stem) or
         None. Forms are cheap artifact-corrections of the extracted key (grade-span token,
         leading single-letter); each form gets the full rule ladder — 'x hannah gibbons' needs
         leading-initial THEN token-subset to reach 'Hannah Gibbons-Nottingham' (2026-08-15
@@ -281,19 +282,22 @@ def resolve_school_identity(name, band, roster_recs):
                     continue
                 if hits:
                     return (f"{form_name}+{rule}" if form_name and rule != "exact"
-                            else form_name or rule), hits
+                            else form_name or rule), hits, rule == "exact"
         return None
 
     # Claimed band first (level-collapse safety), then cross-band (multiband/wrong-band detection).
-    for view in ((roster_recs.get(band) or []),
-                 [r for b, recs in roster_recs.items() for r in (recs or [])]):
+    same_band = roster_recs.get(band) or []
+    for view in (same_band, [r for recs in roster_recs.values() for r in (recs or [])]):
         hit = _try(view)
         if not hit:
             continue
-        rule, sids = hit
+        rule, sids, by_stem = hit
         if len(sids) > 1:
-            return nkey, {"rule": "ambiguous",
-                          "candidates": sorted(id_meta[s][0] for s in sids if s in id_meta)}
+            info = {"rule": "ambiguous",
+                    "candidates": sorted(id_meta[s][0] for s in sids if s in id_meta)}
+            if view is same_band and by_stem:
+                info["stem_collision"] = True
+            return nkey, info
         sid = next(iter(sids))
         if str(sid).startswith("_noid:"):
             # #786: the unique candidate has no NCESSCH — it disambiguated the field (no false

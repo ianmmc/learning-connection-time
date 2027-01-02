@@ -304,7 +304,16 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
     degraded_kinds: dict = {}
     transient_records = set()
     nameless_now = set()
+    reasons_by_record = {}
+    reasons_by_band = {}
+    collision_candidates = {}
     for rep in result.get("reps", []):
+        for row in rep.get("unresolved") or []:
+            reasons_by_record.setdefault(rep["rec_key"], set()).add(row.get("reason"))
+            reasons_by_band.setdefault(row.get("band"), set()).add(row.get("reason"))
+            if row.get("reason") == "ambiguous_school_name":
+                candidates = (row.get("identity") or {}).get("candidates") or []
+                collision_candidates.setdefault(row.get("band"), set()).update(candidates)
         kinds = rep_degraded_kinds(rep)
         # #1145: transient failure is diagnostic only. Do not feed it into remedy selection
         # or suppression counts (including when a sibling carries judge_unavailable).
@@ -368,6 +377,11 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
                             f"so the {n_acc} accepted fact(s) are not known to be the whole "
                             f"document (a dropped tail or a repetition loop, #812); ")
                            + _alt_reason(sent, ranked))})
+            continue
+        # A reread cannot distinguish schools that the roster itself conflates.
+        if not degraded and reasons_by_record.get(rec_key) == {"ambiguous_school_name"}:
+            if explain is not None:
+                explain["suppressed_ambiguous_reps"] = explain.get("suppressed_ambiguous_reps", 0) + 1
             continue
         if kind in (DEGRADED_UNAVAILABLE, DEGRADED_JUDGE_UNAVAILABLE):
             # #1156: a dead council model never read this rep, so no remedy at the DOCUMENT altitude
@@ -463,6 +477,8 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
     for band in claimed_bands or []:
         if band not in target_bands or band in _done:
             continue
+        if band not in have and reasons_by_band.get(band) == {"ambiguous_school_name"}:
+            continue  # Not a missing document; do not buy rediscovery for a roster tie.
         schools = band_schools.get(band) or []
         params = {"band": band, "schools": schools}
         g = (slot_gaps or {}).get(band)
@@ -477,6 +493,10 @@ def detect_requests(result: dict, *, claimed_bands, alternates_by_rec: dict = No
             # the whole district's detection pass.
             gaps = g.get("unfilled") or []
             in_pool = [u for u in gaps if u.get("in_pool")]
+            # A partially covered band can still have only roster ties left to chase.
+            tied = collision_candidates.get(band, set())
+            if band in have and in_pool and all(u.get("name") in tied for u in in_pool):
+                continue
             span_only = sorted((u for u in gaps if not u.get("in_pool")),
                                key=lambda u: u.get("school_id") or "")
             mode_check = span_only[:MODE_CHECK_MAX]
