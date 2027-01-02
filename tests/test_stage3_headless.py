@@ -688,3 +688,13 @@ class Test916TimeoutNoteClassification:
             H3._capture_one(district, _run=run)
         note = f"{type(ei.value).__name__}: {str(ei.value)[:200]}"
         assert H3.is_timeout_note(note), f"note would render `failed`, not `timed_out`: {note}"
+
+
+def test_577_run_batch_stamps_the_reconciled_event(tmp_path, monkeypatch, inmem_registry):
+    """Captured on disk but unknown to the registry: the catch-up event names the running batch."""
+    monkeypatch.setattr(C3, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(H3, "RAW_DIR", tmp_path)
+    _seed_district(tmp_path, "111", "D111", captured=True)
+    H3.run_batch(_batch("111"), _run=_fake_run({}))
+    assert [(e["outcome"], e["batch_id"]) for e in inmem_registry["_events"]] == [
+        ("reconciled_from_disk", "batch_00077")]

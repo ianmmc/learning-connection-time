@@ -470,3 +470,13 @@ def test_670_failed_latest_events_veto_disk_state_on_an_ordinary_batch(gov_sessi
         {"d": did, "b": "batch_zz670b"})
     gov_session.flush()
     assert H4.status_for_batch(batch)["districts"][0]["status"] == "awaiting_capture"
+
+
+def test_577_run_batch_stamps_the_reconciled_event(tmp_path, monkeypatch, inmem_registry):
+    """Processed on disk but unknown to the registry: the catch-up event names the running batch."""
+    monkeypatch.setattr(C4, "RAW_DIR", tmp_path)
+    monkeypatch.setattr(H4, "RAW_DIR", tmp_path)
+    _seed_district(tmp_path, "111", "D111", processed=True)
+    H4.run_batch(_batch("111"))
+    assert [(e["outcome"], e["batch_id"]) for e in inmem_registry["_events"]] == [
+        ("reconciled_from_disk", "batch_00088")]

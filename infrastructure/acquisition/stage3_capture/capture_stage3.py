@@ -55,7 +55,8 @@ def find_districts(root: Path) -> list:
     return out
 
 
-def reconcile(districts: list, registry: dict, *, redo: bool = False) -> tuple[list, list]:
+def reconcile(districts: list, registry: dict, *, redo: bool = False,
+              batch_id: str | None = None) -> tuple[list, list]:
     """Filesystem is truth. For every district with candidates.json ready: if captures.json
     already exists on disk, reconcile the registry up to match (skip -- already done, never
     redo automatically). If the registry claims furthest_stage>=3 but the file does NOT
@@ -65,7 +66,9 @@ def reconcile(districts: list, registry: dict, *, redo: bool = False) -> tuple[l
     `redo=True` (a follow-up batch, issue #174): 'captures.json exists' must not skip -- the
     follow-up exists precisely to redo these districts. The capture runner seeds from the
     prior manifest and captures only the DELTA (seedFromPriorCaptures in the mjs), so the
-    redo never re-hits already-captured URLs. The control-failure halt is unchanged."""
+    redo never re-hits already-captured URLs. The control-failure halt is unchanged.
+
+    `batch_id` stamps the reconciled event (#577); None on the CLI path, which has no batch."""
     todo, skipped = [], []
     for d in districts:
         did = d["district_id"]
@@ -93,7 +96,7 @@ def reconcile(districts: list, registry: dict, *, redo: bool = False) -> tuple[l
         if done_on_disk and not reg_says_done:
             DS.record_stage(
                 registry, did, d["name"], d["state"], stage=3, stage_name="capture",
-                outcome="reconciled_from_disk",
+                outcome="reconciled_from_disk", batch_id=batch_id,
             )
             skipped.append(d)
         elif done_on_disk and reg_says_done:
