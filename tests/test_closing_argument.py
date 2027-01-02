@@ -1222,6 +1222,23 @@ class TestFingerprintGoldenHash:
         # a pre-#257-shaped receipt (no overrides/exclusions/adds/dispositions anywhere)
         assert CA.fingerprint(self.MINIMAL) == "cf510ff67758a6aa"
 
+    def test_council_and_band_times_do_not_change_the_pre_1416_hash(self):
+        for start, end in (("08:00", "14:00"), ("08:30", "14:30")):
+            times = {"start_time": start, "end_time": end}
+            school = {"school": "oak", "gross": 360, **times}
+            band = {"gross_minutes": 360, "schools": [school], **times}
+            assert CA.fingerprint({"bands": {"high": band}}) == "7dff86b189bcf0c3"
+
+    def test_hand_added_times_are_in_the_basis_and_untimed_hand_adds_are_not(self):
+        # #1416: an equal-duration shift of a HAND-ADDED schedule must move the hash; a hand-add
+        # stored without times must hash exactly as before the change (empty => absent).
+        ha = {"source_url": "https://example.invalid/a", "reason": "Published schedule"}
+        def fp(**times):
+            school = {"school": "oak", "gross": 360, "human_added": ha, **times}
+            return CA.fingerprint({"bands": {"high": {"gross_minutes": 360, "schools": [school]}}})
+        assert fp(start_time="08:00", end_time="14:00") != fp(start_time="08:30", end_time="14:30")
+        assert fp() == fp(start_time=None, end_time=None) == "4ef662d9f367eade"
+
     def test_fully_loaded_receipt_hash_is_pinned(self):
         # every human determination class populated — the forward shape
         assert CA.fingerprint(self.LOADED) == "4be74a6272136e06"

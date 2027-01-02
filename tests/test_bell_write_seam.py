@@ -149,6 +149,34 @@ class TestGrossWarnBand:
 # add_bell_schedule — the seam guard (#26) + minutes_basis (#19)
 # =============================================================================
 
+@pytest.mark.parametrize("start,end", [("8:00 AM", "2:30 PM"), ("8:00:59", "14:30:01")])
+def test_writer_preserves_manual_and_acquisition_clocks(start, end):
+    from infrastructure.database.queries import add_bell_schedule
+
+    session = _session_returning(_district_stub(), existing=None)
+    row = add_bell_schedule(session, "0612345", "2024-25", "elementary", 390,
+                            start_time=start, end_time=end, method="human_provided")
+    assert (row.start_time, row.end_time) == (start, end)
+
+
+@pytest.mark.parametrize("start", ["8:00 AM", "08:60", "25:00", "", "8:00:60"])
+def test_acquisition_writer_rejects_bad_partial_clock(start):
+    from infrastructure.database.queries import add_bell_schedule
+
+    session = _session_returning(_district_stub(), existing=None)
+    with pytest.raises(ValueError, match="start_time"):
+        add_bell_schedule(session, "0612345", "2024-25", "high", 420,
+                          start_time=start, method="council_extraction")
+    session.add.assert_not_called()
+
+
+def test_schedule_aggregation_uses_canonical_clock():
+    from infrastructure.database.schedule_aggregation import _to_minutes
+    from infrastructure.acquisition.common.timeutil import hhmm_to_min
+
+    assert _to_minutes is hhmm_to_min
+
+
 def _district_stub(nces_id='0612345'):
     return SimpleNamespace(nces_id=nces_id)
 

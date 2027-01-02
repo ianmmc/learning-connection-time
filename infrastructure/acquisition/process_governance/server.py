@@ -3018,6 +3018,17 @@ def aggregate_district_detail(district_id: str):
                 "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta}
 
 
+def _clock_input(payload, field):
+    # The console sends null for an omitted override. Don't let a falsy malformed
+    # value silently select the council clock instead.
+    value = payload.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(400, f"Invalid {field}: {value!r}; expected a 24-hour clock")
+    return value.strip()
+
+
 @app.post("/api/aggregate/override")
 async def aggregate_override(payload: dict):
     """Record a human override of one school's extracted times, with a REQUIRED reason (§2a.3). Stored on
@@ -3027,15 +3038,15 @@ async def aggregate_override(payload: dict):
     displayed determination the reviewer approves reflects the correction.
 
     A times-override is VALIDATED before it's stored (15c67c4 review): the effective pair (override
-    value where given, council's endpoint otherwise) must parse as HH:MM and pass the REQ-055 PLAUSIBLE
+    value where given, council's endpoint otherwise) must parse as H:MM or H:MM:SS and pass the REQ-055 PLAUSIBLE
     gate via the canonical AGG.gross_from_times — the same bar every council-extracted fact meets. A
     typo'd '3pm' or a pair yielding gross=125 gets an immediate 400 with the reason, instead of being
     stored and silently failing three layers downstream. 400 on missing fact_id/reason or an invalid
     times pair, 404 on no such fact."""
     fact_id, reason = payload.get("fact_id"), (payload.get("reason") or "").strip()
     actor = payload.get("actor", "ian")
-    ov_start = (payload.get("start_time") or "").strip() or None
-    ov_end = (payload.get("end_time") or "").strip() or None
+    ov_start = _clock_input(payload, "start_time")
+    ov_end = _clock_input(payload, "end_time")
     # `is None`, not truthiness (review round, PR #252): a falsy-but-present id (0) must reach the
     # SELECT and 404 honestly, not be misreported as "missing" — SERIAL PKs start at 1 today, but the
     # validation shouldn't encode that assumption.
@@ -3052,7 +3063,7 @@ async def aggregate_override(payload: dict):
             _, err = AGG.gross_from_times(eff_start, eff_end)
             if err:
                 raise HTTPException(400, f"override rejected ({err}): effective times "
-                                         f"{eff_start!r}–{eff_end!r} must both parse as HH:MM and give "
+                                         f"{eff_start!r}–{eff_end!r} must both parse as 24-hour H:MM or H:MM:SS and give "
                                          f"a gross inside {AGG.PLAUSIBLE} min")
         det = json.dumps({"start_time": ov_start, "end_time": ov_end,
                           "reason": reason, "actor": actor, "at": _u7()})
@@ -3135,7 +3146,7 @@ async def aggregate_human_add(payload: dict):
 
     did, band = payload.get("district_id"), payload.get("band")
     school = (payload.get("school") or "").strip()
-    start, end = (payload.get("start_time") or "").strip(), (payload.get("end_time") or "").strip()
+    start, end = _clock_input(payload, "start_time"), _clock_input(payload, "end_time")
     source, reason = (payload.get("source_url") or "").strip(), (payload.get("reason") or "").strip()
     actor = payload.get("actor", "ian")
     if not did or not school or not reason:
@@ -3151,7 +3162,7 @@ async def aggregate_human_add(payload: dict):
     gross, err = AGG.gross_from_times(start, end)
     if err:
         raise HTTPException(400, f"hand-entered times rejected ({err}): {start!r}–{end!r} must both "
-                                 f"parse as HH:MM and give a gross inside {AGG.PLAUSIBLE} min")
+                                 f"parse as 24-hour H:MM or H:MM:SS and give a gross inside {AGG.PLAUSIBLE} min")
     key = norm_school(school)
     with gdb.session_scope() as con:
         excl = con.execute(text("SELECT reason FROM band_exclusion WHERE district_id = :d "

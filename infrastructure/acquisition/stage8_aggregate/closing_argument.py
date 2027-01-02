@@ -24,6 +24,7 @@ from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import school_sampling as SS
 from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.common.school_match import norm_school as _norm
+from infrastructure.acquisition.common.timeutil import hhmm_to_min
 from infrastructure.acquisition.common import benchmark as BM
 from infrastructure.acquisition.stage8_aggregate import aggregate as AGG
 
@@ -89,11 +90,14 @@ def _effective_times(f, ov):
     `ov` is the caller's already-parsed `_override(...)` result (or None). Returns
     {start, end, gross, error} — error ∈ (None, "override_unparseable", "override_implausible")."""
     ov = ov or {}
-    if not (ov.get("start_time") or ov.get("end_time")):
+    start, end = ov.get("start_time"), ov.get("end_time")
+    if start is None and end is None:
         return {"start": f.get("start_time"), "end": f.get("end_time"),
                 "gross": f.get("gross_minutes"), "error": None}
-    start = ov.get("start_time") or f.get("start_time")
-    end = ov.get("end_time") or f.get("end_time")
+    if start is None:
+        start = f.get("start_time")
+    if end is None:
+        end = f.get("end_time")
     gross, err = AGG.gross_from_times(start, end)
     if err:
         return {"start": f.get("start_time"), "end": f.get("end_time"),
@@ -196,10 +200,24 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # parsed override and its override-EFFECTIVE times, and everything downstream reads this one
     # structure. The (start, end, gross) fed to the MODE are the effective values (§2a.3, revised
     # 2026-07-13): a human correction to a school's times moves the band's mode, not just an annotation.
+    # Keep repair targets outside bands: a rejected entry may be its band's only fact.
+    invalid_clocks = []
+    excl_of = {(e["band"], _norm(e["school"])): e for e in (exclusions or [])}
     enriched = []
     for f in merged_accepted:
         ov = _override(f.get("human_determination"))
-        enriched.append((f, ov, _effective_times(f, ov)))
+        eff = _effective_times(f, ov)
+        enriched.append((f, ov, eff))
+        if (f["band"], _norm(f["school"])) in excl_of:
+            continue
+        # Only a successful correction supersedes a malformed council endpoint.
+        failed = eff["error"] == "override_unparseable"
+        if failed or any(t is not None and hhmm_to_min(t) is None for t in (eff["start"], eff["end"])):
+            invalid_clocks.append({
+                "kind": "override" if failed else "council", "band": f["band"],
+                "school": f["school"], "fact_id": f.get("fact_id"),
+                **{k: ov[k] if failed and ov.get(k) is not None else f.get(k)
+                   for k in ("start_time", "end_time")}})
 
     # Reshape to district_bands_from_facts' input shape (the server.py gate@7 twin) — one source of
     # truth for the per-band value, degenerate filter, and contamination flag.
@@ -213,7 +231,6 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # detectors: degenerate_school_facts #245, contamination #237). Applied exclusions are carried for
     # the receipt/render; a stored exclusion matching no current fact is dormant (kept in the DB, not
     # reported here — it re-applies automatically if a follow-up re-extracts that school).
-    excl_of = {(e["band"], _norm(e["school"])): e for e in (exclusions or [])}
     included_agg = [r for r in agg if (r["band"], _norm(r["school"])) not in excl_of]
     applied_exclusions = sorted(
         ({**excl_of[(r["band"], _norm(r["school"]))], "school": r["school"]}
@@ -232,6 +249,9 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
             continue
         gross, err = AGG.gross_from_times(ha.get("start_time"), ha.get("end_time"))
         if err:
+            if err == "unparseable":
+                invalid_clocks.append({"kind": "hand-add", "band": ha["band"], "school": ha["school"],
+                                       "start_time": ha.get("start_time"), "end_time": ha.get("end_time")})
             continue
         human_of[key] = ha
         included_agg.append({"band": ha["band"], "school": ha["school"], "start": ha["start_time"],
@@ -594,6 +614,7 @@ def build_closing_argument(district_id, *, merged_accepted, merged_unresolved,
     # NOT resolve, so the picture never reads as "we covered everything."
     negative_space = {
         "unresolved": merged_unresolved,
+        **({"invalid_clocks": invalid_clocks} if invalid_clocks else {}),
         "contamination": contamination,
         "degenerate_school_facts": degenerate,
         # #257: every APPLIED human band-exclusion — the audit surface that survives even when the
@@ -761,7 +782,12 @@ def fingerprint(ca):
 
     def _ha(s):
         h = s.get("human_added")
-        return (h.get("source_url"), h.get("reason")) if h else None
+        if not h:
+            return None
+        citation = (h.get("source_url"), h.get("reason"))
+        # Equal-duration shifts change the hand-entered schedule. Preserve untimed receipts (REQ-147).
+        times = (s.get("start_time"), s.get("end_time"))
+        return citation + times if any(times) else citation
 
     basis = []
     for band in sorted(ca.get("bands", {})):
@@ -786,6 +812,11 @@ def fingerprint(ca):
                           for a in ca.get("negative_space", {}).get("slot_assignments", [])), key=str)
     if assignments:
         basis.append(("__slot_assignments__", assignments))
+    # A rejected override can revert to the same gross. Sign the rejection itself,
+    # without changing a single clean approval's fingerprint.
+    invalid = ca.get("negative_space", {}).get("invalid_clocks")
+    if invalid:
+        basis.append(("__invalid_clocks__", sorted(json.dumps(r, sort_keys=True) for r in invalid)))
     return hashlib.sha256(json.dumps(basis, sort_keys=True, default=str).encode()).hexdigest()[:16]
 
 
