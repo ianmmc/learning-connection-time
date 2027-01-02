@@ -29,6 +29,29 @@ from infrastructure.acquisition.stage8_aggregate import models as _M8  # noqa: F
 DISPOSITIONS = ("approved", "sent_back")
 
 
+def unsatisfied_served_bands(receipt):
+    """REQ-191: read frozen real_bands_for_district and band_satisfied outputs, not live advice."""
+    ns = receipt.get("negative_space") or {}
+    bands = receipt.get("bands") or {}
+    served = ns.get("claimed_bands")
+    if served is None:  # older pictures: aggregates plus claimed bands without aggregates
+        served = set(bands).union(ns.get("unsatisfied_bands") or [])
+    return sorted(b for b in served
+                  if ((bands.get(b) or {}).get("satisfied") or {}).get("satisfied") is not True)
+
+
+def human_reviewer(actor):
+    """Stage8Approval.actor reserves auto:... for automated decisions."""
+    return isinstance(actor, str) and bool(actor.strip()) and actor.strip().lower().split(":")[0] != "auto"
+
+
+def incorporation_refusal(receipt, actor):
+    missing = unsatisfied_served_bands(receipt)
+    # Only pre-REQ-191 approvals lack the key. A new empty list is NOT a legacy override.
+    if missing and not (human_reviewer(actor) and receipt.get("override_bands", missing) == missing):
+        return f"Unsatisfied served bands require a human override: {', '.join(missing)}"
+
+
 class OpenEvidenceRequestError(RuntimeError):
     """Raised when a gate@8 approval is attempted while gate@7 still has open evidence requests (#1420)."""
     def __init__(self, district_id: str, open_requests: list[dict]):
@@ -52,6 +75,7 @@ def record_decision(con, closing_argument, *, disposition, actor="ian", reason=N
 
     did = closing_argument["district_id"]
     if disposition == "approved":
+        closing_argument = {"override_bands": [], **closing_argument}
         # Serialize with concurrent request-opening writers (detection, gate@7 reopen/re-approve)
         # so an open request cannot commit between this check and the INSERT below (#1420). Flush
         # pending ORM work under the lock so autoflush=False callers cannot approve over their own
@@ -134,6 +158,8 @@ def gate8_receipt_payload(closing_argument, *, disposition, reason, approval_id,
         "stage": 8, "stage_name": "aggregate", "checkpoint": "gate@8",
         "district_id": closing_argument.get("district_id"),
         "disposition": disposition, "reason": reason, "approval_id": approval_id,
+        **({"override_bands": closing_argument["override_bands"]}
+           if "override_bands" in closing_argument else {}),
         **({"confirmed_shadow": closing_argument["confirmed_shadow"]}
            if "confirmed_shadow" in closing_argument else {}),
         "facts_fingerprint": fingerprint, "actor": actor,

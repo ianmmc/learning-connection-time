@@ -37,7 +37,7 @@ TEST_STATE = "ZZ"
 
 # ----------------------------- fake governance receipts -----------------------------
 def _council_band(gross=420, *, year="2024-25"):
-    return {"gross_minutes": gross, "start_time": "08:00",
+    return {"gross_minutes": gross, "start_time": "08:00", "satisfied": {"satisfied": True},
             "end_time": f"{8 + gross // 60:02d}:{gross % 60:02d}", "method": "modal",
             "sampling": {"n_sampled": 3, "n_total": 3, "coverage": 1.0, "plurality_share": 1.0},
             "schools": [{"school": "oak", "gross": gross, "start_time": "08:00",
@@ -67,7 +67,7 @@ def _patch_gov(monkeypatch, ca, *, approved=True, approval_id=1, disposition="ap
     ld_disp = latest_disposition or disposition
     ld_id = latest_approval_id if latest_approval_id is not None else approval_id
     monkeypatch.setattr(APV, "latest_decision", lambda gs, did, with_receipt=False: {
-        "approval_id": ld_id, "district_id": did, "disposition": ld_disp,
+        "approval_id": ld_id, "district_id": did, "disposition": ld_disp, "actor": "ian",
         "facts_fingerprint": fp, "receipt_json": json.dumps(ca)})
     return fp
 
@@ -721,7 +721,8 @@ def test_human_schedule_needs_matching_approval(env, frozen_approval, gov_sessio
         INC.incorporate_district(env)
     assert not _grade_rows(env) and len(_bell_rows(env)) == 1
 
-    confirmed = {**ca, "confirmed_shadow": plan}
+    reviewed = ["high"] if case == "statutory" else []
+    confirmed = {**ca, "confirmed_shadow": plan, "override_bands": reviewed}
     APV.record_decision(gov_session, confirmed, disposition="approved", reason="  ")
     with pytest.raises(RuntimeError, match="human_provided"):
         INC.incorporate_district(env)
@@ -746,7 +747,8 @@ def test_human_schedule_needs_matching_approval(env, frozen_approval, gov_sessio
         m.setattr(SRV, "_incorporate_after_approval", lambda *a, **kw: None)
         client = TestClient(SRV.app)
         url = f"/api/aggregate/decision/{env}"
-        body = {"disposition": "approved", "expected_fingerprint": CA.fingerprint(ca), "actor": "reviewer"}
+        body = {"disposition": "approved", "expected_fingerprint": CA.fingerprint(ca), "actor": "reviewer",
+                "reviewed_bands": reviewed}
         updated = client.post(url, json=body).json()["confirm_shadow"]
         assert updated["rows"][0]["minutes"] == 395
         body.update(confirmed_shadow=updated, reason="Reviewed the corrected schedule")

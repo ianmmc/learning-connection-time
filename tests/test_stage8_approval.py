@@ -25,7 +25,9 @@ def test_gate8_receipt_projects_only_confirmed_shadows():
     kwargs = dict(disposition="approved", approval_id=42, actor="reviewer", fingerprint=CA.fingerprint(ca))
     assert "confirmed_shadow" not in APV.gate8_receipt_payload(ca, reason=None, **kwargs)
     plan = {"rows": [{"id": 7, "year": "2023-24"}]}
-    receipt = APV.gate8_receipt_payload({**ca, "confirmed_shadow": plan}, reason="Retired", **kwargs)
+    receipt = APV.gate8_receipt_payload({**ca, "confirmed_shadow": plan, "override_bands": ["elementary"]},
+                                        reason="Retired", **kwargs)
+    assert receipt["override_bands"] == ["elementary"]
     assert receipt["confirmed_shadow"] == plan
     assert (receipt["reason"], receipt["actor"], receipt["approval_id"]) == ("Retired", "reviewer", 42)
 
@@ -70,6 +72,7 @@ def test_record_approval_writes_row_and_state_event(gov_session):
     assert isinstance(aid, int)
     latest = APV.latest_decision(s, "9999001")
     assert latest["disposition"] == "approved" and latest["actor"] == "ian"
+    assert json.loads(APV.latest_decision(s, "9999001", with_receipt=True)["receipt_json"])["override_bands"] == []
     # a gate@8 state_event was recorded alongside
     from sqlalchemy import text
     ev = s.execute(text("SELECT checkpoint, event_type, stage FROM state_event "
@@ -358,7 +361,8 @@ def test_http_decision_refused_while_open_and_allowed_once_resolved_govdb(gov_se
     client = TestClient(SRV.app)
     # 1. Approval refused while open (409, nothing written, no Stage 9 call)
     r1 = client.post(f"/api/aggregate/decision/{did}",
-                     json={"disposition": "approved", "expected_fingerprint": fp, "actor": "ian"})
+                     json={"disposition": "approved", "expected_fingerprint": fp, "actor": "ian",
+                           "reviewed_bands": ["elementary"]})
     assert r1.status_code == 409
     assert f"#{req.request_id}" in r1.json()["detail"] and "7->1" in r1.json()["detail"]
     assert APV.latest_decision(s, did) is None
@@ -381,8 +385,11 @@ def test_http_decision_refused_while_open_and_allowed_once_resolved_govdb(gov_se
     req.status = "executed"
     s.flush()
     r3 = client.post(f"/api/aggregate/decision/{did}",
-                     json={"disposition": "approved", "expected_fingerprint": fp, "actor": "ian"})
+                     json={"disposition": "approved", "expected_fingerprint": fp, "actor": "ian",
+                           "reviewed_bands": ["elementary"]})
     assert r3.status_code == 200
+    frozen = json.loads(APV.latest_decision(s, did, with_receipt=True)["receipt_json"])
+    assert frozen["override_bands"] == ["elementary"] and CA.fingerprint(frozen) == fp
     assert APV.latest_decision(s, did)["disposition"] == "approved"
     assert len(inc_calls) == 1
 

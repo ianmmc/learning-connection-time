@@ -109,7 +109,7 @@ def test_incorporation_clock_gate(monkeypatch, case):
     monkeypatch.setattr(inc.APV, "decision_status", lambda *a, **kw: {
         "is_approved": case != "unapproved", "decided": False})
     monkeypatch.setattr(inc.APV, "latest_decision", lambda *a, **kw: {
-        "disposition": "approved", "approval_id": 1, "receipt_json": json.dumps(frozen)})
+        "disposition": "approved", "actor": "ian", "approval_id": 1, "receipt_json": json.dumps(frozen)})
     monkeypatch.setattr(inc, "_is_benchmark_receipt", lambda *a: False)
     monkeypatch.setattr(inc.LEDGER, "latest_incorporation",
                         lambda *a: previous if case in ("already", "force") else None)
@@ -119,6 +119,49 @@ def test_incorporation_clock_gate(monkeypatch, case):
     else:
         with pytest.raises(ValueError, match="start_time.*8:00 AM" if case == "live" else "end_time.*3:00 PM"):
             inc.incorporate_district("9999001", force=case == "force", dry_run=True)
+
+
+@pytest.mark.parametrize("actor,override,allowed", [
+    ("ian", None, True),  # grandfathered: key absent, not an empty current decision
+    ("auto:gate8", None, False), ("", None, False),
+    ("ian", [], False), ("ian", ["middle"], False),
+    ("auto:gate8", ["high", "middle"], False),
+    ("reviewer", ["high", "middle"], True),
+])
+@pytest.mark.parametrize("force,dry", [(False, False), (True, False), (True, True)])
+def test_frozen_band_guard(monkeypatch, actor, override, allowed, force, dry):
+    from contextlib import nullcontext
+    from unittest.mock import Mock
+    from infrastructure.acquisition.stage9_incorporate import incorporate as inc
+
+    ca = _ca(accepted=[_fact("high", "Oak", 420)], nces_by_level={"High": 3, "Middle": 1})
+    assert not ca["bands"]["high"]["satisfied"]["satisfied"]
+    if override is not None:
+        ca["override_bands"] = override
+    row = dict(disposition="approved", actor=actor, approval_id=1, receipt_json=json.dumps(ca))
+    ca["bands"]["high"]["satisfied"]["satisfied"] = True  # live advice is not signed
+    monkeypatch.setattr(inc, "_ensure_schemas", lambda: None)
+    monkeypatch.setattr(inc.gdb, "session_scope", nullcontext)
+    monkeypatch.setattr(inc.CA, "load_closing_argument", lambda *a, **kw: ca)
+    monkeypatch.setattr(inc.APV, "decision_status", lambda *a, **kw: {"is_approved": True})
+    monkeypatch.setattr(inc.APV, "latest_decision", lambda *a, **kw: row)
+    monkeypatch.setattr(inc, "_is_benchmark_receipt", lambda *a: False)
+    monkeypatch.setattr(inc.LEDGER, "latest_incorporation", lambda *a: (
+        dict(fingerprint=CA.fingerprint(ca), mapper=MAP.MAPPING_VERSION) if force else None))
+    plan = Mock(side_effect=StopIteration("write planning"))
+    monkeypatch.setattr(MAP, "plan_writes", plan)
+    def run():
+        return inc.incorporate_district("9999001", force=force, dry_run=dry)
+
+    if not allowed:
+        result = run()
+        assert result.status == "not_eligible" and "high" in result.reason and "middle" in result.reason
+        plan.assert_not_called()
+        # A fully satisfied frozen receipt needs no override, even for automation.
+        ca["negative_space"].update(claimed_bands=["high"], unsatisfied_bands=[])
+        row["receipt_json"] = json.dumps(ca)
+    with pytest.raises(StopIteration, match="write planning"):
+        run()
 
 
 @pytest.mark.parametrize("field,value", [("start_time", "8:15 AM"), ("end_time", "25:00"),

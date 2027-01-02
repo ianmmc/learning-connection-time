@@ -3118,6 +3118,7 @@ def aggregate_district_detail(district_id: str):
             if band.get("sampling"):
                 band["sampling"] = SP.with_all_votes(band["sampling"], band.get("schools"))
         return {"closing_argument": ca, "decision": status, "fingerprint": fp,
+                "unsatisfied_served_bands": APV8.unsatisfied_served_bands(ca),
                 "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta,
                 "open_requests": open_reqs}
 
@@ -3552,6 +3553,12 @@ async def aggregate_decision(district_id: str, payload: dict):
                                      f"(reviewed {expected_fp}, live {live_fp}) — reload and re-review "
                                      "before deciding")
         if disposition == "approved":
+            missing = APV8.unsatisfied_served_bands(ca)
+            if missing != payload.get("reviewed_bands", []):
+                raise HTTPException(409, "Unsatisfied bands changed; reload and review again.")
+            if missing and (not APV8.human_reviewer(actor) or GM.effective_gate_mode(con, "gate@8") != "manual"):
+                raise HTTPException(409, f"Manual approval required for: {', '.join(missing)}")
+            ca = {**ca, "override_bands": missing}
             try:
                 plan = INC9.approval_shadow_plan(con, ca)
             except SQLAlchemyError as e:

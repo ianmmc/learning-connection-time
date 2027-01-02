@@ -273,6 +273,7 @@ def _decide(monkeypatch, disposition, min_coverage=0.75):
     closing_argument's own logic (test_closing_argument.py's job) or approval.record_decision's own
     logic (test_stage8_approval.py's job)."""
     ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
+          "satisfied": {"satisfied": True},
           "sampling": {"coverage": min_coverage}, "schools": [{"school": "a", "gross": 400}]}}}
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
     monkeypatch.setattr(SRV.APV8, "record_decision", lambda *a, **k: 42)

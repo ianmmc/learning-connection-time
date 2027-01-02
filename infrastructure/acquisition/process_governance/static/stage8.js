@@ -24,6 +24,7 @@
   // Echoed to the decision POST, which 409s if the live facts moved after page-load — the verdict can
   // only ever attach to the picture the human actually read (PR #252 review round).
   let inited = false, CURRENT = null, REVIEWED_FP = null, LAST_BANDS = null;
+  let REVIEWED_BANDS = [];
 
   window.initStage8 = function () {
     if (!inited) { inited = true; renderShell(); }
@@ -101,6 +102,7 @@
     try { x = await api(`/api/aggregate/district/${did}`); }
     catch (e) { det.innerHTML = `<div class="empty err">${esc(e.message)}</div>`; return; }
     REVIEWED_FP = x.fingerprint || null;   // the picture the reviewer is now looking at
+    REVIEWED_BANDS = x.unsatisfied_served_bands || [];
     LAST_BANDS = (x.closing_argument || {}).bands || {};   // #499: slot lookups for the disposition prompts
     det.innerHTML = renderDetail(x);
     wire(det, did);
@@ -184,7 +186,7 @@
       <button class="btn btn-primary" data-decide="approved"${open.length ? ' disabled title="Resolve open gate@7 evidence requests first"' : ""}>Approve district → Stage 9</button>
       <button class="btn" data-decide="sent_back">Send back (needs a reason)</button>
       ${approvedNote}
-      <p class="s8-note">All-or-nothing at the district (§2e): approval publishes every band together; an unsatisfied band means send it back.</p>
+      <p class="s8-note">Approval publishes every band together. Send back or explicitly override unsatisfied bands.</p>
     </div>`;
   }
 
@@ -362,7 +364,7 @@
   function renderNegativeSpace(ns, captures) {
     const rows = [];
     if ((ns.unsatisfied_bands || []).length)
-      rows.push(`<li><strong>Unsatisfied bands:</strong> ${ns.unsatisfied_bands.map(esc).join(", ")} — a district can't be approved until every claimed band has confident minutes (send back → 8→1).</li>`);
+      rows.push(`<li><strong>Bands without an aggregate:</strong> ${ns.unsatisfied_bands.map(esc).join(", ")} — approval uses statutory minutes for these bands.</li>`);
     if (ns.contamination)
       rows.push(`<li><strong>Contamination flag (#237):</strong> a single-school LEA with ${ns.contamination.n_distinct_schools} distinct schools — ${ns.contamination.distinct_schools.map(esc).join(", ")}.</li>`);
     if ((ns.unresolved || []).length)
@@ -696,7 +698,8 @@
     if (disposition === "sent_back") {
       reason = window.prompt("Why is this district not publishable? (which band is unsatisfied / what's wrong)");
       if (reason == null || !reason.trim()) return;   // cancelled or empty — no-op (server also enforces)
-    } else if (!window.confirm("Approve this district's whole picture? Stage 9 then writes every band's minutes to the LCT DB.")) {
+    } else if (!window.confirm("Approve this district's whole picture? Stage 9 then writes every band's minutes to the LCT DB." +
+        (REVIEWED_BANDS.length ? `\nApproval overrides these unsatisfied served bands: ${REVIEWED_BANDS.join(", ")}.` : ""))) {
       return;
     }
     // expected_fingerprint = the picture the reviewer actually read (PR #252 review round). The server
@@ -704,6 +707,7 @@
     try {
       const url = `/api/aggregate/decision/${did}`;
       const decision = { disposition, reason, actor: currentActor(), expected_fingerprint: REVIEWED_FP };
+      if (disposition === "approved") decision.reviewed_bands = REVIEWED_BANDS;
       let out = await api(url, postJSON(decision));
       if (out.confirm_shadow) {
         const plan = out.confirm_shadow;
