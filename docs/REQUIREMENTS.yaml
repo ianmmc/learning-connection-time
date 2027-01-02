@@ -1,6 +1,6 @@
 project: learning-connection-time
 description: Transform student-teacher ratios into Learning Connection Time (LCT) metrics for educational equity analysis
-last_updated: "2026-12-29T12:00:00Z"
+last_updated: "2027-01-02T12:00:00Z"
 
 # STATUS VOCABULARY — normalized 2026-07-16, narrowed to FIVE 2026-08-21 (Ian). These are the whole
 # set; do not invent more. The pre-normalization file carried ad-hoc `in-progress` / `not_started` /
@@ -1845,7 +1845,8 @@ requirements:
     status: tested
     acceptance_criteria:
       - discovery.json lists EVERY school in the targeted roster, found or flagged - if a school went into discovery, its outcome must be recorded, not silently omitted
-      - candidates.json is the flattened, deduped candidate list (by normalized URL) across all schools in the district - this collapses a hub page shared by multiple schools into one capture target automatically, independent of any topology label
+      - candidates.json collapses shared hubs across schools regardless of topology. Flatten, merge-redo and seeds use one normalized URL key retaining document parameters only. The winning URL stays verbatim.
+      - discovery.json logs unclassified parameters (not known noise) by host and nonempty lowercase name (64 characters maximum), counting distinct URLs per round. Keep up to 100 pairs per district, count observations dropped at capacity and carry both tallies forward on merge.
       - Both files are written exactly once per district, atomically, only after the full chain (Wave 1 + gating + Wave 2-if-needed + flatten) completes - never partially
       - A redo (deliberate, manual only - Stage 2 never auto-retries a district with an existing discovery.json) NEVER overwrites the existing discovery.json/candidates.json in place - the prior files are renamed aside with a UTC timestamp suffix first, preserving the full attempt history
     tests:
@@ -1854,8 +1855,16 @@ requirements:
       - tests/test_acquisition_stages.py::TestFlatten::test_wave2_tool_tagged_separately_from_wave1
       - tests/test_acquisition_stages.py::TestWriteDiscovery::test_writes_discovery_and_candidates_json
       - tests/test_acquisition_stages.py::TestWriteDiscovery::test_redo_versions_the_old_file_instead_of_overwriting
+      - tests/test_stage2_query_dedup.py::test_document_identity_is_independent_of_roster_order
+      - tests/test_stage2_query_dedup.py::test_receipt_counts_distinct_urls_including_losers_and_seeds
+      - tests/test_stage2_query_dedup.py::test_merge_and_seed_preserve_existing_rec_key
+      - tests/test_stage2_query_dedup.py::test_district_limit_and_overflow_survive_merge
+      - tests/test_stage2_query_dedup.py::test_name_limit
+      - tests/test_stage2_query_dedup.py::test_case_and_empty_names
+      - tests/test_stage2_query_dedup.py::test_merge_keeps_loser_without_recounting_old_winner
+      - tests/test_stage2_query_dedup.py::test_legacy_candidates_logged_once_without_prior_tally
     created: "2026-06-23T00:00:00Z"
-    updated: "2026-06-23T00:00:00Z"
+    updated: "2027-01-02T10:19:00Z"
     notes: "infrastructure/acquisition/discovery/discover_stage2.py::write_discovery, flatten, school_outcome.
       Output lives under data/raw/lea-website-captures/<district_id>_<slug>/, not data/acquisition/ - see
       REQ-069 notes. Capture's own per-district artifacts (screenshots, PDFs, OCR text) will land in the same
