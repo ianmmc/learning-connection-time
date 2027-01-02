@@ -107,6 +107,17 @@ class TestClusterDistrict:
         assert out["d1:r1"][0] is None
         assert out["d1:r3"][0] is None
 
+    def test_records_with_no_text_never_cluster(self):
+        # #1422: two empty shingle sets have jaccard 1.0 (pinned above), but no text is no evidence of sameness
+        empty = BS.shingles("  \t\n ")
+        assert empty == frozenset()
+        splits = set()
+        items = self._items() + [("d1:e1", frozenset(), "D", 0.0), ("d1:e2", empty, "D", 0.0)]
+        out = BS.cluster_district(items, splits=splits)
+        assert out["d1:e1"] == (None, 1, 1) and out["d1:e2"] == (None, 1, 1)
+        assert out["d1:r1"][0] == out["d1:r2"][0] is not None      # text near-dups still cluster
+        assert splits == set()                                      # the caller's set is not mutated
+
 
 # ----------------------------- funnel ingredients (REQ-107, light) -----------------------------
 class TestFunnelPlumbing:

@@ -2550,13 +2550,14 @@ requirements:
     priority: should
     status: tested
     acceptance_criteria:
-      - Word-3-shingle Jaccard within a district; >= CLUSTER_THRESHOLD (0.90) clusters via connected components
+      - Word-3-shingle Jaccard within a district; >= CLUSTER_THRESHOLD (0.90) clusters via connected components; cluster_district never clusters a record with no text
       - jaccard edge cases correct (both empty -> 1.0; one empty -> 0.0; short text below k -> token fallback)
       - The cluster representative is the best record (tier rank, then score, then key); singletons get no cluster id
       - A human cluster_split keeps a record out of its cluster on re-clustering (durable override)
     tests:
       - tests/test_stage5_topology_clustering.py::TestShingleJaccard
       - tests/test_stage5_topology_clustering.py::TestClusterDistrict
+      - tests/test_stage5_incremental_ingest.py::test_three_image_only_records_stay_canonical
     created: "2026-06-26T00:00:00Z"
     updated: "2026-06-26T00:00:00Z"
     notes: "Built earlier (STAGE5_FILTER_DESIGN 'Near-duplicate CLUSTERING'); tests added 2026-06-26 to protect the plumbing."

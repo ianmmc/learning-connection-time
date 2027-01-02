@@ -20,6 +20,7 @@ from sqlalchemy import create_engine, text
 
 from infrastructure.acquisition.common import cache_ingest as CI
 from infrastructure.acquisition.stage5_filter import build_signals as BS
+from infrastructure.acquisition.stage5_filter import release as REL
 from infrastructure.acquisition.stage5_filter.build_signals import export_labels, import_labels
 from infrastructure.acquisition.stage5_filter.models import HAS_HUMAN_WORK
 from infrastructure.utilities.db_url import PSYCOPG_CONNECT_ARGS
@@ -40,7 +41,7 @@ def _create_temp_schema(sess):
     for ddl in CI.CACHE_DDL:
         sess.execute(text(ddl.strip().replace("CREATE TABLE IF NOT EXISTS ", "CREATE TEMP TABLE ", 1)))
     sess.execute(text("CREATE TEMP TABLE label (rec_key text PRIMARY KEY, status text DEFAULT 'unlabeled', "
-                      "facets_json text, has_primary boolean)"))
+                      "facets_json text, has_primary boolean, primary_label text)"))
 
 
 def _seed(root, did, *, n_records=1):
@@ -71,6 +72,33 @@ def _ingest(sess, ddir):
 
 def _record_count(sess, did):
     return sess.execute(text("SELECT COUNT(*) FROM record WHERE district_id=:d"), {"d": did}).scalar()
+
+
+def test_three_image_only_records_stay_canonical(gov_session, tmp_path):
+    """#1422: no text is not evidence that two schedules are the same."""
+    _create_temp_schema(gov_session)
+    did = "ZZ01422"
+    d = tmp_path / f"{did}_riverview"
+    d.mkdir()
+    (d / "discovery.json").write_text(json.dumps(
+        {"district_id": did, "name": "Riverview", "state": "AK", "schools": []}))
+    caps, procs = [], []
+    for school in ("lincoln", "washington", "jefferson"):
+        url = f"https://riverview.invalid/{school}-bell.png"
+        rdir = d / "captures" / school
+        rdir.mkdir(parents=True)
+        (rdir / "bell.png").write_bytes(b"\x89PNG" + school.encode())
+        caps.append({"hash": school, "url": url, "ok": True, "kind": "image", "files": {"png": "bell.png"}})
+        procs.append({"hash": school, "url": url, "usable": False, "texts": []})
+    (d / "captures.json").write_text(json.dumps(caps))
+    (d / "processed.json").write_text(json.dumps(procs))
+
+    _ingest(gov_session, d)
+    loaded = REL.load_district_records(gov_session, did)
+    assert {r["url"] for r in loaded} == {c["url"] for c in caps}
+    assert gov_session.execute(text(
+        "SELECT cluster_id, is_cluster_rep, cluster_size FROM record WHERE district_id=:d"
+    ), {"d": did}).all() == [(None, 1, 1)] * 3
 
 
 def test_ingest_district_isolation(gov_session, tmp_path):
