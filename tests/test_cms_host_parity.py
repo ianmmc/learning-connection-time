@@ -21,3 +21,12 @@ CASES = json.loads(FIXTURE.read_text())["cases"]
 @pytest.mark.parametrize("case", CASES, ids=[f"{c['host'] or '<empty>'}~{c['suffix']}" for c in CASES])
 def test_host_matches_agrees_with_golden_vectors(case):
     assert DISC._host_matches(case["host"], case["suffix"]) is case["match"], case["why"]
+
+
+def test_google_title_gate_matches_drive_vectors():
+    # Same hosts as capture_drive.test.mjs; no slug or document extension can admit them.
+    cases = json.loads((paths.REPO_ROOT / "tests/fixtures/google_host_cases.json").read_text())
+    for case in cases:
+        kept, _ = DISC.gate(f"https://{case['host']}/file/d/id/view", "", "", True,
+                            geo_hit=("North High", "North High", "Cedar"))
+        assert kept is case["match"], case["host"]

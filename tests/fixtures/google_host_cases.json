@@ -1,0 +1,12 @@
+[
+  {"host": "drive.google.com", "match": true},
+  {"host": "docs.google.com", "match": true},
+  {"host": "www.drive.google.com", "match": true},
+  {"host": "www.docs.google.com", "match": true},
+  {"host": "WWW.Docs.Google.com", "match": true},
+  {"host": "www.www.drive.google.com", "match": false},
+  {"host": "docs.www.google.com", "match": false},
+  {"host": "other.drive.google.com", "match": false},
+  {"host": "www.docs.google.com.invalid", "match": false},
+  {"host": "www.notdrive.google.com", "match": false}
+]

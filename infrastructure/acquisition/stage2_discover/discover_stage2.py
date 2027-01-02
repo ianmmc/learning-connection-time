@@ -53,6 +53,13 @@ def query_for(school: str, state: str) -> str:
     return f"{school} {state} bell schedule start and end times"
 
 
+ASSET_SCOPE = "off_domain_asset"
+
+
+def geo_anchor(city, zipc):
+    return " ".join(t for t in ((city or "").strip(), (zipc or "").strip()) if t)
+
+
 def geo_queries(school: str, state: str, city: str, zipc: str, *, widened: bool = False) -> list:
     """The GEO-scoped rendering (#164): the SAME vocabulary as domain-scoped discovery — one
     vocabulary source, two scoping forms (the REQ-089 anti-drift rule) — with the district's
@@ -61,7 +68,7 @@ def geo_queries(school: str, state: str, city: str, zipc: str, *, widened: bool 
     loop); `widened=True` adds the differentiated template set (the second 5->1 loop, the second
     7->1 loop). Geography disambiguates common school names nationally (the #227 class); the
     derive-and-re-gate in the geo run is the containment, not the query alone."""
-    geo = " ".join(t for t in ((city or "").strip(), (zipc or "").strip()) if t)
+    geo = geo_anchor(city, zipc)
     vocab = [query_for(school, state)]
     if widened:
         vocab += differentiated_queries(school, state)
@@ -122,8 +129,11 @@ def build_roster(district: dict, *, geo: bool = False) -> list:
             # #164 geo mode: the SAME vocabulary, geo-rendered (city/zip tokens, no site: at the
             # provider — the caller passes a blank dhost). Widen-strategy schools get the widened
             # vocabulary geo-rendered too.
-            r["queries"] = geo_queries(r["school"], state, (geo_fields or {}).get("city", ""),
-                                       (geo_fields or {}).get("zip", ""),
+            city, zipc = (geo_fields or {}).get("city"), (geo_fields or {}).get("zip")
+            r["geo_anchor"] = geo_anchor(city, zipc)
+            r["district_name"] = district.get("name")
+            r["known_domain"] = district.get("domain", "")
+            r["queries"] = geo_queries(r["school"], state, city, zipc,
                                        widened=r["school_id"] in widen)
         else:
             r["queries"] = [r["query"]]
@@ -249,7 +259,7 @@ def residual_schools(roster: list) -> list:
     return [r for r in roster if not any(g["kept"] for g in r["wave1_gated"])]
 
 
-def run_wave1(roster: list, domain: str, search_fn) -> list:
+def run_wave1(roster: list, domain: str, search_fn, *, gate_domain=None) -> list:
     """Deterministic Wave 1 for the SERP architecture: call search_fn(query, domain) per school (a
     SERP provider -- brightdata_search primary via the headless failover cascade, serper_search the
     alternate), gate the URLs, init the Wave-2 fields empty. There is NO agent result to validate
@@ -273,6 +283,8 @@ def run_wave1(roster: list, domain: str, search_fn) -> list:
         seen, urls, providers, provider_by_url = set(), [], [], {}
         # run every query for the school (#160: a widen-strategy follow-up school has the default +
         # the differentiated set), UNIONing the URLs (order-preserving dedup).
+        anchor = r.get("geo_anchor")
+        assets = r["_assets"] = {}
         for q in r.get("queries") or [r["query"]]:
             try:
                 res = search_fn(q, domain)
@@ -284,7 +296,14 @@ def run_wave1(roster: list, domain: str, search_fn) -> list:
                 print(f"   [w1/{r['school'][:24]}] ERR {str(e)[:60]}")
             if qurls is not None and provider not in providers:
                 providers.append(provider)   # an empty-but-successful answer still counts as serving
-            for u in qurls or []:
+            for hit in qurls or []:
+                u = hit["url"] if isinstance(hit, dict) else hit
+                if not domain and anchor and q.endswith(" " + anchor) and u not in assets:
+                    title = (hit.get("title") or "") if isinstance(hit, dict) else ""
+                    ok, why = gate(u, "", "", True, geo_hit=(title, r["school"], r["district_name"]))
+                    if ok:
+                        assets[u] = dict(discovery_scope=ASSET_SCOPE, query=q, satisfier=why,
+                                         provider=provider, title=title)
                 if u not in seen:
                     seen.add(u)
                     urls.append(u)
@@ -292,7 +311,7 @@ def run_wave1(roster: list, domain: str, search_fn) -> list:
         r["wave1_raw_urls"] = urls
         r["wave1_provider"] = provider
         r["wave1_providers"] = providers
-        r["wave1_gated"] = gate_urls(urls, domain)
+        r["wave1_gated"] = gate_urls(urls, domain if gate_domain is None else gate_domain)
         for g in r["wave1_gated"]:
             g["provider"] = provider_by_url.get(g["url"], provider)
         r["wave2_invoked"] = False
@@ -303,8 +322,8 @@ def run_wave1(roster: list, domain: str, search_fn) -> list:
 
 def apply_geo_derivation(roster: list) -> tuple:
     """#164 geo mode, between wave 1 and wave 2: an un-scoped wave 1 leaves every school's
-    wave1_gated FAIL-CLOSED (gate_urls refuses everything on a blank domain — the correct
-    no-derivation outcome). This tallies the RAW result hosts across all schools (news/aggregators
+    wave1_gated FAIL-CLOSED pending derivation and individual asset evidence (#871).
+    This tallies the RAW result hosts across all schools (news/aggregators
     excluded — they never scope), derives the majority host (discover.derive_domain: family-merged,
     >=40% share AND >=3 distinct schools), and on success RE-GATES every school's raw URLs against
     the derived host through the normal scoped gate, preserving per-URL provider attribution.
@@ -313,6 +332,11 @@ def apply_geo_derivation(roster: list) -> tuple:
     confirms (never an automatic write; NCES data is never touched)."""
     tally: dict = {}
     for r in roster:
+        # A different (or absent) derivation must not relabel the known family's hits.
+        if r.get("known_domain"):
+            for g in gate_urls(list(r.get("_assets", {})), r["known_domain"]):
+                if g["kept"]:
+                    del r["_assets"][g["url"]]
         for u in r.get("wave1_raw_urls", []):
             h = host_of(u)
             if not h or any(_host_matches(h, n) for n in NEWS_AGG):
@@ -328,7 +352,17 @@ def apply_geo_derivation(roster: list) -> tuple:
             for g in r["wave1_gated"]:
                 if provider_by_url.get(g["url"]):
                     g["provider"] = provider_by_url[g["url"]]
+    apply_asset_evidence(roster)
     return derived, receipt
+
+
+def apply_asset_evidence(roster):
+    """Admit only individual hits, preserving any stronger scoped gate decision."""
+    for r in roster:
+        for g in r.get("wave1_gated", []):
+            evidence = r.get("_assets", {}).get(g["url"])
+            if evidence and not g["kept"]:
+                g.update(kept=True, reason=ASSET_SCOPE, **evidence)
 
 
 def run_wave2(residual: list, domain: str, search_fn) -> None:

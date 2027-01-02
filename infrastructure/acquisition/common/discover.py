@@ -67,7 +67,7 @@ def _host_matches(h, suffix):
 
 # #164: the derive-and-re-gate thresholds for a GEO-scoped discovery run. The majority host must
 # carry >=40% of the gate-eligible (non-news) results AND appear for >=3 distinct schools' queries;
-# below that the run keeps NOTHING and resolves manual_flag — never unscoped-keep-all (the #227
+# below that only individually evidenced assets can survive — never unscoped-keep-all (the #227
 # contamination class). Conservative on purpose; tune by measurement (#118 attribution).
 DERIVE_MIN_SHARE = 0.40
 DERIVE_MIN_SCHOOLS = 3
@@ -137,13 +137,25 @@ def derive_domain(host_tally: dict) -> tuple:
                   "share": round(share, 3), "n_schools": n_schools}
 
 
-def gate(url, dhost, slug, scoped):
+def gate(url, dhost, slug, scoped, *, geo_hit=None):
     h=host_of(url)
     if not h: return False,"no-host"
     if any(_host_matches(h, n) for n in NEWS_AGG): return False,"news/aggregator"
     if scoped:
-        if h==dhost or h.endswith("."+dhost): return True,"on-domain"
-        if any(_host_matches(h, c) for c in CMS_HOSTS) and slug and slug in url.lower(): return True,"cms-slug"
+        if dhost and _host_matches(h, dhost): return True,"on-domain"
+        cms = any(_host_matches(h, c) for c in CMS_HOSTS)
+        if cms and slug and slug in url.lower(): return True,"cms-slug"
+        if geo_hit is not None:  # #871: one geo-anchored result, never authority for the host
+            title, school, district = geo_hit
+            parsed = urlparse(url)
+            if parsed.path.lower().endswith((".pdf", ".doc", ".docx")):
+                return True, "document_shape"
+            opaque_host = (parsed.hostname or "").removeprefix("www.")
+            if cms and opaque_host in ("drive.google.com", "docs.google.com"):
+                for label, name in (("school_title", school), ("district_title", district)):
+                    if name and name.strip() and re.search(
+                            rf"(?<!\w){re.escape(name.strip().casefold())}(?!\w)", title.casefold()):
+                        return True, label
         return False,"off-district"
     return True,"unscoped"   # no NCES domain: keep non-news results; Stage-5 signal scoring sorts it out
 
@@ -194,6 +206,12 @@ def _require_secrets(*names):
                          f"no request was sent.")
 
 
+def serp_hits(organic, dhost, k, *, fallback="link"):
+    """Keep titles for geo Wave 1 only; scoped callers still receive URL strings."""
+    return [{"url": u, "title": o["title"]} if not dhost and o.get("title") else u
+            for o in organic if (u := o.get("link") or o.get(fallback))][:k]
+
+
 def serper_search(q, dhost, k=10, _sleep=time.sleep):
     """Serper.dev Google SERP -- domain-scoped via `site:`, returns organic result URLs. The Stage 2
     Wave-1 UPTIME FAILOVER (banked credits; ~$0.001/query). Measured 100% recall on the 53-school
@@ -220,7 +238,7 @@ def serper_search(q, dhost, k=10, _sleep=time.sleep):
         raise SystemExit(f"CONTROL FAILURE: Serper HTTP {r.status_code} (billing/auth) -- "
                          f"halting the run. {r.text[:160]}")
     r.raise_for_status()
-    return [o["link"] for o in r.json().get("organic", []) if o.get("link")][:k]
+    return serp_hits(r.json().get("organic", []), dhost, k)
 
 
 def brightdata_search(q, dhost, k=10):
@@ -255,7 +273,7 @@ def brightdata_search(q, dhost, k=10):
         raise TransientProviderError(f"Bright Data returned non-JSON (is BRIGHTDATA_SERP_ZONE a SERP "
                                      f"API zone? got: {r.text[:120]!r})")
     org = body.get("organic") or body.get("organic_results") or []
-    return [(o.get("link") or o.get("url")) for o in org if (o.get("link") or o.get("url"))][:k]
+    return serp_hits(org, dhost, k, fallback="url")
 
 
 # Canonical provenance names (issue #30): Stage 2's flatten() records WHICH provider actually

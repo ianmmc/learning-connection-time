@@ -15,7 +15,7 @@ const FILE_PATTERNS = [
 
 export function isGoogleUrl(url) {
   try {
-    const h = new URL(url).hostname;
+    const h = new URL(url).hostname.replace(/^www\./, '');
     return h === 'drive.google.com' || h === 'docs.google.com';
   } catch {
     return false;
