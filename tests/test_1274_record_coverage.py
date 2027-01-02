@@ -269,6 +269,148 @@ def test_an_id_less_school_keeps_its_name_as_the_candidate():
         "kinston": ["Kinston Middle School"]}
 
 
+def test_public_schools_stem_end_to_end_signals_coverage_and_release(ingest, tmp_path):
+    from infrastructure.acquisition.stage5_filter import combiner as COMB
+    # #1426: both roster_school_names_hit and roster_coverage enforce bounded, whitespace-tolerant qualification
+    br = _rosters(("B1", "Bangor High School", ["high"]), ("D1", "Downeast School", ["elementary"]))
+    dist = "Bangor Public Schools"
+    schools = ("Bangor High School", "Downeast School")
+
+    for tag, body, want_hits, want_cov in (
+        ("district", "Welcome to Bangor Public Schools.", 0, {}),
+        ("bare", "Welcome to Bangor.", 0, {}),
+        ("highway", "Bangor Highway exit 4.", 0, {}),
+        ("prefix", "Eastbangor High bell schedule.", 0, {}),
+        ("abbrev", "Bangor HS bell schedule.", 0, {}),
+        ("high", "Bangor High starts at 8:00 AM.", 1, {"B1": ["high"]}),
+        ("newline", "Bangor\nHigh starts at 8:00 AM.", 1, {"B1": ["high"]}),
+    ):
+        sig = ingest(_seed(tmp_path / tag, name=dist, schools=schools, page=TIMES * 3 + body, main=None), br)
+        assert sig["roster_school_names_hit"] == want_hits, tag
+        assert sig["roster_coverage"]["by_file"]["page.txt"]["schools"] == want_cov, tag
+
+    # Release eligibility: bare district name and partial word 'Highway' drop from 3->2 hits (A/send);
+    # alias pair ('Bangor High School', 'Bangor HS') stays 2 hits (A/send) rather than inflating to 3 (B/hold).
+    for tag, disc_schools, prefix in (
+        ("rel_dist", ("Bangor High School", "Lincoln School", "Oakton School"), "Bangor Public Schools Lincoln Oakton"),
+        ("rel_hwy", ("Bangor High School", "Lincoln School", "Oakton School"), "Bangor Highway Lincoln Oakton"),
+        ("rel_alias", ("Bangor High School", "Bangor HS", "Oakton School"), "Bangor High (Bangor HS) Oakton"),
+    ):
+        ddir = _seed(tmp_path / tag, name=dist, schools=disc_schools,
+                     page=f"{prefix} {TIMES * 3} Bell schedule", main=None)
+        sig = ingest(ddir, br)
+        sig["url_rootish"] = True
+        scored = COMB.score_record(sig)
+        assert sig["roster_school_names_hit"] == 2, tag
+        assert scored["tier"] == "A", tag
+        assert R.release_core(None, False, scored["tier"], None, True)[0] == "send", tag
+
+
+def test_file_boundary_does_not_supply_second_word_or_flip_release(tmp_path):
+    from infrastructure.acquisition.stage5_filter import combiner as COMB
+    dist = "Bangor Public Schools"
+    schools = ["Bangor High School", "Lincoln School", "Oakton School"]
+    keys = SM.roster_match_keys(schools, dist)
+    quals = SM.roster_stem_qualifiers(schools, dist)
+
+    rdir = tmp_path / "split"
+    rdir.mkdir()
+    (rdir / "a.txt").write_text("Lincoln Oakton " + TIMES * 3 + " Bell schedule Welcome to Bangor")
+    (rdir / "b.txt").write_text("High priority notices")
+    for order in ([("a.txt", 6), ("b.txt", 0)], [("b.txt", 0), ("a.txt", 6)]):
+        texts = [{"source": "txt", "text_file": fn, "n_chars": 200, "n_times": nt, "usable": True}
+                 for fn, nt in order]
+        sig, _, _ = BS.compute_signals(rdir, texts, keys, {}, main_text=None, roster_qualifiers=quals)
+        sig["url_rootish"] = True
+        scored = COMB.score_record(sig)
+        assert sig["roster_school_names_hit"] == 2, order
+        assert scored["tier"] == "A", order
+        assert R.release_core(None, False, scored["tier"], None, True)[0] == "send", order
+
+    # Real within-file newline still counts; repeated hit across two files still counts once
+    (rdir / "nl.txt").write_text("Lincoln Oakton " + TIMES * 3 + " Bell schedule Bangor\nHigh")
+    (rdir / "dup.txt").write_text("Bangor High bell schedule")
+    for tag, files_spec in (
+        ("within_file_nl", [("nl.txt", 6), ("b.txt", 0)]),
+        ("repeated_across_files", [("nl.txt", 6), ("dup.txt", 0)]),
+    ):
+        texts = [{"source": "txt", "text_file": fn, "n_chars": 200, "n_times": nt, "usable": True}
+                 for fn, nt in files_spec]
+        sig, _, _ = BS.compute_signals(rdir, texts, keys, {}, main_text=None, roster_qualifiers=quals)
+        assert sig["roster_school_names_hit"] == 3, tag
+
+
+def test_measurement_scripts_keep_band_and_school_joins_for_public_schools(tmp_path, monkeypatch):
+    import importlib.util
+    import pathlib
+
+    research = pathlib.Path(__file__).resolve().parents[1] / "docs/technical-notes/production-quality-control-research"
+
+    def _load(name, fname):
+        spec = importlib.util.spec_from_file_location(name, research / fname)
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        return mod
+
+    DS = _load("dispatch_page_scope_measure_1426", "2026-12-04-dispatch-page-scope-measure.py")
+    RC = _load("record_coverage_vs_extracted_1426", "2026-12-04-record-coverage-vs-extracted-measure.py")
+
+    ddir = tmp_path / "2302820_bangor"
+    for h, body in (
+        ("h_dist", "Welcome to Bangor Public Schools."),
+        ("h_hwy", "Bangor Highway"),
+        ("h_high", "Bangor High starts at 8:00 AM."),
+        ("h_nl", "Bangor\nHigh starts at 8:00 AM."),
+    ):
+        rdir = ddir / "captures" / h
+        rdir.mkdir(parents=True)
+        (rdir / "page.txt").write_text(body)
+    (ddir / "discovery.json").write_text(json.dumps({
+        "district_id": "2302820", "name": "Bangor Public Schools", "state": "ME",
+        "schools": [{"school": "Bangor High School", "bands": ["high"]}],
+    }))
+    processed = {
+        h: {"hash": h, "texts": [{"source": "txt", "text_file": "page.txt", "n_chars": 40, "n_times": 0, "usable": True}]}
+        for h in ("h_dist", "h_hwy", "h_high", "h_nl")
+    }
+    monkeypatch.setattr(paths, "RAW_CAPTURES", tmp_path)
+
+    keys, kb = DS.roster_of(ddir.name)
+    quals = DS.roster_qualifiers_of(ddir.name)
+    assert keys == ["bangor"] and kb == {"bangor": {"high"}}
+    assert DS.rederive_hits(ddir.name, "h_dist", keys, processed, quals) == []
+    assert DS.rederive_hits(ddir.name, "h_hwy", keys, processed, quals) == []
+    hits_high = DS.rederive_hits(ddir.name, "h_high", keys, processed, quals)
+    assert hits_high == ["bangor"]
+    assert DS.rederive_hits(ddir.name, "h_nl", keys, processed, quals) == ["bangor"]
+    assert SM.norm_school("Bangor High School") in hits_high
+
+    # Replay (both all_text and full_all) respects file boundaries and deduplicates hits across files
+    for h, file_bodies in (
+        ("h_split_ab", [("a.txt", "Welcome to Bangor"), ("b.txt", "High priority notices")]),
+        ("h_split_ba", [("b.txt", "High priority notices"), ("a.txt", "Welcome to Bangor")]),
+        ("h_dup", [("a.txt", "Bangor High"), ("b.txt", "Bangor High")]),
+    ):
+        rdir = ddir / "captures" / h
+        rdir.mkdir(parents=True)
+        for fn, txt in file_bodies:
+            (rdir / fn).write_text(txt)
+        processed[h] = {
+            "hash": h,
+            "texts": [{"source": "txt", "text_file": fn, "n_chars": len(txt), "n_times": 0, "usable": True}
+                      for fn, txt in file_bodies],
+        }
+    for h in ("h_split_ab", "h_split_ba"):
+        assert DS.rederive_hits(ddir.name, h, keys, processed, quals) == [], h
+        assert RC.rederive_full(ddir.name, h, keys, processed, quals) == [], h
+    assert DS.rederive_hits(ddir.name, "h_dup", keys, processed, quals) == ["bangor"]
+    assert RC.rederive_full(ddir.name, "h_dup", keys, processed, quals) == ["bangor"]
+
+    roster = {"high": [{"school_id": "B1", "name": "Bangor High School"}]}
+    _, named_ids, _ = RC.make_ident({"2302820": roster})
+    assert named_ids("2302820", "bangor") == {"B1"}
+
+
 def test_members_are_what_the_stage7_resolver_returns_at_the_call_site(ingest, tmp_path, monkeypatch):
     real = SM.resolve_school_identity
     seen = []
