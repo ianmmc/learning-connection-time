@@ -36,6 +36,7 @@
 //       fidelity flags from facts already on disk (url/final_url, page.txt head,
 //       fingerprint.has_password) -- apply a LOGIN/SOFT404 regex tuning without re-capturing.
 import { chromium } from 'playwright';
+import { getDomain } from 'tldts';
 import { readFileSync, writeFileSync, appendFileSync, mkdirSync, readdirSync, existsSync, renameSync, unlinkSync } from 'fs';
 import { createHash } from 'crypto';
 import { gzipSync } from 'zlib';
@@ -1108,8 +1109,9 @@ export function captureSummary(did, st, tasks) {
   };
 }
 
-function securityHost(url) {
-  return hostOf(url).replace(/\.$/, '').replace(/^www\./, '');
+export function securityHost(url) {
+  const host = hostOf(url).replace(/\.$/, '');
+  return getDomain(host, { allowPrivateDomains: false }) ?? host.replace(/^www\./, '');
 }
 
 function barHost(st, url, reason) {

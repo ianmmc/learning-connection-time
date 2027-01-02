@@ -6,6 +6,24 @@ import { promisify } from 'node:util';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { securityHost } from './capture_discovery.mjs';
+
+test('security bar uses the ICANN registered domain (#1400)', () => {
+  assert.equal(securityHost('https://a.district.k12.ca.us'), 'district.k12.ca.us');
+  assert.equal(securityHost('https://b.district.k12.ca.us'), 'district.k12.ca.us');
+  assert.notEqual(securityHost('https://x.k12.ca.us'), securityHost('https://y.k12.ca.us'));
+  assert.equal(securityHost('http://www.example.org'), securityHost('https://files.example.org'));
+  assert.equal(securityHost('https://tenant.github.io'), 'github.io');
+});
+
+test('a stored block stops sibling and apex probes and requests (#1400)', t => {
+  const { run, write } = fixture(t);
+  write('captures.json', [{ url: 'https://schools.example.org/old', ok: false, err: 'security_block' }]);
+  const { requests, records } = run(['https://files.example.org/new', 'https://example.org/new']);
+  assert.deepEqual(requests, []);
+  assert.equal(records.length, 3);
+  for (const record of records) assert.match(record.err, /^security_block/);
+});
 
 function fixture(t) {
   const root = mkdtempSync(join(tmpdir(), 'capture-'));
@@ -33,7 +51,7 @@ function fixture(t) {
 }
 
 const home = 'https://test.invalid/';
-const other = 'https://sub.test.invalid/';
+const other = 'https://other.invalid/';
 
 // Real Chromium against loopback stubs: a page-only mock cannot exercise popup or
 // worker targets. The probe also stays on loopback (HTTPS port 443).
