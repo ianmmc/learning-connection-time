@@ -101,8 +101,10 @@ capture itself happens on the Node side: `runCapture()` calls `seedFromPriorCapt
 before dispatching any new fetches, so a follow-up only re-hits the URL delta (new/changed candidates), not
 every URL again. One rule governs replacement: **a prior record with `ok === false` whose URL is a
 candidate again this round is replaced unless it is a one-attempt error** (`security_block` or
-`needs_oauth_reauth`). A security block in any manifest bars the host for that district, including
-the root probe, across schemes, case and leading `www.`; other subdomains are distinct. Skips are
+`needs_oauth_reauth`). A new challenge or a security block in any manifest bars the entire registered
+domain (ICANN eTLD+1) for that district immediately and across runs, including all subdomains and
+the root probe. If there is no registered domain, the normalized host is used instead. Only manual
+capture by the operator can bypass the bar. Skips are
 non-retryable even at deadline. For eligible failures the retry's fresh record replaces the old one rather than
 sitting behind it forever; every other prior record (successes, and failures not being retried) is kept
 verbatim. The manifest `writeVersioned()` writes at the end of a follow-up run is therefore the **union** of
