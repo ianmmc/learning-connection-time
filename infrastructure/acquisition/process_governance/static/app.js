@@ -164,8 +164,8 @@ function renderControls(data) {
     return `<button class="rsn-chip ${tone} ${VIEW.reasons.includes(r.value) ? "on" : ""}" data-reason="${r.value}" title="${r.count} records">${lab}</button>`;
   }).join("");
   // #516 error-review lanes: disagreement between the machine tier and the human label is the tuning
-  // loop's fuel. FP = tier-A the human labeled absent (the money-leak queue); FN = the #211 reject-audit.
-  const laneSeg = [["", "Off"], ["fp", "FP · money-leak"], ["fn", "FN · reject audit"]].map(([v, t]) =>
+  // loop's fuel. FP = tier-A the human labeled absent (tier-A disagreement); FN = the #211 reject-audit.
+  const laneSeg = [["", "Off"], ["fp", "FP · tier-A disagreement"], ["fn", "FN · reject audit"]].map(([v, t]) =>
     `<button class="seg-btn lane-btn ${VIEW.lane === v ? "on" : ""}" data-lane="${v}">${t}</button>`).join("");
   const grouped = VIEW.group_by !== "none";
 

@@ -554,9 +554,9 @@ def stage5_districts(
     on the stored attention/facet columns; grouping is applied over the returned page.
 
     Error-review lanes (#516) — disagreement between the machine tier and the human label is the tuning
-    loop's fuel: `lane='fp'` = the money-leak queue (tier-A the human labeled `target_absent` — machine
-    would auto-send, human said absent); `lane='fn'` = the #211 reject-audit sample (tier-D rejects drawn
-    for a human to check for false negatives). A lane FOCUSES the list to districts that hold a matching
+    loop's fuel: `lane='fp'` = the tier-A disagreement queue (tier-A the human labeled `target_absent`; a
+    tier-versus-label list, not a count of sends); `lane='fn'` = the #211 reject-audit sample (tier-D
+    rejects drawn for a human to check for false negatives). A lane FOCUSES the list to districts that hold a matching
     record (not "filter URLs, keep districts" — a review queue wants only the districts with work)."""
     scol = _SORT_COLS.get(sort, "d.attention_score")
     order = "ASC" if dir == "asc" else "DESC"
@@ -584,7 +584,7 @@ def stage5_districts(
         # districts holding a match (a review queue, not the keep-districts-visible facet behavior).
         focus_rec = None
         if lane == "fp":
-            focus_rec = REL.MONEY_LEAK_WHERE           # the tier-A auto-send-but-human-called-absent rule (one home)
+            focus_rec = REL.TIER_A_DISAGREEMENT_WHERE  # the tier-A-but-human-called-absent rule (one home)
         elif lane == "fn":
             # ONE reject-audit draw per request, recomputed live (never cached) BY DESIGN — the sample must
             # reflect the CURRENT tier-D set (a re-tiered reject drops out). Single ix_record_tier-indexed

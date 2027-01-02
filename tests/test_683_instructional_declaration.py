@@ -2,7 +2,7 @@
 
 `lf_explicit_minutes` turns this signal into the bank's highest-confidence target vote (strong,
 0.95) and names `explicit_instructional_time` as the category, so a false fire sends a document
-with no bell schedule to paid extraction (the `MONEY_LEAK_WHERE` population).
+with no bell schedule to paid extraction (the `TIER_A_DISAGREEMENT_WHERE` population).
 
 Every string below is VERBATIM from the labeled corpus (the record it came from is named), which
 is what makes this a regression pin rather than a restatement of the regex: the old form fired on

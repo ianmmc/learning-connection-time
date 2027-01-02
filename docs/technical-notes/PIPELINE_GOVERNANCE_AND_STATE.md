@@ -1404,7 +1404,7 @@ event worth a fresh flag.
 - **Stage 5** — the district-driven, attention-first labeling console (REQ-112/REQ-114); the default
   stage view. **Console trio SHIPPED 2026-07-16/17 (the labeling-that-drives-learning surface,
   per `project-stage5-labeling-serves-learning`):** **#516** (PR #534) — FP/FN **error-review lanes**
-  (FP = tier-A ∩ `target_absent` via `release.MONEY_LEAK_WHERE`, the SSOT shared with `decide()`;
+  (FP = tier-A ∩ `target_absent` via `release.TIER_A_DISAGREEMENT_WHERE`, a tier-versus-label list, not a send decision (#1314);
   FN = the fixed-seed reject-audit sample; disagreement is the primary product of labeling) + `rec_key`
   as the searchable entry-ID + right-pane reorder. **#521** (PR #535) — **relevance-density evidence
   navigation** for long reps: the same signed detector signals that scored the record, projected onto
