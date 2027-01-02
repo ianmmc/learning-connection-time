@@ -1714,11 +1714,17 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         # #1274: the text of every USABLE text representation, by filename, for record-grain
         # coverage — computed AFTER the tier, so it can never move a decision.
         cov_texts = {}
+        rec_reps = []
+
+        def _add_rep(rep_row):
+            rec_reps.append(rep_row)
+            sess.execute(INSERT_REP, rep_row)
+
         # representations: text reps (from processed.json) + binaries on disk
         for t in prec.get("texts", []):
-            sess.execute(INSERT_REP, _rep(rec_key, t["source"], t.get("text_file"), "text",
-                                          t.get("n_chars", 0), t.get("n_times", 0),
-                                          int(bool(t.get("usable")))))
+            _add_rep(_rep(rec_key, t["source"], t.get("text_file"), "text",
+                          t.get("n_chars", 0), t.get("n_times", 0),
+                          int(bool(t.get("usable")))))
             if t.get("usable") and t.get("text_file") and (rdir / t["text_file"]).exists():
                 cov_texts[t["text_file"]] = (rdir / t["text_file"]).read_text(errors="replace")
         # Q2.1: materialize a page SLICE as a small standalone text rep, so Stage 6 dispatches the
@@ -1753,7 +1759,7 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 sp = slice_path(did, rec_key, source)
                 sp.parent.mkdir(parents=True, exist_ok=True)
                 sp.write_text(slice_text)
-                sess.execute(INSERT_REP, _rep(rec_key, **rep_kwargs))
+                _add_rep(_rep(rec_key, **rep_kwargs))
                 cov_texts[rep_kwargs["filename"]] = slice_text
         for key, fname in files.items():
             fk = BIN_KINDS.get(key)
@@ -1763,10 +1769,10 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 fk = "pdf"
             elif str(fname).lower().rsplit(".", 1)[-1] in ("png", "jpg", "jpeg", "webp", "gif"):
                 fk = "image"
-            sess.execute(INSERT_REP, _rep(rec_key, f"capture:{key}", fname, fk, None, None, 1))
+            _add_rep(_rep(rec_key, f"capture:{key}", fname, fk, None, None, 1))
         # rasterized pages (Stage 4) as image reps for visual inspection
         for rp in sorted(rdir.glob("raster_p*.png")):
-            sess.execute(INSERT_REP, _rep(rec_key, "raster", rp.name, "image", None, None, 1))
+            _add_rep(_rep(rec_key, "raster", rp.name, "image", None, None, 1))
         # Stage-3 DOM segments (REQ-091) as inspectable text reps when present: main (de-chromed
         # body, what signals run on) + the quarantined chrome (header/footer/nav, screened separately).
         for seg in ("page.main.txt", "page.header.txt", "page.footer.txt", "page.nav.txt"):
@@ -1779,8 +1785,8 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
                 # would be retried after the expensive image — backwards. The text is already read
                 # here for n_chars, so the scan is free.
                 seg_text = sp.read_text(errors="replace")
-                sess.execute(INSERT_REP, _rep(rec_key, f"segment:{seg.split('.')[1]}", seg, "text",
-                                              len(seg_text), len(time_positions(seg_text)), 1))
+                _add_rep(_rep(rec_key, f"segment:{seg.split('.')[1]}", seg, "text",
+                              len(seg_text), len(time_positions(seg_text)), 1))
                 cov_texts[seg] = seg_text
         # Absent when the CCD was read and the district has no spine school (empty ⇒ absent, so such a
         # record's signals_json — and the release `data` fingerprint over it — is byte-identical to
@@ -1788,6 +1794,11 @@ def ingest_district(sess, ddir: Path, *, splits: set, batches: dict, nces: dict)
         coverage = record_coverage_fact(cov_ctx, cov_texts)
         if coverage is not None:
             sig["roster_coverage"] = coverage
+        # #1149: carry unlabeled sendability into signals_json so save_label can pass it to
+        # release.release_core without a second DB read or savepoint on the label transaction.
+        # Local import avoids a build_signals<->release cycle (same pattern as _regenerate_filtered).
+        from infrastructure.acquisition.stage5_filter import release as REL
+        sig["has_sendable_rep"] = bool(REL.best_send(rec_reps, sig, {}))
 
         sess.execute(INSERT_RECORD, {
             "rec_key": rec_key, "district_id": did, "district_dir": ddir.name,

@@ -200,6 +200,11 @@ _PRECIOUS_ALTERS = [
 ]
 
 
+# Advisory history is not a precious model or part of a rebuildable ingest cache.
+_PRICE_DDL = text("""CREATE TABLE IF NOT EXISTS catalog_price_observation (
+    id bigserial PRIMARY KEY, model_id text NOT NULL, prompt_price numeric NOT NULL,
+    completion_price numeric NOT NULL, observed_at timestamptz NOT NULL, source text NOT NULL)""")
+
 # Advisory-lock key for init_precious_schema (the issue number; nothing else in the repo uses one).
 _PRECIOUS_BOOTSTRAP_LOCK = 1241
 
@@ -224,6 +229,7 @@ def init_precious_schema() -> None:
         con.execute(text("SELECT pg_advisory_xact_lock(:k)"), {"k": _PRECIOUS_BOOTSTRAP_LOCK})
         Base.metadata.create_all(con)
         execute_ddl_if_needed(con, _PRECIOUS_ALTERS)
+        con.execute(_PRICE_DDL)
 
 
 # Single-action, unqualified forms only. Anything else (a second comma-separated action, a

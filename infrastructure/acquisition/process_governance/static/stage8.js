@@ -150,7 +150,8 @@
       const schools = `${x.n_approved_schools} → ${x.n_live_schools} school${x.n_live_schools === 1 ? "" : "s"}`;
       const added = x.schools_added.length ? ` · <span class="s8-muted">joined: ${x.schools_added.map(esc).join(", ")}</span>` : "";
       const gone = x.schools_removed.length ? ` · <span class="s8-muted">left: ${x.schools_removed.map(esc).join(", ")}</span>` : "";
-      return `<li><strong>${esc(b)}:</strong> ${val} · ${schools}${added}${gone}</li>`;
+      const supersession = x.supersession_changed ? " · superseded council evidence changed" : "";
+      return `<li><strong>${esc(b)}:</strong> ${val} · ${schools}${added}${gone}${supersession}</li>`;
     });
     return `<div class="s8-verdict" data-feat="rereview-delta">
       <span class="badge badge-warn">re-review — what changed since you approved this</span>
@@ -297,7 +298,7 @@
     // stored override renders a loud warning and the council values stand.
     const applied = !!sc.override_applied;
     const ovErr = sc.override_error
-      ? `<div class="s8-override-error" data-feat="override-error">⚠ override invalid (${esc(sc.override_error.replace("override_", ""))}) — council reading shown; re-enter valid HH:MM times</div>` : "";
+      ? `<div class="s8-override-error" data-feat="override-error">⚠ override invalid (${esc(sc.override_error.replace("override_", ""))}) — council reading shown; re-enter 24-hour H:MM or H:MM:SS times</div>` : "";
     const overrideMark = ov
       ? `<div class="s8-override" data-feat="override-applied">✎ human override${applied
           ? ` (council read ${esc(sc.council_start_time)}–${esc(sc.council_end_time)}, ${esc(sc.council_gross)} min)` : ""} — ${esc(ov.reason || ov.note || "")}</div>` : "";
@@ -308,7 +309,10 @@
     const times = `${esc(sc.start_time)}–${esc(sc.end_time)}`;
     // #257: an excluded school renders struck-through WITH its reason — a recorded, auditable human
     // decision (out of the mode/count, never out of sight). The action flips to Restore.
-    const excl = sc.excluded
+    const superseded = sc.excluded?.superseded_by;
+    const excl = superseded
+      ? `<div class="s8-excluded-note" data-feat="superseded-by-human">Superseded by human-added ${esc(superseded)} — not counted</div>`
+      : sc.excluded
       ? `<div class="s8-excluded-note" data-feat="excluded-reason">⊘ excluded from ${esc(band)} — ${esc(sc.excluded.reason)} (${esc(sc.excluded.actor)})</div>` : "";
     // #474: a hand-entered school is visibly tagged with its REQUIRED citation — single-source, no
     // council behind it, so the tag + source must be impossible to miss in the record and receipt.
@@ -317,9 +321,10 @@
     // #253: a combined-scope name is a GROUP description counted as one pseudo-school — flagged
     // loudly (it distorts the mode + n_sampled) but it KEEPS its vote until the reviewer disposes
     // (exclude via #257 when redundant; the roster-template slot-projection is the future home).
-    const cs = sc.combined_scope
+    const cs = sc.combined_scope && !superseded
       ? `<div class="s8-combined-scope" data-feat="combined-scope">⧉ combined-scope name (${esc(csKind(sc.combined_scope.kind))}${csSource(sc.combined_scope.source)})${(sc.combined_scope.campuses || []).length ? ` — resolves to: ${sc.combined_scope.campuses.map(esc).join(", ")}` : ""} — a group description counted as ONE school; exclude (#257) if redundant with individual rows</div>` : "";
-    const action = sc.excluded
+    // Supersession ends by removing the hand-add, not by restoring a standing exclusion.
+    const action = superseded ? "" : sc.excluded
       ? `<button class="btn btn-small" data-feat="restore-exclusion" data-restore-excl data-band="${esc(band)}" data-school="${esc(sc.school)}">Restore</button>`
       : sc.human_added
       ? `<button class="btn btn-small" data-feat="human-add-remove" data-ha-remove data-band="${esc(band)}" data-school="${esc(sc.school)}">Remove</button>`
@@ -354,6 +359,11 @@
       if ((items || []).length)
         rows.push(`<li data-feat="${feat}"><strong>${label}</strong> ${items.map(itemFn).join("; ")}${trailing}</li>`);
     };
+    pushFlag("invalid-clocks", "Invalid clocks — re-enter before approval:", ns.invalid_clocks, (r) => {
+      const target = r.kind === "hand-add" ? "data-ha-add" : `data-override="${esc(r.fact_id)}"`;
+      return `${esc(r.kind)} for ${esc(r.school)} (${esc(r.band)}): ${esc(r.start_time ?? "—")}–${esc(r.end_time ?? "—")}
+        <button class="btn btn-small" ${target} data-band="${esc(r.band)}" data-school="${esc(r.school)}">Re-enter</button>`;
+    });
     pushFlag("band-exclusions", "Human band-exclusions (#257):", ns.band_exclusions,
       (e) => `${esc(e.school)} ⊘ ${esc(e.band)} — ${esc(e.reason)}`);
     if ((ns.recoverable_bands || []).length)
@@ -373,8 +383,8 @@
       (s) => `${esc(s.school)} was queued under ${esc(s.stage1_band)} but the live classification says ${esc(s.live_band)} (NCES ${esc(s.nces_level)}, grades ${esc(s.gslo)}–${esc(s.gshi)})`,
       " — this batch predates the #498 ruling; coverage math uses the live roster, the Stage-1 snapshot refreshes on re-queue.");
     pushFlag("combined-scope-facts", "Combined-scope facts (#253):", ns.combined_scope_facts,
-      (m) => `${esc(m.school)} in ${esc(m.band)} (${esc(csKind(m.kind))}${csSource(m.source)}${(m.campuses || []).length ? `: ${m.campuses.map(esc).join(", ")}` : ""})${m.excluded ? " — already excluded" : ""}`,
-      " — group descriptions counted as one school each; still voting in the mode until disposed.");
+      (m) => `${esc(m.school)} in ${esc(m.band)} (${esc(csKind(m.kind))}${csSource(m.source)}${(m.campuses || []).length ? `: ${m.campuses.map(esc).join(", ")}` : ""})${m.superseded_by ? " — superseded by human-added " + esc(m.superseded_by) : m.excluded ? " — already excluded" : ""}`,
+      " — each group description counts as one school unless excluded or superseded.");
     // #254: year-superseded facts — WHY the stale rows left the mode (both years, both grosses).
     pushFlag("superseded-facts", "Year-superseded facts (#254):", ns.superseded_facts,
       (f) => `${esc(f.school)} in ${esc(f.band)}: ${esc(f.school_year || "?")} @ ${esc(f.gross)} min superseded by ${esc((f.superseded_by || {}).school_year || "?")} @ ${esc((f.superseded_by || {}).gross)} min`,
@@ -467,7 +477,7 @@
     det.querySelectorAll("[data-restore-excl]").forEach((btn) =>
       (btn.onclick = () => restoreExclusion(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-ha-add]").forEach((btn) =>
-      (btn.onclick = () => humanAdd(did, btn.dataset.band)));
+      (btn.onclick = () => humanAdd(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-ha-remove]").forEach((btn) =>
       (btn.onclick = () => humanAddRemove(did, btn.dataset.band, btn.dataset.school)));
     det.querySelectorAll("[data-recover]").forEach((btn) =>
@@ -580,13 +590,13 @@
   }
 
   // #474: hand-enter a school (LAST RESORT — #473 re-extraction first). Citation is REQUIRED; the
-  // server enforces HH:MM + the REQ-055 plausibility gate on the pair, same as extracted values.
-  async function humanAdd(did, band) {
-    const school = window.prompt(`Hand-add a school to the ${band} band — school name (as the source states it):`);
+  // The server enforces clock syntax and REQ-055 plausibility, as for extracted values.
+  async function humanAdd(did, band, existingSchool) {
+    const school = existingSchool ?? window.prompt(`Hand-add a school to the ${band} band — school name (as the source states it):`);
     if (school == null || !school.trim()) return;
-    const start = window.prompt(`START time for ${school} (HH:MM, required):`);
+    const start = window.prompt(`START time for ${school} (24-hour H:MM or H:MM:SS, required):`);
     if (start == null || !start.trim()) return;
-    const end = window.prompt(`END time for ${school} (HH:MM, required):`);
+    const end = window.prompt(`END time for ${school} (24-hour H:MM or H:MM:SS, required):`);
     if (end == null || !end.trim()) return;
     const source = window.prompt("CITED SOURCE (required — the URL/artifact where you read these times):");
     if (source == null || !source.trim()) { alert("A hand-entered value requires a cited source (#474)."); return; }
@@ -692,16 +702,11 @@
     // fail loudly on a malformed data-override attribute rather than posting NaN (PR #252 review round)
     const fid = Number(factId);
     if (!Number.isInteger(fid)) { alert(`Can't override ${school}: no usable fact id (${factId}).`); return; }
-    // HH:MM format check at entry time (15c67c4 review: a typo like "3pm" used to be stored verbatim
-    // and silently fail three layers downstream). The server independently re-validates format AND the
-    // REQ-055 plausibility of the effective pair — this is just the fastest feedback.
-    const HHMM = /^\d{1,2}:\d{2}$/;
-    const start = window.prompt(`Override START time for ${school} (HH:MM), or leave blank to keep:`);
+    // The server checks both clock syntax and the effective pair's plausibility.
+    const start = window.prompt(`Override START time for ${school} (24-hour H:MM or H:MM:SS), or leave blank for council:`);
     if (start == null) return;
-    if (start.trim() && !HHMM.test(start.trim())) { alert(`"${start}" isn't HH:MM (e.g. 15:00) — override not saved.`); return; }
-    const end = window.prompt(`Override END time for ${school} (HH:MM), or leave blank to keep:`);
+    const end = window.prompt(`Override END time for ${school} (24-hour H:MM or H:MM:SS), or leave blank for council:`);
     if (end == null) return;
-    if (end.trim() && !HHMM.test(end.trim())) { alert(`"${end}" isn't HH:MM (e.g. 15:00) — override not saved.`); return; }
     const reason = window.prompt("Reason for the override (required):");
     if (reason == null || !reason.trim()) { alert("An override requires a reason."); return; }
     try {

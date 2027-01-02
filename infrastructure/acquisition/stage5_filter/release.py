@@ -584,6 +584,21 @@ def load_records_by_key(session, rec_keys) -> list:
     return [_shape_record(r, reps.get(r["rec_key"], [])) for r in recs]
 
 
+def _fingerprint_signals_json(raw):
+    """Exclude only the #1149 writer-added calibration cache key (`has_sendable_rep`) from the
+    fingerprinted signals_json serialization so legacy and re-ingested rows hash identically for
+    unchanged content; all other rows/bytes are returned verbatim."""
+    if not raw or not isinstance(raw, str) or '"has_sendable_rep"' not in raw:
+        return raw
+    try:
+        sig = json.loads(raw)
+    except Exception:
+        return raw
+    if not isinstance(sig, dict) or "has_sendable_rep" not in sig:
+        return raw
+    return json.dumps({k: v for k, v in sig.items() if k != "has_sendable_rep"})
+
+
 def district_fingerprints(session, district_id: str) -> dict:
     """Per-district (config, labels, data) fingerprints (governance §6 staleness). config is the
     global config dir; labels/data are scoped to THIS district so a change elsewhere doesn't
@@ -600,7 +615,9 @@ def district_fingerprints(session, district_id: str) -> dict:
         "WHERE district_id = :d ORDER BY rec_key"), {"d": district_id}).fetchall()
     return {"config": _h(cfg),
             "labels": _h("|".join("·".join(map(str, r)) for r in labels)),
-            "data": _h("|".join("·".join(map(str, r)) for r in data))}
+            "data": _h("|".join(
+                "·".join(map(str, (r[0], r[1], r[2], _fingerprint_signals_json(r[3]))))
+                for r in data))}
 
 
 def generate(session, district_id: str = None, root=None) -> list:

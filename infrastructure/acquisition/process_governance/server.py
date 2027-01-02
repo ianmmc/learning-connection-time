@@ -356,10 +356,20 @@ async def save_label(rec_key: str, payload: dict):
         # gate@5 calibration (REQ-121/#210): log the shadow-mode record for this human label — the
         # combiner sort_score proxy vs. the tier-derived auto recommendation — on the SAME transaction.
         # None when there's no terminal decision (unlabeled / off-axis label). The corpus accrues forward.
-        cal = GCAL.gate5_label_record(
-            rec_key=rec_key, district_id=rec["district_id"], tier=rec["tier"], sort_score=rec["sort_score"],
-            primary_label=vals["primary_label"], status=vals["status"], state=rec["state"], created_at=ts,
-            content_school_year=REL.release_object(rec["signals_json"]).get("content_school_year"))
+        # Contain pure decoding/building failures only (#1149): never discard a human label, never
+        # swallow a DB exception from record_calibration, and never add a savepoint.
+        cal = None
+        try:
+            content_school_year, has_sendable_rep = GCAL.decode_gate5_signals(rec["signals_json"])
+            cal = GCAL.gate5_label_record(
+                rec_key=rec_key, district_id=rec["district_id"], tier=rec["tier"], sort_score=rec["sort_score"],
+                primary_label=vals["primary_label"], status=vals["status"], state=rec["state"], created_at=ts,
+                content_school_year=content_school_year, has_sendable_rep=has_sendable_rep)
+        except Exception as exc:   # noqa: BLE001 — pure calibration failure must never discard a human label
+            try:
+                print(f"[gate5-cal] calibration skipped for {rec_key} (label save unaffected): {exc}")
+            except Exception:   # noqa: BLE001 — neither formatting nor printing may abort the write
+                pass
         if cal:
             CAL.record_calibration(con, cal)
         # gate@5 exploration-audit demote-hook (#211/REQ-120): labeling a reject re-evaluates the revocable
@@ -2658,16 +2668,20 @@ IS_BENCHMARK_PROVENANCE_SQL = BM.IS_BENCHMARK_PROVENANCE_SQL
 # REQ-122 cumulative counts — the SQL twin of AGG.merge_fact_runs's accepted/unresolved rule ("a pair
 # counts unresolved only if NO run ever accepted it"). Module-level so tests can execute THIS text and
 # cross-check it against merge_fact_runs on shared fixture rows — the two must never drift.
-CUMULATIVE_FACT_COUNTS_SQL = """SELECT f.district_id,
-       COUNT(DISTINCT (f.band, f.school))
-         FILTER (WHERE f.status = 'accepted') AS n_accepted,
-       COUNT(DISTINCT (f.band, f.school))
-         - COUNT(DISTINCT (f.band, f.school))
-             FILTER (WHERE f.status = 'accepted') AS n_unresolved
-FROM school_fact f
-JOIN extraction fe ON fe.extraction_id = f.extraction_id
-WHERE fe.run_kind = 'production'
-GROUP BY f.district_id"""
+CUMULATIVE_FACT_COUNTS_SQL = """SELECT district_id,
+       COUNT(DISTINCT (band, school)) FILTER (WHERE status = 'accepted') AS n_accepted,
+       COUNT(DISTINCT (band, school, raw_name)) FILTER (WHERE status = 'unresolved') AS n_unresolved
+FROM (
+    SELECT f.district_id, f.band, f.school, f.status,
+           CASE WHEN f.method = 'ambiguous_school_name'
+                THEN CAST(f.identity_json AS json) ->> 'raw_name' END AS raw_name,
+           DENSE_RANK() OVER (PARTITION BY f.district_id, f.band, f.school
+                              ORDER BY (f.status = 'accepted') DESC, f.extraction_id DESC) AS priority
+    FROM school_fact f
+    JOIN extraction fe ON fe.extraction_id = f.extraction_id
+    WHERE fe.run_kind = 'production'
+) ranked WHERE priority = 1
+GROUP BY district_id"""
 
 
 @app.get("/api/extract/districts")
@@ -2806,10 +2820,10 @@ def extract_district(district_id: str):
             # a reviewer can trace); the pure merge picks the per-(band,school) winner (REQ-122).
             "SELECT f.extraction_id, e.handoff_hash, f.band, f.school, f.status, f.start_time, "
             "f.end_time, f.gross_minutes, f.method, f.models_json, f.detail_json, f.rec_key, "
-            "f.source_file FROM school_fact f "
+            "f.source_file, f.identity_json FROM school_fact f "
             "JOIN extraction e ON e.extraction_id = f.extraction_id "
             "WHERE f.district_id = :d AND e.run_kind = 'production' "
-            "ORDER BY f.status, f.band, f.school"),
+            "ORDER BY f.status, f.band, f.school, f.fact_id"),
             {"d": district_id}).mappings().all()
         accepted, unresolved = AGG.merge_fact_runs([dict(f) for f in facts])
         agg = [{"band": a["band"], "school": a["school"], "gross": a["gross_minutes"],
@@ -3034,6 +3048,17 @@ def aggregate_district_detail(district_id: str):
                 "incorporation": inc, "send_back_routing": routing, "rereview_delta": delta}
 
 
+def _clock_input(payload, field):
+    # The console sends null for an omitted override. Don't let a falsy malformed
+    # value silently select the council clock instead.
+    value = payload.get(field)
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise HTTPException(400, f"Invalid {field}: {value!r}; expected a 24-hour clock")
+    return value.strip()
+
+
 @app.post("/api/aggregate/override")
 async def aggregate_override(payload: dict):
     """Record a human override of one school's extracted times, with a REQUIRED reason (§2a.3). Stored on
@@ -3043,15 +3068,15 @@ async def aggregate_override(payload: dict):
     displayed determination the reviewer approves reflects the correction.
 
     A times-override is VALIDATED before it's stored (15c67c4 review): the effective pair (override
-    value where given, council's endpoint otherwise) must parse as HH:MM and pass the REQ-055 PLAUSIBLE
+    value where given, council's endpoint otherwise) must parse as H:MM or H:MM:SS and pass the REQ-055 PLAUSIBLE
     gate via the canonical AGG.gross_from_times — the same bar every council-extracted fact meets. A
     typo'd '3pm' or a pair yielding gross=125 gets an immediate 400 with the reason, instead of being
     stored and silently failing three layers downstream. 400 on missing fact_id/reason or an invalid
     times pair, 404 on no such fact."""
     fact_id, reason = payload.get("fact_id"), (payload.get("reason") or "").strip()
     actor = payload.get("actor", "ian")
-    ov_start = (payload.get("start_time") or "").strip() or None
-    ov_end = (payload.get("end_time") or "").strip() or None
+    ov_start = _clock_input(payload, "start_time")
+    ov_end = _clock_input(payload, "end_time")
     # `is None`, not truthiness (review round, PR #252): a falsy-but-present id (0) must reach the
     # SELECT and 404 honestly, not be misreported as "missing" — SERIAL PKs start at 1 today, but the
     # validation shouldn't encode that assumption.
@@ -3068,7 +3093,7 @@ async def aggregate_override(payload: dict):
             _, err = AGG.gross_from_times(eff_start, eff_end)
             if err:
                 raise HTTPException(400, f"override rejected ({err}): effective times "
-                                         f"{eff_start!r}–{eff_end!r} must both parse as HH:MM and give "
+                                         f"{eff_start!r}–{eff_end!r} must both parse as 24-hour H:MM or H:MM:SS and give "
                                          f"a gross inside {AGG.PLAUSIBLE} min")
         det = json.dumps({"start_time": ov_start, "end_time": ov_end,
                           "reason": reason, "actor": actor, "at": _u7()})
@@ -3151,7 +3176,7 @@ async def aggregate_human_add(payload: dict):
 
     did, band = payload.get("district_id"), payload.get("band")
     school = (payload.get("school") or "").strip()
-    start, end = (payload.get("start_time") or "").strip(), (payload.get("end_time") or "").strip()
+    start, end = _clock_input(payload, "start_time"), _clock_input(payload, "end_time")
     source, reason = (payload.get("source_url") or "").strip(), (payload.get("reason") or "").strip()
     actor = payload.get("actor", "ian")
     if not did or not school or not reason:
@@ -3167,15 +3192,17 @@ async def aggregate_human_add(payload: dict):
     gross, err = AGG.gross_from_times(start, end)
     if err:
         raise HTTPException(400, f"hand-entered times rejected ({err}): {start!r}–{end!r} must both "
-                                 f"parse as HH:MM and give a gross inside {AGG.PLAUSIBLE} min")
+                                 f"parse as 24-hour H:MM or H:MM:SS and give a gross inside {AGG.PLAUSIBLE} min")
     key = norm_school(school)
     with gdb.session_scope() as con:
-        excl = con.execute(text("SELECT reason FROM band_exclusion WHERE district_id = :d "
-                                "AND band = :b AND norm_school = :n"),
-                           {"d": did, "b": band, "n": key}).mappings().first()
-        if excl:
-            raise HTTPException(409, f"{school!r} is excluded from {band} (#257: {excl['reason']}) — "
-                                     f"restore the exclusion before hand-adding")
+        school_key = CA8.school_key_for(CA8.live_band_rosters(did))
+        target = school_key(band, school)
+        params = {"d": did, "b": band}
+        for name, why in con.execute(text("SELECT school, reason FROM band_exclusion "
+                                          "WHERE district_id = :d AND band = :b"), params):
+            if school_key(band, name) == target:
+                raise HTTPException(409, f"{school!r} is excluded from {band} (#257: {why}) — "
+                                         f"restore the exclusion before hand-adding")
         # Review round 2: a hand-add duplicating a STILL-ACCEPTED council fact would put two rows
         # for one school into the mode (a double vote) and the slot projection (a silently-dropped
         # duplicate). Corrections to an extracted value go through the per-school OVERRIDE — #474
@@ -3185,12 +3212,15 @@ async def aggregate_human_add(payload: dict):
                 "JOIN extraction e ON e.extraction_id = f.extraction_id "
                 "WHERE f.district_id = :d AND f.band = :b AND f.status = 'accepted' "
                 "AND e.run_kind = 'production'"), {"d": did, "b": band}):
-            if norm_school(r[0] or "") == key:
+            if school_key(band, r[0] or "") == target:
                 raise HTTPException(409, f"{school!r} already has an accepted council fact in "
                                          f"{band} — correct it with the per-school override, "
                                          f"not a hand-add (#474 is for schools the council missed)")
-        con.execute(text("DELETE FROM human_added_fact WHERE district_id = :d AND band = :b "
-                         "AND norm_school = :n"), {"d": did, "b": band, "n": key})
+        for name, stored_key in con.execute(text("SELECT school, norm_school FROM human_added_fact "
+                                                "WHERE district_id = :d AND band = :b"), params):
+            if school_key(band, name) == target:
+                con.execute(text("DELETE FROM human_added_fact WHERE district_id = :d AND band = :b "
+                                 "AND norm_school = :n"), {**params, "n": stored_key})
         con.execute(text("INSERT INTO human_added_fact (district_id, band, norm_school, school, "
                          "start_time, end_time, source_url, reason, actor, created_at) "
                          "VALUES (:d, :b, :n, :s, :st, :en, :u, :r, :a, :t)"),

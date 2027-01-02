@@ -8,28 +8,9 @@ Two formats were each hand-rolled ~identically across the stages:
 Both intentionally second-resolution and Zulu-suffixed. Importing from here keeps the format from
 drifting between stages (a mixed format would break the ≤3-year temporal comparisons + filename sorts).
 """
-import re as _re
 from datetime import datetime, timezone
-from typing import Optional
 
-
-def hhmm_to_min(t) -> Optional[int]:
-    """Canonical 'HH:MM' (24h) → minutes-since-midnight, or None if absent/unparseable (#638).
-    ONE parser for the pipeline's canonical clock strings — previously duplicated as
-    stage8_aggregate.aggregate._to_min and stage9_incorporate.provenance._hhmm_to_min (a third
-    near-miss, build_signals.to_minutes, is a DIFFERENT function: pre-split ints + meridiem
-    heuristics for raw-text extraction, deliberately not unified). Tolerant of surrounding
-    whitespace and of a trailing :SS (ignored); fullmatch + 24h range check (#1349) rejects
-    AM/PM or other suffixes and out-of-range hours (>23), minutes or seconds (>59)."""
-    if not t:
-        return None
-    m = _re.fullmatch(r"\s*([0-9]{1,2}):([0-9]{2})(?::([0-9]{2}))?\s*", str(t))
-    if not m:
-        return None
-    h, mins = int(m.group(1)), int(m.group(2))
-    if h > 23 or mins > 59 or int(m.group(3) or 0) > 59:
-        return None
-    return h * 60 + mins
+from infrastructure.utilities.clock import hhmm_to_min as hhmm_to_min
 
 
 def utcnow() -> str:
