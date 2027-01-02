@@ -347,6 +347,9 @@ def incorporate_district(district_id, *, actor="auto:stage9", dry_run=False, for
             return _ineligible("benchmark provenance — the approved evidence includes benchmark "
                                "work (injected rep or benchmark dispatch); walled off from Stage-9 "
                                "writes", fp_live)
+        refusal = APV.incorporation_refusal(receipt, latest.get("actor"))
+        if refusal:
+            return _ineligible(refusal, fp_live)
         # The LIVE roster (unsigned) sources band_grade_span — pre-#499 frozen receipts carry no
         # slot_projection, and roster coverage is derived-live-never-frozen by design.
         grade_span_source = ca_live

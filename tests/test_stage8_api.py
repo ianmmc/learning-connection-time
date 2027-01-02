@@ -530,8 +530,9 @@ class _Res9:
 
 
 def _approve(monkeypatch, *, result=None, raises=None, disposition="approved", plan=None,
-             offline=False, **extra):
+             offline=False, mode="manual", **extra):
     """Drive the real decide endpoint through to the #682 wiring, DB-free."""
+    monkeypatch.setattr(SRV.GM, "effective_gate_mode", lambda con, gate: mode)
     ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
           "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
@@ -562,8 +563,17 @@ def _approve(monkeypatch, *, result=None, raises=None, disposition="approved", p
     _use(monkeypatch, _Con(([_Result()] if disposition == "approved" else []) + [_Result(rows=[{"name": "Test District", "state": "PA"}])]))
     r = client.post("/api/aggregate/decision/D1",
                     json={"disposition": disposition, "expected_fingerprint": SRV.CA8.fingerprint(ca),
+                          "reviewed_bands": ["elementary"],
                           "reason": "thin" if disposition == "sent_back" else None, "actor": "ian", **extra})
     return r, seen
+
+
+def test_only_reviewed_manual_override(monkeypatch):
+    for opts in ({"mode": "auto"}, {"actor": "auto:gate8"}, {"reviewed_bands": []}):
+        r, seen = _approve(monkeypatch, **opts)
+        assert r.status_code == 409 and "approval" not in seen and not seen["calls"]
+    r, seen = _approve(monkeypatch)
+    assert r.json()["ok"] and seen["approval"][0]["override_bands"] == ["elementary"]
 
 
 def test_approval_fires_the_stage9_write(monkeypatch):
@@ -597,6 +607,7 @@ def test_shadow_confirmation_precedes_approval(monkeypatch):
     assert r.json()["ok"] and seen["calls"]
     receipt, kw = seen["approval"]
     assert receipt["confirmed_shadow"] == plan
+    assert receipt["override_bands"] == ["elementary"]
     assert kw["reason"] == "Schedule retired" and kw["actor"] == "ian"
 
 
@@ -614,13 +625,17 @@ def test_console_only_posts_confirmation_with_an_explanation():
         const assert = require("node:assert/strict");
         const plan = {rows: [{id: 7, year: "2023-24"}], bands: []};
         const currentActor = () => "reviewer", REVIEWED_FP = "fp", postJSON = x => x;
+        const REVIEWED_BANDS = ["elementary", "middle"];
         const reportIncorporation = () => {}, loadDistricts = () => {}, openDistrict = () => {};
         const posts = [], api = async (_, body) => posts.push(body) === 1 ? {confirm_shadow: plan} : {};
         async function check(confirm, reason, count) {
             posts.length = 0;
             const answers = [true, confirm];
-            global.window = {confirm: () => answers.shift(), prompt: () => reason};
+            const dialogs = [];
+            global.window = {confirm: msg => { dialogs.push(msg); return answers.shift(); }, prompt: () => reason};
             await decide("D1", "approved");
+            assert.match(dialogs[0], /elementary, middle/);
+            assert.deepEqual(posts[0].reviewed_bands, REVIEWED_BANDS);
             assert.equal(posts.length, count);
             assert.equal(posts[0].confirmed_shadow, undefined);
             if (count === 2) {
@@ -785,6 +800,7 @@ def test_decision_409_when_open_evidence_request_exists(monkeypatch):
     ca = {"district_id": "D1", "bands": {"elementary": {"gross_minutes": 400,
           "sampling": {"coverage": 0.9}, "schools": [{"school": "a", "gross": 400}]}}}
     monkeypatch.setattr(SRV.CA8, "load_closing_argument", lambda con, did: ca)
+    monkeypatch.setattr(SRV.GM, "effective_gate_mode", lambda con, gate: "manual")
     seen = {"cal": 0, "backup": 0, "inc": 0}
     monkeypatch.setattr(SRV.INC9, "approval_shadow_plan", lambda *_: None)
     monkeypatch.setattr(SRV.CAL, "record_calibration",
@@ -801,7 +817,7 @@ def test_decision_409_when_open_evidence_request_exists(monkeypatch):
     _use(monkeypatch, con)
     r = client.post("/api/aggregate/decision/D1",
                     json={"disposition": "approved", "expected_fingerprint": SRV.CA8.fingerprint(ca),
-                          "actor": "ian"})
+                          "actor": "ian", "reviewed_bands": ["elementary"]})
     assert r.status_code == 409
     detail = r.json()["detail"]
     assert "#17" in detail and "7->1" in detail and "pending" in detail and "elementary" in detail
@@ -850,6 +866,7 @@ def test_detail_returns_server_open_requests_1420(monkeypatch):
     r = client.get("/api/aggregate/district/D1")
     assert r.status_code == 200
     assert r.json()["open_requests"] == [open_row]
+    assert r.json()["unsatisfied_served_bands"] == ["elementary"]
 
 
 def test_open_statuses_single_home_behavior_1420(monkeypatch):

@@ -5371,3 +5371,21 @@ requirements:
       about ungraded teachers; NCES state notes log edits; CCSSO/NASBE/NCSL/ECS publish none) and the
       rejected correction plan: docs/technical-notes/production-quality-control-research/
       2026-11-01-ccd-level-teacher-split.md. Rerunnable measurement: the -measure.py beside it."
+
+  - id: REQ-191
+    github_issue: "#1276"
+    description: "No LEA should be incorporated at Stage 9 unless all bands it serves are satisfied or there's been a human override."
+    type: functional
+    priority: must
+    status: tested
+    acceptance_criteria:
+      - "Use the current approval's frozen REQ-149 result for each served band, including bands without an aggregate. Refuse the whole write and name unsatisfied bands without an override, including forced runs and dry-run previews."
+      - "The gate@8 console shows those bands before approval. Only a human in manual mode can approve over them; freeze the list in receipt_json without changing the facts fingerprint or write mapping."
+      - "Pre-rule approvals by a human count as overrides; automated decisions do not."
+    tests:
+      - tests/test_stage9_mapping.py::test_frozen_band_guard
+      - tests/test_stage8_api.py::test_only_reviewed_manual_override
+      - tests/test_stage8_api.py::test_console_only_posts_confirmation_with_an_explanation
+      - tests/test_stage8_approval.py
+    created: "2027-01-02T00:00:00Z"
+    updated: "2027-01-02T00:00:00Z"
