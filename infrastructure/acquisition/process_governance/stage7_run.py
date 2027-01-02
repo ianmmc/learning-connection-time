@@ -37,6 +37,7 @@ from infrastructure.acquisition.common import model_catalog as MC
 from infrastructure.acquisition.common import paths
 from infrastructure.acquisition.common import receipts as RCPT
 from infrastructure.acquisition.common import school_sampling as SS
+from infrastructure.acquisition.common import slot_spine as SP
 from infrastructure.acquisition.common import timeutil as TU
 from infrastructure.acquisition.stage5_filter import build_signals as BS
 from infrastructure.acquisition.stage5_filter import release as REL
@@ -181,16 +182,40 @@ def load_mode_stability() -> dict:
         return {"enabled": False}
 
 
-def _bands_mode_stable(accepted: list, bands, p: dict) -> bool:
+def sample_mode_stable(sample, p):
+    """The pre-#1442 running-mode test, also used for the replay baseline."""
+    return AGG.mode_stable([f["gross"] for f in sample if f.get("gross") is not None],
+                           window=p.get("window", 5), min_n=p.get("min_n", 3),
+                           min_share=p.get("min_share", 0.6))
+
+
+def _bands_mode_stable(accepted: list, bands, p: dict, roster_recs=None) -> bool:
     """True when EVERY band in `bands` has a stable running mode over the accepted facts so far
     (arrival order — the order paid calls actually produced them). Empty/None `bands` is never
     stable: unknown targets must not vacuously exit after the first rep."""
     if not bands:
         return False
     for band in bands:
-        vals = [f["gross"] for f in accepted if f.get("band") == band and f.get("gross") is not None]
-        if not AGG.mode_stable(vals, window=p.get("window", 5), min_n=p.get("min_n", 3),
-                               min_share=p.get("min_share", 0.6)):
+        facts = [f for f in accepted if f.get("band") == band and f.get("gross") is not None]
+        recs = (roster_recs or {}).get(band)
+        # Use Stage 8's pure projection, including merged repeats and combined-scope facts.
+        # Local fact IDs restore arrival order after the merge sorts by school.
+        merged, _ = AGG.merge_fact_runs([
+            dict(f, status="accepted", extraction_id=0, fact_id=i, gross_minutes=f["gross"],
+                 start_time=f.get("start"), end_time=f.get("end")) for i, f in enumerate(facts)])
+        # Missing CCD data has no band key; a loaded roster can explicitly have zero slots.
+        roster = {band: {"slot_recs": recs, "schools": [r["name"] for r in recs],
+                         "total": len(recs), "by_source": {}}} if recs is not None else None
+        ca = CA8.build_closing_argument(
+            "", merged_accepted=merged, merged_unresolved=[], band_rosters=roster,
+            nces_total=None, nces_by_level={}, schools_by_band={})
+        b = ca["bands"].get(band)
+        if not b:
+            return False
+        schools = sorted(b["schools"], key=lambda s: s["fact_id"])
+        sample, stats = SP.band_sampling(schools, b if roster else None, b["gross_minutes"], b["method"])
+        # Only the plurality arm can justify stopping on a stable sample, not coverage or a blanket.
+        if not SP.band_satisfied(stats, None, [])["satisfied"] or not sample_mode_stable(sample, p):
             return False
     return True
 
@@ -457,7 +482,8 @@ def _run_district(did: str, name: str, rep_groups: list, councils: dict, ddir, u
         # receipts (a separate list, never in `reps`: a skipped rep must not read as barren to the
         # request loop, and it stays dispatchable via 7->6 if a human distrusts the value at gate@8).
         if (i < n_total and ms_params and ms_params.get("enabled")
-                and _bands_mode_stable(pd["accepted"], early_exit_bands, ms_params)):
+                and _bands_mode_stable(pd["accepted"], early_exit_bands, ms_params,
+                                       (ctx or {}).get("roster_recs"))):
             skipped = [{"rec_key": rg2.get("rec_key"), "file": rg2.get("file"),
                         "kind": rg2.get("kind"), "council_id": rg2.get("council_id"),
                         "reason": "mode_stable"} for rg2 in rep_groups[i:]]
